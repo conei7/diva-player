@@ -1064,6 +1064,19 @@ process.stdout.write(JSON.stringify({{
         )
         self.assertNotIn("/usr/bin/node", unit)
 
+    def test_systemd_unit_keeps_critical_state_out_of_unit_failures(self) -> None:
+        unit = Path(__file__).with_name("diva-runtime-health.service").read_text(
+            encoding="utf-8"
+        )
+        lines = [line.strip() for line in unit.splitlines()]
+        # Critical (2) is a reported state; crashes (1) must still fail the unit.
+        self.assertIn("SuccessExitStatus=2", lines)
+        self.assertNotIn("SuccessExitStatus=1", lines)
+        self.assertFalse(any(line.startswith("SuccessExitStatus=") and " 1" in line for line in lines))
+        # The snapshot is persisted to files; stderr (tracebacks) still reaches the journal.
+        self.assertIn("StandardOutput=null", lines)
+        self.assertFalse(any(line.startswith("StandardError=") for line in lines))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
