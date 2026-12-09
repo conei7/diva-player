@@ -44,6 +44,8 @@ Web imageの`vendor/alpine/v3.24/`は、公式Alpine配布元の署名済みAPK�
 
 同directoryのmusl／musl-utils 1.2.6-r3（MIT）も両architectureの署名付きAPKを保持します。WebはこれをSHA-256照合後に導入し、API／gatewayも同じ公式APKのhashを固定します。いずれも導入後の版を検査し、Alpine 3.24の旧muslを修正します。稼働imageへの反映状況はprivateのCURRENT_STATUSを参照してください。
 
+OpenSSL 3.5.10-r0（Apache-2.0）のlibcrypto3とlibssl3も置きます。API・gatewayのvendorにも同じ署名付きAPKを置きます。3つのimageはSHA-256を確かめてから導入します。旧3.5.9-r1のfileは保全物です。busyboxとssl_client（GPL-2.0）はvendorに置きません。公式配布元のURLとSHA-256で固定します。
+
 ## ブラウザの保存データ
 
 プレイリストとフォルダーはIndexedDBへ保存します。旧localStorage形式は初回読込時にコピー・読み戻し照合し、移行時の元データをIndexedDBへ保全してから旧キーの容量を解放します。保存完了後に画面へ反映し、同じoriginの別タブにも変更を通知します。配備前から開いているタブは一度再読み込みしてください。

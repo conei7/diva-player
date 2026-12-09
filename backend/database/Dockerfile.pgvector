@@ -88,6 +88,29 @@ RUN set -eux; \
     test "$(awk '$0=="P:krb5-libs"{p=1;next} p && /^V:/{print substr($0,3);exit}' /lib/apk/db/installed)" = 1.22.3-r0; \
     test "$(awk '$0=="P:libxslt"{p=1;next} p && /^V:/{print substr($0,3);exit}' /lib/apk/db/installed)" = 1.1.43-r4; \
     rm /tmp/krb5-libs.apk /tmp/libxslt.apk
+# CVE-2026-140044 (busybox, busybox-binsh, ssl_client) and the libxml2 2.13.9-r2 fixes.
+RUN set -eux; \
+    case "$(cat /etc/alpine-release)" in 3.23.*) ;; *) exit 1 ;; esac; \
+    arch="$(apk --print-arch)"; \
+    case "$arch" in \
+      x86_64) busybox_sha=7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429; binsh_sha=33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966; ssl_client_sha=513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85; xml_sha=53cd72242e178e4887431abaf6c04f21307f406d578781f290f691569e8c7f0a ;; \
+      aarch64) busybox_sha=9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4; binsh_sha=c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea; ssl_client_sha=de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4; xml_sha=f21b68c3f42e80886c16777fd9b7a83ddff96ea6c31a60db90f3c52f4936766d ;; \
+      *) exit 1 ;; \
+    esac; \
+    for package in busybox busybox-binsh ssl_client; do \
+      wget -O "/tmp/$package.apk" "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/$package-1.37.0-r31.apk"; \
+    done; \
+    wget -O /tmp/libxml2.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/libxml2-2.13.9-r2.apk"; \
+    echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -; \
+    echo "$binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -; \
+    echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -; \
+    echo "$xml_sha  /tmp/libxml2.apk" | sha256sum -c -; \
+    apk add --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libxml2.apk; \
+    for package_version in busybox:1.37.0-r31 busybox-binsh:1.37.0-r31 ssl_client:1.37.0-r31 libxml2:2.13.9-r2; do \
+      package="${package_version%%:*}"; version="${package_version#*:}"; \
+      test "$(awk -F: -v package="$package" '$1=="P"{p=($2==package);next} p && $1=="V"{print $2;exit}' /lib/apk/db/installed)" = "$version"; \
+    done; \
+    rm /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libxml2.apk
 RUN set -eux; \
     printf '%s\n' "$DIVA_POSTGRES_DOCKERFILE_SHA256" \
       | grep -Eq '^[0-9a-f]{64}$'; \

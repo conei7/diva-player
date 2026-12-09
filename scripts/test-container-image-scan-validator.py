@@ -101,7 +101,7 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
                     "Type": "alpine",
                     "Packages": [
                         {"Name": "musl", "Version": "1.2.5-r24"},
-                        {"Name": "busybox", "Version": "1.37.0-r30"},
+                        {"Name": "busybox", "Version": "1.37.0-r31"},
                     ],
                     "Vulnerabilities": None,
                 },
@@ -812,8 +812,8 @@ class DeployImageScanWorkflowContractTests(unittest.TestCase):
             '--expected-receipt-sha256 "$receipt_sha256"',
             'sha256sum "$receipt"',
             '"receiptSha256"',
-            '"busybox-binsh=1.37.0-r30"',
-            '"busybox=1.37.0-r30"',
+            '"busybox-binsh=1.37.0-r31"',
+            '"busybox=1.37.0-r31"',
             '"musl=1.2.5-r24"',
             'exit "$overall_failure"',
         ):

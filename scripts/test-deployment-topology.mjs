@@ -201,22 +201,53 @@ assert.doesNotMatch(webDockerfile, /apk upgrade/u);
 assert.match(webDockerfile, /RUN apk update && \\\s+apk add --no-cache/u);
 assert.match(
   webDockerfile,
-  /apk add --no-cache[\s\S]*libcrypto3=3\.5\.9-r1[\s\S]*libssl3=3\.5\.9-r1[\s\S]*libexpat=2\.10\.0-r0[\s\S]*libx11=1\.8\.14-r0/u,
+  /apk add --no-cache[\s\S]*libcrypto3=3\.5\.10-r0[\s\S]*libssl3=3\.5\.10-r0[\s\S]*libexpat=2\.10\.0-r0[\s\S]*libx11=1\.8\.14-r0/u,
 );
-for (const architecture of ['aarch64', 'x86_64']) {
-  for (const name of ['libcrypto3', 'libssl3']) {
-    const file = `vendor/alpine/v3.24/${architecture}/${name}-3.5.9-r1.apk`;
-    const [web, api] = await Promise.all([
-      readFile(new URL(`../${file}`, import.meta.url)),
-      readFile(new URL(`../backend/api/${file}`, import.meta.url)),
+// CVE-2026-107494 and CVE-2026-124709: the Web, API and gateway images share the
+// same signed OpenSSL 3.5.10-r0 APKs.
+for (const [architecture, cryptoHash, sslHash] of [
+  ['x86_64', '4d83ddbbfb98473a7a203abcef0388a1ded210d9e08d9605cc3efb1f5904c817', 'f854b75592662f5cf4057386deda2af70b88cf24c688ab516c45bb08039534a4'],
+  ['aarch64', '98038bb712e8e3e9c89e892760c509c4ae2f48a8052d5a5d10973b69c0379ee2', '48f49e5943321632c10d331fe6b27e4e5340df1573f5ee3a42fbe37b63311dc4'],
+]) {
+  for (const [name, expectedHash] of [['libcrypto3', cryptoHash], ['libssl3', sslHash]]) {
+    const file = `${name}-3.5.10-r0.apk`;
+    const [web, api, gateway] = await Promise.all([
+      readFile(new URL(`../vendor/alpine/v3.24/${architecture}/${file}`, import.meta.url)),
+      readFile(new URL(`../backend/api/vendor/alpine/v3.24/${architecture}/${file}`, import.meta.url)),
+      readFile(new URL(`../backend/api-gateway/vendor/${architecture}/${file}`, import.meta.url)),
     ]);
+    assert.equal(createHash('sha256').update(web).digest('hex'), expectedHash);
     assert.deepEqual(api, web);
-    const hash = createHash('sha256').update(web).digest('hex');
-    for (const dockerfile of [webDockerfile, apiDockerfile]) assert.ok(dockerfile.includes(hash));
+    assert.deepEqual(gateway, web, `Gateway and Web must use the same signed ${architecture} ${name} APK`);
+    for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) assert.ok(dockerfile.includes(expectedHash));
   }
 }
-for (const dockerfile of [webDockerfile, apiDockerfile]) {
+for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
   assert.match(dockerfile, /apk add --no-network "\$crypto_apk" "\$ssl_apk"/u);
+  assert.match(dockerfile, /crypto_apk="\/tmp\/diva-[a-z]+\/\$arch\/libcrypto3-3\.5\.10-r0\.apk"/u);
+  assert.doesNotMatch(dockerfile, /3\.5\.9-r1/u);
+}
+assert.match(gatewayDockerfile, /for package in libcrypto3 libssl3; do[\s\S]*?\/lib\/apk\/db\/installed\)" = 3\.5\.10-r0/u);
+const gatewayDockerignore = await readFile(new URL('../backend/api-gateway/.dockerignore', import.meta.url), 'utf8');
+for (const architecture of ['aarch64', 'x86_64']) {
+  for (const name of ['libcrypto3', 'libssl3']) {
+    assert.ok(gatewayDockerignore.includes(`!vendor/${architecture}/${name}-3.5.10-r0.apk`));
+  }
+}
+// CVE-2026-140044: busybox, busybox-binsh and ssl_client 1.37.0-r32 replace r31 in every v3.24 image.
+for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
+  for (const pin of [
+    'x86_64) busybox_sha=5aa726009dd00e4b0f07cc78b8ed7310c02dd628e2cc093cd8d2af577538b88b; binsh_sha=d07c503fd58968b3246c37a03084f053e58aaa81e7317a89983e603e93c30b8b; ssl_client_sha=4e3079af6bfb7ff406283fca446100744543defdbae4baa61b1787028e4d7739',
+    'aarch64) busybox_sha=eaeb4010d202044699cf0d58dcf4359bc05091d30cc32f1697daa984a7ec1d00; binsh_sha=532756e34e7416f67a49a95823a37930657edb122b59c43f4c30488558ad52c5; ssl_client_sha=35ae2327d35ec12592ee3e46718dbcb42cac665ec16a1b0b430c331cd4628a97',
+    '"https://dl-cdn.alpinelinux.org/alpine/v3.24/main/$arch/$package-1.37.0-r32.apk"',
+    'echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -;',
+    'echo "$binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -;',
+    'echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -;',
+    'apk add --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk;',
+  ]) {
+    assert.ok(dockerfile.includes(pin), `v3.24 image must keep ${pin}`);
+  }
+  assert.match(dockerfile, /for package in busybox busybox-binsh ssl_client; do[\s\S]*?\/lib\/apk\/db\/installed\)" = 1\.37\.0-r32/u);
 }
 assert.doesNotMatch(apiDockerfile, /apk upgrade/u);
 const webApkUpdateStart = webDockerfile.indexOf('RUN apk update &&');
@@ -336,7 +367,7 @@ assert.match(webApkUpdate, /tiff=4\.7\.2-r0/u);
 assert.match(webApkUpdate, /test[^\n]*P:tiff[^\n]*4\.7\.2-r0/u);
 assert.doesNotMatch(webDockerfile, /--repository|\/edge\//u);
 assert.doesNotMatch(webDockerfile, /--allow-untrusted|--force-broken-world/u);
-assert.match(apiDockerfile, /apk add --no-cache[\s\S]*libcrypto3=3\.5\.9-r1[\s\S]*libssl3=3\.5\.9-r1/u);
+assert.match(apiDockerfile, /apk add --no-cache[\s\S]*libcrypto3=3\.5\.10-r0[\s\S]*libssl3=3\.5\.10-r0/u);
 assert.match(apiDockerfile, /test "\$\(dotnet --version\)" = "10\.0\.404"/u);
 assert.match(apiDockerfile, /COPY \["VocadbRecommender\/VocadbRecommender\.csproj", "VocadbRecommender\/packages\.lock\.json"/u);
 assert.match(apiDockerfile, /dotnet restore [^\n]* --locked-mode/u);
@@ -744,13 +775,13 @@ assert.match(sbcBridgeProducer, /API A\/B semantics differ/u);
 assert.match(sbcBridgeProducer, /linux\|arm64/u);
 assert.match(qdrantDockerfile, /qdrant\/qdrant:v1\.19\.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e/);
 assert.match(qdrantDockerfile, /FROM scratch AS audit-tools/);
-// The index moved to busybox r31; the calibrated audit runtime stays on hash-pinned r30 files.
+// CVE-2026-140044: the calibrated audit runtime installs hash-pinned busybox r31 files.
 for (const pin of [
-  'busybox_sha=2fea8c73710994099eaec6832b69a0f70163e0d6ee13848af3a5270a16d15c5c; binsh_sha=94f10cf3bb79f033d5ac86675312229e28a8a858fa7bfb5268675951b99466e7',
-  'busybox_sha=d3c919f1f142e41ba83c7dbcc392388f23f840dda6867719e660ebb9cc681254; binsh_sha=311c832f7b05a545b8d18dbddff23b1d6d0c6085970735398064f91ed55cd575',
-  '/main/$arch/busybox-1.37.0-r30.apk"',
-  '/main/$arch/busybox-binsh-1.37.0-r30.apk"',
-  'busybox=1.37.0-r30 busybox-binsh=1.37.0-r30 musl=1.2.5-r24 /tmp/diva-audit-busybox.apk \\\n      /tmp/diva-audit-busybox-binsh.apk /tmp/diva-audit-musl.apk;',
+  'busybox_sha=7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429; binsh_sha=33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966',
+  'busybox_sha=9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4; binsh_sha=c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea',
+  '/main/$arch/busybox-1.37.0-r31.apk"',
+  '/main/$arch/busybox-binsh-1.37.0-r31.apk"',
+  'busybox=1.37.0-r31 busybox-binsh=1.37.0-r31 musl=1.2.5-r24 /tmp/diva-audit-busybox.apk \\\n      /tmp/diva-audit-busybox-binsh.apk /tmp/diva-audit-musl.apk;',
 ]) {
   assert.ok(qdrantDockerfile.includes(pin), `Qdrant audit stage must keep ${pin}`);
 }

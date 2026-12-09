@@ -99,6 +99,59 @@ class PostgresContainerContractTests(unittest.TestCase):
                 self.assertIn(pin, image)
             self.assertNotIn("3.5.9-r1", image)
 
+    def test_busybox_and_libxml2_fixes_are_pinned_to_the_published_hashes(self) -> None:
+        # CVE-2026-140044 is fixed in busybox 1.37.0-r31 on Alpine v3.23; the
+        # pgvector runtime also needs libxml2 2.13.9-r2. Both images download the
+        # same hash-pinned busybox APKs and assert the installed versions.
+        busybox_pins = (
+            "x86_64) busybox_sha=7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429; "
+            "binsh_sha=33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966; "
+            "ssl_client_sha=513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85",
+            "aarch64) busybox_sha=9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4; "
+            "binsh_sha=c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea; "
+            "ssl_client_sha=de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4",
+        )
+        for image in (self.postgres, self.migrate):
+            for pin in busybox_pins:
+                self.assertIn(pin, image)
+            self.assertIn(
+                '"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/$package-1.37.0-r31.apk"',
+                image,
+            )
+            for check in (
+                'echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -;',
+                'echo "$binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -;',
+                'echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -;',
+            ):
+                self.assertIn(check, image)
+            self.assertNotIn("1.37.0-r30", image)
+        self.assertIn(
+            "apk add --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk;",
+            self.migrate,
+        )
+        self.assertIn(
+            '/lib/apk/db/installed)" = 1.37.0-r31;',
+            self.migrate,
+        )
+        for checksum in (
+            "xml_sha=53cd72242e178e4887431abaf6c04f21307f406d578781f290f691569e8c7f0a",
+            "xml_sha=f21b68c3f42e80886c16777fd9b7a83ddff96ea6c31a60db90f3c52f4936766d",
+        ):
+            self.assertIn(checksum, self.postgres)
+        self.assertIn("main/$arch/libxml2-2.13.9-r2.apk", self.postgres)
+        self.assertIn('echo "$xml_sha  /tmp/libxml2.apk" | sha256sum -c -;', self.postgres)
+        self.assertIn(
+            "apk add --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk "
+            "/tmp/libxml2.apk;",
+            self.postgres,
+        )
+        self.assertIn(
+            "for package_version in busybox:1.37.0-r31 busybox-binsh:1.37.0-r31 "
+            "ssl_client:1.37.0-r31 libxml2:2.13.9-r2; do",
+            self.postgres,
+        )
+        self.assertNotIn("libxml2-2.13.9-r1", self.postgres)
+
     def test_november_library_security_fixes_are_architecture_bound(self) -> None:
         for checksum in (
             '128cb2591388b2a942f74fd6814d51c902c1b518ec71819ed7fb6eee65149eec',

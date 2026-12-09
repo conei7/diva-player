@@ -628,13 +628,13 @@ assert.match(
 for (const [architecture, busyboxSha256, contractSha256] of [
   [
     'x86_64',
-    'f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62',
-    'baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd',
+    '9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5',
+    '7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84',
   ],
   [
     'aarch64',
-    'dd10691d81c84f0182f5af5f1583d566ddc0b9d0d9fc46b41b99b83c398306dd',
-    '077ea10a8deb96223b5304b11a6ed62237c0b11aeb80284dcc20957c6a53fe56',
+    'b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194',
+    'bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626',
   ],
 ]) {
   const rendered = spawnSync(bashCommand, [
@@ -2026,11 +2026,11 @@ if [ "$1" = image ]; then
         *base-reference*)
           case "$image" in "$q_audit_image") printf '%s\n' alpine:3.23.3@sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659 ;; *) printf '%s\n' qdrant/qdrant:v1.19.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e ;; esac
           ;;
-        *audit-contract-sha256*) printf '%s\n' baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd ;;
-        *audit-contract-helper-sha256*) printf '%s\n' 8a33b15dfe89841316c2cbc0daced619685414b946612dc2d3ca58c6ba8f0cce ;;
-        *alpine-inventory-sha256*) printf '%s\n' 123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe ;;
-        *busybox-version*) printf '%s\n' 1.37.0-r30 ;;
-        *busybox-binary-sha256*) printf '%s\n' f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62 ;;
+        *audit-contract-sha256*) printf '%s\n' 7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84 ;;
+        *audit-contract-helper-sha256*) printf '%s\n' c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531 ;;
+        *alpine-inventory-sha256*) printf '%s\n' 20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa ;;
+        *busybox-version*) printf '%s\n' 1.37.0-r31 ;;
+        *busybox-binary-sha256*) printf '%s\n' 9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5 ;;
         *audit-architecture*) printf '%s\n' x86_64 ;;
         *audit-contract*) printf '%s\n' offline-storage-audit-v3-alpine ;;
         *'com.diva.postgres-migrate.runtime-contract'*) printf '%s\n' rootless-readonly-psql-client-v1 ;;
@@ -2205,8 +2205,8 @@ case "$1" in
           create_container "$helper_name" "$helper" "$audit_base_image"
           write_value "$containers/$helper_name.running" false
           printf '%s\n' \
-            'banner=BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' \
-            'sha256=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62'
+            'banner=BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' \
+            'sha256=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5'
           ;;
         diva_qdrant_audit_*)
           create_container "$helper_name" "$audit" "$q_image"
@@ -2300,10 +2300,10 @@ case "$1" in
           schema=4 \
           alpine_index_digest=sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659 \
           alpine_release=3.23.3 \
-          alpine_inventory_sha256=123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe \
+          alpine_inventory_sha256=20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa \
           architecture=x86_64 \
-          busybox_binary_sha256=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62 \
-          busybox_package_version=1.37.0-r30 user=65534:65534 \
+          busybox_binary_sha256=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5 \
+          busybox_package_version=1.37.0-r31 user=65534:65534 \
           busybox_link_count=12 hardlink_owner=0:0 hardlink_mode=755 \
           sh_symlink=/bin/busybox apk_database=/lib/apk/db/installed \
           directory_ancestry=/,/bin,/etc,/lib,/lib/apk,/lib/apk/db,/usr,/usr/share,/usr/share/diva-qdrant \
@@ -2313,22 +2313,22 @@ case "$1" in
           > "$destination"
         ;;
       *:/usr/share/diva-qdrant/audit-contract.sha256)
-        printf '%s\n' baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd > "$destination"
+        printf '%s\n' 7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84 > "$destination"
         ;;
       *:/usr/share/diva-qdrant/audit-files.sha256)
         printf '%s\n' 'fixture-audit-files' > "$destination"
         ;;
       *:/usr/share/diva-qdrant/audit-packages.txt)
         printf '%s\n' \
-          'busybox-1.37.0-r30 - Size optimized toolbox of many common UNIX utilities' \
-          'busybox-binsh-1.37.0-r30 - busybox ash /bin/sh' \
+          'busybox-1.37.0-r31 - Size optimized toolbox of many common UNIX utilities' \
+          'busybox-binsh-1.37.0-r31 - busybox ash /bin/sh' \
           'musl-1.2.5-r24 - the musl c library (libc) implementation' > "$destination"
         ;;
       *:/usr/share/diva-qdrant/busybox-binary.sha256)
-        printf '%s\n' f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62 > "$destination"
+        printf '%s\n' 9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5 > "$destination"
         ;;
       *:/usr/share/diva-qdrant/busybox-version.txt)
-        printf '%s\n' 'BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' > "$destination"
+        printf '%s\n' 'BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' > "$destination"
         ;;
       *) exit 1 ;;
     esac
@@ -3113,7 +3113,7 @@ output=$(/usr/bin/sha256sum "$@")
 target=__D__{1:-}
 case "__D__{target##*/}" in
   audit-packages.txt)
-    printf '%s  %s\n' 123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe "$target"
+    printf '%s  %s\n' 20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa "$target"
     exit 0
     ;;
 esac

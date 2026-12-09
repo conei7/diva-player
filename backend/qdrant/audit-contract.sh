@@ -7,10 +7,10 @@ busybox_sha256=$2
 
 case "$architecture" in
     x86_64)
-        expected_busybox=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62
+        expected_busybox=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5
         ;;
     aarch64)
-        expected_busybox=dd10691d81c84f0182f5af5f1583d566ddc0b9d0d9fc46b41b99b83c398306dd
+        expected_busybox=b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194
         ;;
     *) exit 64 ;;
 esac
@@ -23,10 +23,10 @@ printf '%s\n' \
     'schema=4' \
     'alpine_index_digest=sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659' \
     'alpine_release=3.23.3' \
-    'alpine_inventory_sha256=123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe' \
+    'alpine_inventory_sha256=20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa' \
     "architecture=$architecture" \
     "busybox_binary_sha256=$busybox_sha256" \
-    'busybox_package_version=1.37.0-r30' \
+    'busybox_package_version=1.37.0-r31' \
     'user=65534:65534' \
     'busybox_link_count=12' \
     'hardlink_owner=0:0' \
