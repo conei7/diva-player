@@ -203,4 +203,22 @@ describe('rerankRecommendationCandidates', () => {
     expect(result.trace.find(item => item.songId === famous.id)?.popularityAdjustment)
       .toBeGreaterThan(result.trace.find(item => item.songId === closer.id)?.popularityAdjustment ?? 0);
   });
+
+  it('keeps the zero score of a song played within the hour instead of treating it as unheard', () => {
+    const justPlayed = song(1, 10);
+    const unheard = song(2, 20);
+    const result = rerankRecommendationCandidatesDetailed({
+      hybrid: [justPlayed, unheard],
+    }, {
+      ...baseOptions,
+      total: 2,
+      historyEntries: [{ song: justPlayed, playedAt: Date.now() - 10 * 60 * 1000 }],
+      ratings: { '1': 5 },
+    });
+
+    const trace = (id: number) => result.trace.find(item => item.songId === id)!;
+    expect(trace(1).preference?.finalScore).toBe(0);
+    expect(trace(1).preferenceAdjustment).toBe(0);
+    expect(result.ranked[0].song.id).toBe(unheard.id);
+  });
 });

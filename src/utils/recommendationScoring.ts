@@ -46,6 +46,14 @@ export interface ImplicitSongFeedbackLike {
   lastRemovedAt?: number;
 }
 
+/** Per-surface switches for the shared preference score. Defaults keep the legacy behaviour. */
+export interface QueueScoringOptions {
+  /** Multiplier for a song last played more than a day ago. */
+  staleRecencyMultiplier?: number;
+  /** Whether finishing an automatically queued song counts as a small positive signal. */
+  countAutoCompletions?: boolean;
+}
+
 export interface TasteAffinityProfile {
   producers: Record<string, number>;
   vocalists: Record<string, number>;
@@ -371,14 +379,18 @@ export function rankKnownSongs(
   return [...scored.values()].sort((a, b) => b.score - a.score);
 }
 
-export function scoreQueueCandidates(
+/**
+ * Scores every candidate, including those whose score is zero (played within the hour). Callers
+ * that look scores up by ID must not mistake a missing zero for the neutral score of a new song.
+ */
+export function explainQueueCandidateScores(
   candidates: Song[],
   historyEntries: HistoryLikeEntry[],
   playlistSongIds: Set<number>,
   ratings: Record<string, number>,
-  existingIds: Set<number>,
   implicitFeedback: Record<string, ImplicitSongFeedbackLike> = {},
-): ScoredSong[] {
+  options: QueueScoringOptions = {},
+): Map<number, QueueCandidateScoreBreakdown> {
   const lastPlayedMap = new Map<number, number>();
   const now = Date.now();
 
@@ -389,19 +401,32 @@ export function scoreQueueCandidates(
     }
   }
 
-  return uniqueSongsById(candidates)
-    .filter(song => !existingIds.has(song.id))
-    .map(song => {
-      const breakdown = explainQueueCandidateScore(
-        song,
-        historyEntries,
-        playlistSongIds,
-        ratings,
-        implicitFeedback,
-        lastPlayedMap,
-        now,
-      );
+  return new Map(uniqueSongsById(candidates).map(song => [song.id, explainQueueCandidateScore(
+    song,
+    historyEntries,
+    playlistSongIds,
+    ratings,
+    implicitFeedback,
+    lastPlayedMap,
+    now,
+    options,
+  )]));
+}
 
+export function scoreQueueCandidates(
+  candidates: Song[],
+  historyEntries: HistoryLikeEntry[],
+  playlistSongIds: Set<number>,
+  ratings: Record<string, number>,
+  existingIds: Set<number>,
+  implicitFeedback: Record<string, ImplicitSongFeedbackLike> = {},
+  options: QueueScoringOptions = {},
+): ScoredSong[] {
+  const songs = uniqueSongsById(candidates).filter(song => !existingIds.has(song.id));
+  const breakdowns = explainQueueCandidateScores(songs, historyEntries, playlistSongIds, ratings, implicitFeedback, options);
+  return songs
+    .map(song => {
+      const breakdown = breakdowns.get(song.id)!;
       return { song, score: breakdown.finalScore, breakdown };
     })
     .filter(item => item.score > 0)
@@ -416,6 +441,7 @@ export function explainQueueCandidateScore(
   implicitFeedback: Record<string, ImplicitSongFeedbackLike> = {},
   lastPlayedMap?: Map<number, number>,
   now = Date.now(),
+  { staleRecencyMultiplier = 1.4, countAutoCompletions = true }: QueueScoringOptions = {},
 ): QueueCandidateScoreBreakdown {
   const playedAt = lastPlayedMap?.get(song.id) ?? historyEntries
     .filter(entry => entry.song.id === song.id)
@@ -428,13 +454,13 @@ export function explainQueueCandidateScore(
     else if (hoursAgo < 3) recencyMultiplier = 0.25;
     else if (hoursAgo < 12) recencyMultiplier = 0.75;
     else if (hoursAgo < 24) recencyMultiplier = 0.95;
-    else recencyMultiplier = 1.4;
+    else recencyMultiplier = staleRecencyMultiplier;
   }
 
   const playlistMultiplier = playlistSongIds.has(song.id) ? 1.8 : 1.0;
   const rating = ratings[String(song.id)] ?? 0;
   const ratingMultiplier = rating >= 3 ? 1 + (rating - 2) * 0.3 : 1.0;
-  const implicitFeedbackBreakdown = explainImplicitFeedback(song, rating, implicitFeedback);
+  const implicitFeedbackBreakdown = explainImplicitFeedback(song, rating, implicitFeedback, { countAutoCompletions });
   const popularityMultiplier = 1 + Math.log10(Math.max(1, song.favoritedTimes ?? 1)) * 0.05;
   const finalScore = 1.0
     * recencyMultiplier
@@ -468,6 +494,7 @@ export function explainImplicitFeedback(
   song: Song,
   rating: number,
   feedbackMap: Record<string, ImplicitSongFeedbackLike>,
+  { countAutoCompletions = true }: Pick<QueueScoringOptions, 'countAutoCompletions'> = {},
 ): ImplicitFeedbackBreakdown {
   const feedback = feedbackMap[String(song.id)];
   if (!feedback) {
@@ -507,7 +534,7 @@ export function explainImplicitFeedback(
   let multiplier = 1.0;
   multiplier *= Math.pow(0.72, Math.min(negative, 5));
   multiplier *= Math.pow(1.08, Math.min(manualPositive, 5));
-  multiplier *= Math.pow(1.015, Math.min(autoPositive, 5));
+  if (countAutoCompletions) multiplier *= Math.pow(1.015, Math.min(autoPositive, 5));
   multiplier *= Math.pow(1.03, Math.min(legacyPositive, 5));
 
   const lastNegativeAt = Math.max(feedback.lastSkippedAt ?? 0, feedback.lastRemovedAt ?? 0);

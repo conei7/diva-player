@@ -3,13 +3,14 @@ import type { HistoryLikeEntry, ImplicitSongFeedbackLike } from './recommendatio
 import {
   buildPlaylistSongSet,
   buildTasteAffinityProfile,
+  explainQueueCandidateScores,
   explainTasteAffinity,
   getArtistBucket,
   getProducerIds,
   getVocalistIds,
-  scoreQueueCandidates,
   type TasteAffinityBreakdown,
   type QueueCandidateScoreBreakdown,
+  type QueueScoringOptions,
 } from './recommendationScoring';
 import { filterVoiceSynthSongs } from './voiceSynthSongs';
 import { rankingNoise, type RankingSeed } from './rankingRandomization';
@@ -55,6 +56,9 @@ export interface RecommendationCandidateTrace {
   rootAffinityAdjustment: number;
   discoveryAdjustment: number;
   popularityAdjustment: number;
+  /** Optional so debug snapshots saved before these fields existed still render. */
+  preferenceAdjustment?: number;
+  fatiguePenalty?: number;
   finalScore: number | null;
   selectedRank: number | null;
   status: 'selected' | 'not_selected';
@@ -89,6 +93,24 @@ export interface RecommendationRerankOptions {
   rootSeed?: Song | null;
   /** Smooth 0..1 session position; it changes scores rather than reserving slots. */
   mixProgress?: number;
+  /**
+   * Set: liking a song adds at most this much, so it only orders candidates that are about
+   * equally close. Unset: the legacy unbounded preference term.
+   */
+  preferenceCap?: number;
+  /** Switches for the shared preference score (see QueueScoringOptions). */
+  scoring?: QueueScoringOptions;
+  /** Per-song penalty for having been played often lately. */
+  fatiguePenalties?: ReadonlyMap<number, number>;
+  /** Overrides for the default weight of each candidate source. */
+  sourceWeights?: Partial<Record<RecommendationSource, number>>;
+}
+
+/** Below the neutral score of 1 (recent skips, played within the hour) the full drop still applies. */
+function boundedPreferenceAdjustment(preference: number, cap: number): number {
+  return preference >= 1
+    ? cap * Math.tanh((preference - 1) / 2.5)
+    : (Math.max(0, preference) - 1) * 0.8;
 }
 
 const SOURCE_WEIGHT: Record<RecommendationSource, number> = {
@@ -127,41 +149,9 @@ function sourceReason(
  */
 export function rerankRecommendationCandidates(
   pools: Partial<Record<RecommendationSource, Song[]>>,
-  {
-    total,
-    historyEntries,
-    playlists,
-    ratings,
-    implicitFeedback,
-    excludeIds = new Set<number>(),
-    recentSongs = [],
-    familiarityBias = 0,
-    rankingSeed = 0,
-    explorationStrength = 0.045,
-    exposureEntries = {},
-    exposureNow = Date.now(),
-    favoriteProducerIds = new Set<number>(),
-    rootSeed = null,
-    mixProgress = 0,
-  }: RecommendationRerankOptions,
+  options: RecommendationRerankOptions,
 ): RankedRecommendation[] {
-  return rerankRecommendationCandidatesDetailed(pools, {
-    total,
-    historyEntries,
-    playlists,
-    ratings,
-    implicitFeedback,
-    excludeIds,
-    recentSongs,
-    familiarityBias,
-    rankingSeed,
-    explorationStrength,
-    exposureEntries,
-    exposureNow,
-    favoriteProducerIds,
-    rootSeed,
-    mixProgress,
-  }).ranked;
+  return rerankRecommendationCandidatesDetailed(pools, options).ranked;
 }
 
 function discoveryPopularityConfidence(song: Song): number {
@@ -191,6 +181,10 @@ export function rerankRecommendationCandidatesDetailed(
     favoriteProducerIds = new Set<number>(),
     rootSeed = null,
     mixProgress = 0,
+    preferenceCap,
+    scoring = {},
+    fatiguePenalties,
+    sourceWeights = {},
   }: RecommendationRerankOptions,
 ): DetailedRerankResult {
   const normalizedMixProgress = Math.max(0, Math.min(1, mixProgress));
@@ -214,12 +208,14 @@ export function rerankRecommendationCandidatesDetailed(
     rootAffinityAdjustment: number;
     discoveryAdjustment: number;
     popularityAdjustment: number;
+    preferenceAdjustment: number;
+    fatiguePenalty: number;
   }>();
   (Object.entries(pools) as Array<[RecommendationSource, Song[] | undefined]>).forEach(([source, songs]) => {
     filterVoiceSynthSongs(songs ?? []).forEach((song, index) => {
       if (excludeIds.has(song.id)) return;
       const rankSignal = 1 / Math.sqrt(index + 1);
-      const sourceWeight = SOURCE_WEIGHT[source];
+      const sourceWeight = sourceWeights[source] ?? SOURCE_WEIGHT[source];
       const current = entries.get(song.id) ?? {
         song,
         evidence: 0,
@@ -239,6 +235,8 @@ export function rerankRecommendationCandidatesDetailed(
         rootAffinityAdjustment: 0,
         discoveryAdjustment: 0,
         popularityAdjustment: 0,
+        preferenceAdjustment: 0,
+        fatiguePenalty: 0,
       };
       current.evidence += sourceWeight * rankSignal;
       current.sources.add(source);
@@ -254,16 +252,16 @@ export function rerankRecommendationCandidatesDetailed(
   });
 
   const playlistSongIds = buildPlaylistSongSet(playlists);
-  const scoredPreferences = scoreQueueCandidates(
+  // Every entry gets a breakdown, so a song played within the hour keeps its zero score instead
+  // of falling back to the neutral score of a song never heard.
+  const preferenceBreakdowns = explainQueueCandidateScores(
     [...entries.values()].map(entry => entry.song),
     historyEntries,
     playlistSongIds,
     ratings,
-    new Set(excludeIds),
     implicitFeedback,
+    scoring,
   );
-  const scoredPreferenceMap = new Map(scoredPreferences.map(item => [item.song.id, item]));
-  const preferenceScores = new Map(scoredPreferences.map(item => [item.song.id, item.score]));
   const tasteAffinityProfile = buildTasteAffinityProfile(historyEntries, playlists, ratings, implicitFeedback);
   const knownIds = new Set<number>([
     ...historyEntries.map(entry => entry.song.id),
@@ -304,7 +302,11 @@ export function rerankRecommendationCandidatesDetailed(
         ),
       )) continue;
       const known = knownIds.has(entry.song.id);
-      const preference = preferenceScores.get(entry.song.id) ?? 1;
+      const preference = preferenceBreakdowns.get(entry.song.id)?.finalScore ?? 1;
+      const preferenceAdjustment = preferenceCap === undefined
+        ? Math.sqrt(Math.max(0, preference)) * 0.8
+        : boundedPreferenceAdjustment(preference, preferenceCap);
+      const fatiguePenalty = fatiguePenalties?.get(entry.song.id) ?? 0;
       const producerPenalty = (producerCounts.get(getArtistBucket(entry.song)) ?? 0) * 0.10;
       const vocalistPenalty = getVocalistIds(entry.song)
         .reduce((sum, vocalistId) => sum + (vocalistCounts.get(vocalistId) ?? 0), 0) * 0.03;
@@ -325,10 +327,10 @@ export function rerankRecommendationCandidatesDetailed(
       const popularityAdjustment = known
         ? 0
         : discoveryPopularityConfidence(entry.song) * (0.015 + normalizedMixProgress * 0.025);
-      const baseScore = entry.evidence * 0.9 + Math.sqrt(Math.max(0, preference)) * 0.8
+      const baseScore = entry.evidence * 0.9 + preferenceAdjustment
         + familiarityAdjustment + tasteAffinity.adjustment
         + rootAffinityAdjustment + discoveryAdjustment + popularityAdjustment
-        - producerPenalty - vocalistPenalty - exposurePenalty;
+        - producerPenalty - vocalistPenalty - exposurePenalty - fatiguePenalty;
       const favoriteProducerAdjustment = favoriteProducer ? 0.45 : 0;
       // The perturbation is deliberately small and deterministic. Hard filters,
       // user feedback, and diversity penalties are all applied before it.
@@ -350,6 +352,8 @@ export function rerankRecommendationCandidatesDetailed(
       entry.rootAffinityAdjustment = rootAffinityAdjustment;
       entry.discoveryAdjustment = discoveryAdjustment;
       entry.popularityAdjustment = popularityAdjustment;
+      entry.preferenceAdjustment = preferenceAdjustment;
+      entry.fatiguePenalty = fatiguePenalty;
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -358,7 +362,7 @@ export function rerankRecommendationCandidatesDetailed(
     const [selected] = remaining.splice(bestIndex, 1);
     const known = knownIds.has(selected.song.id);
     if (selected.favoriteProducer) favoriteCount++;
-    const primarySource = [...selected.sources].sort((a, b) => SOURCE_WEIGHT[b] - SOURCE_WEIGHT[a])[0];
+    const primarySource = [...selected.sources].sort((a, b) => (sourceWeights[b] ?? SOURCE_WEIGHT[b]) - (sourceWeights[a] ?? SOURCE_WEIGHT[a]))[0];
     result.push({
       song: selected.song,
       source: primarySource,
@@ -375,7 +379,7 @@ export function rerankRecommendationCandidatesDetailed(
   const rankedIds = new Map(result.map((item, index) => [item.song.id, index + 1]));
   const trace = [...entries.values()].map(entry => {
     const known = knownIds.has(entry.song.id);
-    const preferenceBreakdown = scoredPreferenceMap.get(entry.song.id)?.breakdown;
+    const preferenceBreakdown = preferenceBreakdowns.get(entry.song.id);
     return {
       songId: entry.song.id,
       songName: entry.song.name,
@@ -397,6 +401,8 @@ export function rerankRecommendationCandidatesDetailed(
       rootAffinityAdjustment: entry.rootAffinityAdjustment,
       discoveryAdjustment: entry.discoveryAdjustment,
       popularityAdjustment: entry.popularityAdjustment,
+      preferenceAdjustment: entry.preferenceAdjustment,
+      fatiguePenalty: entry.fatiguePenalty,
       finalScore: entry.finalScore,
       selectedRank: rankedIds.get(entry.song.id) ?? null,
       status: rankedIds.has(entry.song.id) ? 'selected' as const : 'not_selected' as const,

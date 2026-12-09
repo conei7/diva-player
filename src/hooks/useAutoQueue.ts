@@ -23,7 +23,7 @@ import {
   createAutoQueuePlan,
   type AutoQueueAdaptation,
 } from '../utils/autoQueuePolicy';
-import { rerankRecommendationCandidatesDetailed } from '../utils/recommendationReranking';
+import { rerankMixCandidates } from '../utils/mixScoring';
 import { buildUserTasteProfile, type TasteSeed } from '../services/userTasteProfile';
 import { useAutoPlaySessionStore } from '../stores/autoPlaySessionStore';
 import { useAutoQueueDecisionStore } from '../stores/autoQueueDecisionStore';
@@ -170,7 +170,7 @@ function buildRecommendationMetadata(
       : '履歴・評価をもとにした既知のおすすめ';
     return {
       songId: song.id,
-      strategyVersion: 'continuous-seed-affinity-v3',
+      strategyVersion: 'continuous-root-near-v4',
       reasonCode,
       reasonText,
       seedSongIds,
@@ -359,7 +359,9 @@ export function useAutoQueue({
             [...tasteProfile.longTerm, ...tasteProfile.shortTerm],
             [...existingIds],
           ),
-          getSimilarSongs(anchorSong.id, 60, 0).catch(() => [] as Song[]),
+          // 100 neighbours (the API maximum): familiar songs join the mix only from this list
+          // or the root's producer, so a wider list lets more of them qualify.
+          getSimilarSongs(anchorSong.id, 100, 0).catch(() => [] as Song[]),
           getSongsByProducerFromBackend(anchorSong.id, anchorProducerIds, 40, 0)
             .catch(() => [] as Song[]),
           Promise.all(favoriteProducers.map(producer =>
@@ -443,8 +445,9 @@ export function useAutoQueue({
           });
         };
         const rankingSeed = createRankingSeed();
-        const detailed = rerankRecommendationCandidatesDetailed({
-          known: [...knownCandidates.items, ...(rediscoverySong ? [rediscoverySong] : [])],
+        const detailed = rerankMixCandidates({
+          known: knownCandidates.items,
+          rediscovery: rediscoverySong,
           hybrid: orderedFilteredSongs([...candidates, ...favoriteCandidates]),
           rootVector: orderedFilteredSongs(rootVectorCandidates),
           rootProducer: orderedFilteredSongs(rootProducerCandidates),
