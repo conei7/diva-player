@@ -19,6 +19,8 @@ from typing import Any
 
 CONTAINER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 SAMPLE_COMMAND = "du -sk /var/lib/postgresql/data; df -Pk /var/lib/postgresql/data"
+# The restore controller runs as root, so its output directory and summary are root-owned.
+OWNER_UID = 0
 
 
 class ResourceMonitorError(RuntimeError):
@@ -61,7 +63,7 @@ def _read_summary(path: Path, *, append: bool) -> dict[str, Any]:
             raise ResourceMonitorError("resource usage summary is missing before append")
         metadata = path.stat()
         if os.name != "nt" and (
-            metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600
+            metadata.st_uid != OWNER_UID or stat.S_IMODE(metadata.st_mode) != 0o600
         ):
             raise ResourceMonitorError("resource usage summary must be root-owned mode 0600")
         try:
@@ -151,7 +153,7 @@ def run_monitor(container: str, output: Path, *, interval_seconds: float, append
         raise ResourceMonitorError("resource usage output directory must be a real directory")
     if os.name != "nt":
         metadata = parent.stat()
-        if metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) & 0o077:
+        if metadata.st_uid != OWNER_UID or stat.S_IMODE(metadata.st_mode) & 0o077:
             raise ResourceMonitorError("resource usage output directory must be owner-only")
 
     summary = _read_summary(output, append=append)
