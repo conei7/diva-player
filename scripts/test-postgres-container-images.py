@@ -66,8 +66,8 @@ class PostgresContainerContractTests(unittest.TestCase):
         for package in (
             "build-base=0.5-r3",
             "postgresql16-dev=16.16-r0",
-            "libcrypto3=3.5.9-r1",
-            "libssl3=3.5.9-r1",
+            "libcrypto3=3.5.10-r0",
+            "libssl3=3.5.10-r0",
             "libuuid=2.41.6-r1",
             "su-exec=0.3-r0",
         ):
@@ -77,7 +77,7 @@ class PostgresContainerContractTests(unittest.TestCase):
             "zlib-1.4-r0.apk",
             "zlib_sha=22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08",
             "zlib_sha=c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
-            "/tmp/libssl3-3.5.9-r1.apk /tmp/zlib-1.4-r0.apk;",
+            "/tmp/libssl3-3.5.10-r0.apk /tmp/zlib-1.4-r0.apk;",
             "/lib/apk/db/installed)\" = 1.4-r0;",
         ):
             self.assertIn(artifact, self.postgres)
@@ -85,6 +85,19 @@ class PostgresContainerContractTests(unittest.TestCase):
         self.assertIn("x86_64) vector_libc=libc.musl-x86_64.so.1", self.postgres)
         self.assertIn("aarch64) vector_libc=libc.musl-aarch64.so.1", self.postgres)
         self.assertIn("*) echo \"unsupported architecture:", self.postgres)
+
+    def test_openssl_apks_are_pinned_to_the_published_hashes(self) -> None:
+        # By 2026-12-09 Alpine v3.23 had replaced OpenSSL 3.5.9-r1 with 3.5.10-r0 and the
+        # old URLs returned 404. Both images download the same hash-pinned APKs.
+        for image in (self.postgres, self.migrate):
+            for pin in (
+                "x86_64) crypto_sha=e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f; "
+                "ssl_sha=789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3;",
+                "aarch64) crypto_sha=233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650; "
+                "ssl_sha=ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b;",
+            ):
+                self.assertIn(pin, image)
+            self.assertNotIn("3.5.9-r1", image)
 
     def test_november_library_security_fixes_are_architecture_bound(self) -> None:
         for checksum in (
@@ -200,8 +213,8 @@ class PostgresContainerContractTests(unittest.TestCase):
         ):
             self.assertIn(package, self.migrate)
         for artifact in (
-            "libcrypto3-3.5.9-r1.apk",
-            "libssl3-3.5.9-r1.apk",
+            "libcrypto3-3.5.10-r0.apk",
+            "libssl3-3.5.10-r0.apk",
             "zlib-1.4-r0.apk",
         ):
             self.assertIn(artifact, self.migrate)
@@ -214,15 +227,15 @@ class PostgresContainerContractTests(unittest.TestCase):
             self.migrate,
         )
         self.assertIn("apk add --no-network", self.migrate)
-        self.assertNotIn("libcrypto3=3.5.9-r1", self.migrate)
-        self.assertNotIn("libssl3=3.5.9-r1", self.migrate)
+        self.assertNotIn("libcrypto3=3.5.10-r0", self.migrate)
+        self.assertNotIn("libssl3=3.5.10-r0", self.migrate)
         self.assertIn(
             "awk -F: -v package=\"$package\" -v version=\"$version\"",
             self.migrate,
         )
         for package_version in (
-            "'libcrypto3:3.5.9-r1'",
-            "'libssl3:3.5.9-r1'",
+            "'libcrypto3:3.5.10-r0'",
+            "'libssl3:3.5.10-r0'",
             "'zlib:1.4-r0'",
         ):
             self.assertIn(package_version, self.migrate)
