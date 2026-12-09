@@ -159,12 +159,14 @@ assert.match(compose, /web:[\s\S]*user: "101:101"[\s\S]*"8080:8080"/);
 assert.match(compose, /http:\/\/127\.0\.0\.1:8080\/backend-api\/api\/ready/);
 assert.match(compose, /image: "\$\{DIVA_POSTGRES_IMAGE:-diva-player-postgres:16\.16-pgvector-0\.8\.6-hardened-r1\}"/);
 assert.match(compose, /postgres:[\s\S]*pull_policy: never/);
-assert.match(compose, /postgres_data:[\s\S]*?name: "\$\{DIVA_POSTGRES_VOLUME:-backend_postgres_data\}"/);
+// The data volumes have no default: the old names are the SBC rollback copies.
+assert.match(compose, /postgres_data:\s*\n\s+name: "\$\{DIVA_POSTGRES_VOLUME:\?DIVA_POSTGRES_VOLUME is required\}"/);
+assert.doesNotMatch(compose, /DIVA_(POSTGRES|QDRANT)_VOLUME:-/);
 assert.doesNotMatch(compose, /pgvector\/pgvector|ccc6e83d/);
 assert.match(compose, /postgres:[\s\S]*cap_drop:\s*- ALL[\s\S]*cap_add:[\s\S]*- CHOWN[\s\S]*- DAC_OVERRIDE[\s\S]*- FOWNER[\s\S]*- SETGID[\s\S]*- SETUID/);
 assert.doesNotMatch(compose, /schema\.sql:\/docker-entrypoint-initdb\.d/);
 assert.match(compose, /qdrant:[\s\S]*image: diva-player-qdrant:v1\.19\.0-hardened-r1[\s\S]*user: "1000:1000"[\s\S]*QDRANT__STORAGE__SNAPSHOTS_PATH: \/qdrant\/storage\/snapshots[\s\S]*QDRANT__TELEMETRY_DISABLED: "true"[\s\S]*read_only: true[\s\S]*pids_limit: 512/);
-assert.match(compose, /qdrant_data:\s*\n\s+name: "\$\{DIVA_QDRANT_VOLUME:-backend_qdrant_data\}"/);
+assert.match(compose, /qdrant_data:\s*\n\s+name: "\$\{DIVA_QDRANT_VOLUME:\?DIVA_QDRANT_VOLUME is required\}"/);
 assert.match(compose, /migrate:[\s\S]*image: "\$\{DIVA_POSTGRES_MIGRATE_IMAGE:-diva-player-postgres-migrate:16\.16-hardened-r1\}"[\s\S]*pull_policy: never[\s\S]*user: "65534:65534"[\s\S]*\.\/database\/migrate\.sh:\/migrations\/migrate\.sh:ro[\s\S]*\.\/database\/migrations:\/migrations\/sql:ro[\s\S]*entrypoint: \["sh", "\/migrations\/migrate\.sh"\][\s\S]*read_only: true[\s\S]*pids_limit: 128/);
 assert.doesNotMatch(compose, /postgres:16-alpine@sha256|cf78e766/);
 assert.match(postgresDockerfile, /postgres:16-alpine3\.23@sha256:9afe26709faad4c173fea5380b215bd6eb9691b05aa1be5b86cec8e0285da914/);
