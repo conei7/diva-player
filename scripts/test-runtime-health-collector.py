@@ -391,6 +391,32 @@ class RuntimeHealthCollectorContractTests(unittest.TestCase):
         self.assertEqual(recovered["consecutiveViolations"], {})
         self.assertEqual(recovered["consecutiveSuccesses"], {})
 
+    def test_confirmed_recovery_stays_ok_while_its_notice_is_pending(self) -> None:
+        healthy = copy.deepcopy(self.base_snapshot)
+        healthy["containers"][0]["memoryUsedBytes"] = 100 * 1024**2
+        healthy["postgres"]["total"] = 10
+        ids = ["disk:used", "host:memory-available"]
+        state = {
+            "checkedAt": "2026-08-10T00:00:00.000Z",
+            "critical": [{"id": item_id, "message": "held"} for item_id in ids],
+            "consecutiveSuccesses": {item_id: 1 for item_id in ids},
+            "notifiedCriticalIds": ids,
+        }
+        # The recovery notice waits ten minutes; the ids stay notified meanwhile.
+        for minute in range(1, 13):
+            healthy["checkedAt"] = f"2026-08-10T00:{minute:02d}:00.000Z"
+            state = {**COLLECTOR.evaluate_runtime_snapshot(healthy, state),
+                     "notifiedCriticalIds": ids}
+            self.assertEqual(state["status"], "ok", minute)
+            self.assertEqual(state["critical"], [], minute)
+            self.assertEqual(state["consecutiveSuccesses"],
+                             {item_id: minute + 1 for item_id in ids})
+        healthy["checkedAt"] = "2026-08-10T00:13:00.000Z"
+        delivered = COLLECTOR.evaluate_runtime_snapshot(
+            healthy, {**state, "notifiedCriticalIds": []})
+        self.assertEqual(delivered["status"], "ok")
+        self.assertEqual(delivered["consecutiveSuccesses"], {})
+
     def test_public_monitor_requires_two_failures_and_two_successes(self) -> None:
         now = COLLECTOR.datetime(2026, 9, 28, 3, 0, tzinfo=COLLECTOR.timezone.utc)
         next_minute = now + timedelta(minutes=1)

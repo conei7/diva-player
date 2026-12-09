@@ -178,11 +178,13 @@ export function evaluateRuntimeSnapshot(snapshot, previous = {}, thresholds = {}
   const externalPrefixes = ['public:', 'cache:', 'capacity:'];
   const isInternal = id => !externalPrefixes.some(prefix => id.startsWith(prefix));
   const activeInternalIds = new Set([...previousCritical.keys()].filter(isInternal));
+  const notificationIds = new Set();
   for (const field of ['notifiedCriticalIds', 'pendingIncidentIds', 'pendingRecoveryIds']) {
     for (const id of Array.isArray(previous[field]) ? previous[field] : []) {
-      if (typeof id === 'string' && isInternal(id)) activeInternalIds.add(id);
+      if (typeof id === 'string' && isInternal(id)) notificationIds.add(id);
     }
   }
+  for (const id of notificationIds) activeInternalIds.add(id);
 
   const priorSuccesses = previous.consecutiveSuccesses && typeof previous.consecutiveSuccesses === 'object'
     && !Array.isArray(previous.consecutiveSuccesses) ? previous.consecutiveSuccesses : {};
@@ -206,7 +208,13 @@ export function evaluateRuntimeSnapshot(snapshot, previous = {}, thresholds = {}
       continue;
     }
     const successfulChecks = nonnegativeCount(priorSuccesses[id]) + 1;
-    if (successfulChecks >= 2) continue;
+    if (successfulChecks >= 2) {
+      // Keep a confirmed recovery confirmed while its recovery notice is still
+      // outstanding. Restarting the count would hold the item critical again on
+      // every other run and reset the notice debounce.
+      if (notificationIds.has(id)) consecutiveSuccesses[id] = successfulChecks;
+      continue;
+    }
     consecutiveSuccesses[id] = successfulChecks;
     const priorItem = previousCritical.get(id)
       || (previous.violations || []).find(item => item?.id === id)

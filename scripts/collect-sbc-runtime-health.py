@@ -394,14 +394,16 @@ def evaluate_runtime_snapshot(
         for item_id in previous_critical
         if not item_id.startswith(external_prefixes)
     }
+    notification_ids: set[str] = set()
     for field in ("notifiedCriticalIds", "pendingIncidentIds", "pendingRecoveryIds"):
         values = previous.get(field)
         if isinstance(values, list):
-            active_internal_ids.update(
+            notification_ids.update(
                 item_id
                 for item_id in values
                 if isinstance(item_id, str) and not item_id.startswith(external_prefixes)
             )
+    active_internal_ids.update(notification_ids)
 
     prior_successes = previous.get("consecutiveSuccesses")
     if not isinstance(prior_successes, dict):
@@ -438,6 +440,11 @@ def evaluate_runtime_snapshot(
 
         successful_checks = _nonnegative_count(prior_successes.get(item_id)) + 1
         if successful_checks >= 2:
+            # Keep a confirmed recovery confirmed while its recovery notice is
+            # still outstanding. Restarting the count would hold the item
+            # critical again on every other run and reset the notice debounce.
+            if item_id in notification_ids:
+                consecutive_successes[item_id] = successful_checks
             continue
         consecutive_successes[item_id] = successful_checks
         prior_item = previous_critical.get(item_id)
