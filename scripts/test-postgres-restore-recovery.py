@@ -3,6 +3,7 @@
 from __future__ import annotations
 import copy
 import importlib.util
+import inspect
 import io
 import json
 import sys
@@ -125,6 +126,34 @@ class SnapshotTests(unittest.TestCase):
                     self.assertIn("--snapshot=00000001-00000001-1",args)
                     self.assertIn("--compress=6",args)
                 else:self.assertIn("SET TRANSACTION SNAPSHOT '00000001-00000001-1'",args[-1])
+
+    def test_pipeline_disaster_backup_call_contract(self):
+        # diva-data-pipeline's create_postgres_disaster_backup.py loads this file from
+        # the SBC player checkout and calls capture_dump with five positional
+        # arguments. It reads publication.generation and validationBaseline from the
+        # result. Changing either side alone breaks the daily backup, so change both
+        # repositories in one release.
+        parameters=list(inspect.signature(BACKUP.capture_dump).parameters.values())
+        self.assertEqual([p.name for p in parameters[:5]],["dump","container","admin","database","log_path"])
+        self.assertTrue(all(p.default is p.empty for p in parameters[:5]))
+        self.assertTrue(all(p.default is not p.empty for p in parameters[5:]))
+        self.assertEqual(VERIFY.DATABASE_NAME,"vocadb_recommender")
+        session=types.SimpleNamespace(stdin=io.StringIO(),stdout=io.StringIO("00000001-00000001-1\n"),returncode=0,wait=lambda **kwargs:0,poll=lambda:0)
+        def run(args,**kwargs):
+            if "pg_dump" in args:
+                kwargs["stdout"].write(b"custom-dump")
+                return types.SimpleNamespace(stdout="",returncode=0)
+            sql=args[-1]
+            if "json_object_agg" in sql:result='{"vector":"0.8.2","plpgsql":"1.0"}'
+            elif "json_agg" in sql:result="[]"
+            elif "recommendation_publication_generation" in sql:result="legacy"
+            else:result="1"
+            return types.SimpleNamespace(stdout=result,returncode=0)
+        with tempfile.TemporaryDirectory() as directory,patch.object(BACKUP.subprocess,"Popen",return_value=session),patch.object(BACKUP.subprocess,"run",side_effect=run):
+            root=Path(directory)
+            captured=BACKUP.capture_dump(root/"postgres.dump","vocadb_postgres","vocadb","vocadb_recommender",root/"snapshot.log")
+        self.assertEqual(captured["publication"]["generation"],"legacy")
+        self.assertEqual(set(captured["validationBaseline"]["tableCounts"]),set(VERIFY.TABLES_TO_COUNT))
 
 class CutoverTests(unittest.TestCase):
     def test_deadline_is_twelve_minutes_and_cap_fifteen(self):

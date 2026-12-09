@@ -325,6 +325,33 @@ jobs:
         run: npm run test:runtime-health
       - name: Python runtime health collector contract
         run: npm run test:runtime-health:python
+      - name: Remaining Python script contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Every scripts/test-*.py runs in CI. The steps in this job name some of
+          # them; this step runs the rest, so a new test file cannot be left out.
+          # The ranking projection compares SQL against the live production
+          # database container and stays a manual tool.
+          manual=' scripts/test-ranking-history-projection.py '
+          found=0
+          ran=0
+          for test in scripts/test-*.py; do
+            found=$((found + 1))
+            case "$manual" in *" $test "*) continue ;; esac
+            if grep -q -F -- "python -B $test" .github/workflows/deploy.yml || grep -q -F -- "python3 -B $test" .github/workflows/deploy.yml; then
+              continue
+            fi
+            echo "::group::$test"
+            python -B "$test"
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          echo "Ran $ran of $found Python script tests in this step."
+          if [ "$found" -lt 20 ]; then
+            echo "Expected at least 20 Python script tests; found $found." >&2
+            exit 1
+          fi
       - name: Database LOGIN role provisioning contract
         run: npm run test:db-role-provisioning
       - name: Migration runner integrity contract
