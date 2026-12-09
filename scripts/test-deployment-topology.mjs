@@ -744,6 +744,16 @@ assert.match(sbcBridgeProducer, /API A\/B semantics differ/u);
 assert.match(sbcBridgeProducer, /linux\|arm64/u);
 assert.match(qdrantDockerfile, /qdrant\/qdrant:v1\.19\.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e/);
 assert.match(qdrantDockerfile, /FROM scratch AS audit-tools/);
+// The index moved to busybox r31; the calibrated audit runtime stays on hash-pinned r30 files.
+for (const pin of [
+  'busybox_sha=2fea8c73710994099eaec6832b69a0f70163e0d6ee13848af3a5270a16d15c5c; binsh_sha=94f10cf3bb79f033d5ac86675312229e28a8a858fa7bfb5268675951b99466e7',
+  'busybox_sha=d3c919f1f142e41ba83c7dbcc392388f23f840dda6867719e660ebb9cc681254; binsh_sha=311c832f7b05a545b8d18dbddff23b1d6d0c6085970735398064f91ed55cd575',
+  '/main/$arch/busybox-1.37.0-r30.apk"',
+  '/main/$arch/busybox-binsh-1.37.0-r30.apk"',
+  'busybox=1.37.0-r30 busybox-binsh=1.37.0-r30 musl=1.2.5-r24 /tmp/diva-audit-busybox.apk \\\n      /tmp/diva-audit-busybox-binsh.apk /tmp/diva-audit-musl.apk;',
+]) {
+  assert.ok(qdrantDockerfile.includes(pin), `Qdrant audit stage must keep ${pin}`);
+}
 assert.match(qdrantDockerfile, /FROM scratch AS runtime/);
 assert.match(qdrantDockerfile, /runtime-packages\.tsv/);
 assert.match(qdrantDockerfile, /qdrant-binary\.sha256/);

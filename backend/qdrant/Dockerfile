@@ -5,16 +5,22 @@ ARG DIVA_AUDIT_CONTRACT_SHA256
 ARG DIVA_AUDIT_ARCH
 ARG DIVA_AUDIT_CONTRACT_HELPER_SHA256
 COPY --chown=0:0 audit-contract.sh /tmp/diva-audit-contract.sh
-# Preserve the calibrated audit runtime when the repository advances to a new musl.
+# Preserve the calibrated audit runtime when the repository advances to a new musl
+# or busybox. The index moved to busybox 1.37.0-r31 (an httpd init script fix that
+# the audit root does not ship), so install the calibrated r30 files by hash.
 RUN set -eux; \
     arch="$(apk --print-arch)"; \
     case "$arch" in \
-      x86_64) musl_sha=d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727 ;; \
-      aarch64) musl_sha=d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98 ;; \
+      x86_64) musl_sha=d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727; busybox_sha=2fea8c73710994099eaec6832b69a0f70163e0d6ee13848af3a5270a16d15c5c; binsh_sha=94f10cf3bb79f033d5ac86675312229e28a8a858fa7bfb5268675951b99466e7 ;; \
+      aarch64) musl_sha=d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98; busybox_sha=d3c919f1f142e41ba83c7dbcc392388f23f840dda6867719e660ebb9cc681254; binsh_sha=311c832f7b05a545b8d18dbddff23b1d6d0c6085970735398064f91ed55cd575 ;; \
       *) exit 1 ;; \
     esac; \
     wget -O /tmp/diva-audit-musl.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/musl-1.2.5-r24.apk"; \
-    echo "$musl_sha  /tmp/diva-audit-musl.apk" | sha256sum -c -
+    echo "$musl_sha  /tmp/diva-audit-musl.apk" | sha256sum -c -; \
+    wget -O /tmp/diva-audit-busybox.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/busybox-1.37.0-r30.apk"; \
+    echo "$busybox_sha  /tmp/diva-audit-busybox.apk" | sha256sum -c -; \
+    wget -O /tmp/diva-audit-busybox-binsh.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/busybox-binsh-1.37.0-r30.apk"; \
+    echo "$binsh_sha  /tmp/diva-audit-busybox-binsh.apk" | sha256sum -c -
 RUN set -eux; \
     audit=/opt/diva-audit-root; \
     apk_arch=$(apk --print-arch); \
@@ -35,7 +41,8 @@ RUN set -eux; \
       = "$DIVA_AUDIT_CONTRACT_HELPER_SHA256" ]; \
     apk --root "$audit" --repositories-file /etc/apk/repositories \
       --keys-dir /etc/apk/keys --initdb --no-cache --no-scripts add \
-      busybox=1.37.0-r30 busybox-binsh=1.37.0-r30 musl=1.2.5-r24 /tmp/diva-audit-musl.apk; \
+      busybox=1.37.0-r30 busybox-binsh=1.37.0-r30 musl=1.2.5-r24 /tmp/diva-audit-busybox.apk \
+      /tmp/diva-audit-busybox-binsh.apk /tmp/diva-audit-musl.apk; \
     ln -snf /bin/busybox "$audit/bin/sh"; \
     install -d -m 0755 "$audit/etc" "$audit/usr/share/diva-qdrant"; \
     apk --root "$audit" info -vv | LC_ALL=C sort \
