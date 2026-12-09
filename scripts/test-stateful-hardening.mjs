@@ -731,6 +731,10 @@ assert.match(
   qdrantDockerfileSource,
   /apt-get install --yes --no-install-recommends --only-upgrade[\s\S]*libssl3t64=3\.5\.9-1~deb13u1[\s\S]*openssl-provider-legacy=3\.5\.9-1~deb13u1/u,
 );
+assert.match(
+  qdrantDockerfileSource,
+  /--only-upgrade \\\r?\n\s+libc6=2\.41-12\+deb13u6 \\\r?\n\s+libc-bin=2\.41-12\+deb13u6 \\\r?\n[\s\S]*\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc6\)" = 2\.41-12\+deb13u6 \][\s\S]*\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc-bin\)" = 2\.41-12\+deb13u6 \]/u,
+);
 assert.match(qdrantDockerfileSource, /resolved_interpreter/);
 assert.match(
   qdrantDockerfileSource,

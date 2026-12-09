@@ -121,14 +121,19 @@ RUN set -eux; \
 FROM qdrant/qdrant:v1.19.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e AS source
 
 USER root
-# Upgrade only the pre-existing OpenSSL runtime packages to Debian's fixed
-# CVE-2026-14456 build (now the 3.5.9 point release) before selecting files for the final scratch image.
+# Upgrade only pre-existing runtime packages to Debian's fixed builds before
+# selecting files for the final scratch image: OpenSSL for CVE-2026-14456 (now
+# the 3.5.9 point release) and glibc for CVE-2026-136270 (trixie-security).
 RUN set -eux; \
     apt-get update; \
     apt-get install --yes --no-install-recommends --only-upgrade \
+      libc6=2.41-12+deb13u6 \
+      libc-bin=2.41-12+deb13u6 \
       libssl3t64=3.5.9-1~deb13u1 \
       openssl-provider-legacy=3.5.9-1~deb13u1; \
     rm -rf /var/lib/apt/lists/*; \
+    [ "$(dpkg-query -W -f='${Version}' libc6)" = 2.41-12+deb13u6 ]; \
+    [ "$(dpkg-query -W -f='${Version}' libc-bin)" = 2.41-12+deb13u6 ]; \
     [ "$(dpkg-query -W -f='${Version}' libssl3t64)" = 3.5.9-1~deb13u1 ]; \
     [ "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" = 3.5.9-1~deb13u1 ]
 RUN set -eux; \
