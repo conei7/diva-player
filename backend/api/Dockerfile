@@ -1,7 +1,7 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine-extra@sha256:637d05adda7e5bd9e5ee940e75ac14da9e3970518de22af748a515a1512b3c77 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine-extra@sha256:84b15b63c7852525262cc51a5bdd03739fb255c55e42107d8cc314740a83b36a AS base
 USER root
-RUN dotnet --list-runtimes | grep -F 'Microsoft.AspNetCore.App 10.0.15 ' && \
-    dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 10.0.15 '
+RUN dotnet --list-runtimes | grep -F 'Microsoft.AspNetCore.App 10.0.16 ' && \
+    dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 10.0.16 '
 # CVE-2026-107891: upgrade the pinned Alpine runtime with signed, checksummed APKs.
 RUN set -eux; \
     case "$(cat /etc/alpine-release)" in 3.24.*) ;; *) exit 1 ;; esac; \

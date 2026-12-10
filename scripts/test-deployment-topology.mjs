@@ -192,7 +192,7 @@ assert.deepEqual(databaseDockerignore.trim().split('\n'), [
 assert.match(webDockerignore, /(?:^|\n)\*\*\/__pycache__\/(?:\n|$)/);
 assert.match(webDockerfile, /node:22\.22\.2-alpine@sha256:8ea2348b068a9544dae7317b4f3aafcdc032df1647bb7d768a05a5cad1a7683f/);
 assert.match(webDockerfile, /nginxinc\/nginx-unprivileged:alpine@sha256:901e944d1f4fc2bd077e8f5568b98c1f6f8cdacf6b97a87747c43134a339b9a7/);
-assert.match(apiDockerfile, /aspnet:10\.0-alpine-extra@sha256:637d05adda7e5bd9e5ee940e75ac14da9e3970518de22af748a515a1512b3c77/);
+assert.match(apiDockerfile, /aspnet:10\.0-alpine-extra@sha256:84b15b63c7852525262cc51a5bdd03739fb255c55e42107d8cc314740a83b36a/);
 assert.match(apiDockerfile, /sdk:10\.0-alpine@sha256:0294f285d062afacc8b5f6d7febb0cd4ee879320e5585fa15f2f4ebf1feb9ba7/);
 assert.match(gatewayDockerfile, /haproxy:3\.0-alpine@sha256:34cc7d1f6142464d7d2b73e2a1eef7392556dbf304160aef543e513cfd9e5162/);
 assert.match(
@@ -320,8 +320,8 @@ for (const [architecture, expectedHash] of [
 assert.match(webApkUpdate, /libxml2=2.13.9-r5/u);
 assert.match(webDockerfile, /"\$xml_sha[^\n]+libxml2-2.13.9-r5\.apk" \| sha256sum -c -/u);
 assert.match(webDockerfile, /apk add --no-network [^\n]*libxml2-2.13.9-r5\.apk/u);
-assert.match(apiDockerfile, /Microsoft\.AspNetCore\.App 10\.0\.15 /u);
-assert.match(apiDockerfile, /Microsoft\.NETCore\.App 10\.0\.15 /u);
+assert.match(apiDockerfile, /Microsoft\.AspNetCore\.App 10\.0\.16 /u);
+assert.match(apiDockerfile, /Microsoft\.NETCore\.App 10\.0\.16 /u);
 for (const [architecture, expectedHash] of [
   ['x86_64', 'e7e7408ea787ed06d00159b0ff1f9b65a63cf634f36d9e0fa7512ce2c489a503'],
   ['aarch64', '99144fe0b1bb9316a3bc30c38707996767806661f4a0456fcf4565ac92e79b0f'],
