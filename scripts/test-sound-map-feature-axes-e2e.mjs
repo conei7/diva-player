@@ -204,7 +204,11 @@ try {
     for (let i = 0; i < positions.length; i++) for (let j = i+1; j < positions.length; j++)
       assert.ok(Math.hypot(positions[i].x-positions[j].x, positions[i].y-positions[j].y) > 15, 'Coincident origins must have individually clickable markers');
     for (const id of seven) {
-      await page.click(`g[data-song-id="${id}"] text`);
+      // Click where a user would: the centre of this origin's own marker circle.
+      const marker = await page.$eval(`g[data-song-id="${id}"] circle[r="12"]`, el => {
+        const b = el.getBoundingClientRect(); return { x: b.x+b.width/2, y: b.y+b.height/2 };
+      });
+      await page.mouse.click(marker.x, marker.y);
       try {
         await page.waitForFunction(id => document.querySelector('[data-testid="sound-map-selected-title"]')?.textContent?.trim() === `試験曲 ${id}`, { timeout: 3000 }, id);
       } catch (error) {
