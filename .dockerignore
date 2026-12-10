@@ -19,6 +19,7 @@ wrangler.toml
 .npm
 backend
 docs
+vendor/alpine/source
 .cloudflare-release
 .cloudflare-functions-build*
 cloudflare-pages-release.tar

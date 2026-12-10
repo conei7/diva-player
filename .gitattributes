@@ -5,3 +5,13 @@ backend/database/.dockerignore text eol=lf
 backend/database/migrations/*.sql text eol=lf
 backend/database/migrations/*.tsv text eol=lf
 scripts/*.sh text eol=lf
+
+# Rendered from alpine-packages.lock.json; the images read them with Linux tools.
+alpine-packages.lock.json text eol=lf
+**/apk-packages.list text eol=lf
+Dockerfile.web text eol=lf
+backend/api/Dockerfile text eol=lf
+backend/api-gateway/Dockerfile text eol=lf
+# Vendored APKs and Alpine sources are checked byte for byte against the lock.
+*.apk binary
+vendor/alpine/source/** -text
