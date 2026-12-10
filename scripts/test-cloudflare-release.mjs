@@ -9,8 +9,10 @@ import {
   verifyRelease,
 } from './cloudflare-release-artifact.mjs';
 import {
+  assertLiveMatchesPinned,
   inspectProjectContract,
   matchesReleaseDeployment,
+  parsePinnedContract,
   previewDeploymentPageComplete,
   releaseCommitMessage,
   rollbackReachedTarget,
@@ -107,7 +109,39 @@ try {
   assert.match(workflow, /build:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
   assert.match(workflow, /cloudflare_contract:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
   assert.match(workflow, /deploy-cloudflare:\n\s+if: github\.ref == 'refs\/heads\/main' && needs\.changes\.outputs\.release == 'true'\n/);
-  assert.match(workflow, /Inspect live Cloudflare release contract[\s\S]*--github-output "\$GITHUB_OUTPUT"/);
+  // Builds use the pinned contract; only non-PR runs read the live project, and
+  // they must find it unchanged before anything is built or released.
+  const contractJob = workflow.slice(workflow.indexOf('  cloudflare_contract:'), workflow.indexOf('  runtime_validation:'));
+  assert.match(contractJob, /compatibility_date: \$\{\{ steps\.pinned\.outputs\.compatibility_date \}\}/);
+  assert.match(contractJob, /compatibility_flags_json: \$\{\{ steps\.pinned\.outputs\.compatibility_flags_json \}\}/);
+  assert.match(contractJob, /- name: Read pinned Cloudflare release contract\n\s+id: pinned\n\s+run: \|\n\s+node scripts\/cloudflare-pages-release\.mjs read-pinned-contract[^\n]*\n[^\n]*--project diva-player[^\n]*\n[^\n]*--contract-file cloudflare-pages-contract\.json[^\n]*\n[^\n]*--github-output "\$GITHUB_OUTPUT"/);
+  assert.match(contractJob, /- name: Inspect live Cloudflare release contract\n\s+id: inspect\n\s+if: github\.event_name != 'pull_request'\n[\s\S]*--pinned-contract-file cloudflare-pages-contract\.json/);
+  const contractSteps = contractJob.split('\n      - ').slice(1);
+  const secretSteps = contractSteps.filter(step => step.includes('secrets.'));
+  assert.equal(secretSteps.length, 2);
+  for (const step of secretSteps) {
+    assert.match(step, /\n        if: github\.event_name != 'pull_request'\n/, `pull requests must not receive Cloudflare secrets: ${step.split('\n')[0]}`);
+  }
+  const pinnedContract = parsePinnedContract(await readFile(new URL('../cloudflare-pages-contract.json', import.meta.url), 'utf8'));
+  assert.match(pinnedContract.compatibilityDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(
+    parsePinnedContract('{"project":"diva-player","compatibilityDate":"2026-07-12","compatibilityFlags":["nodejs_compat","b_flag"]}'),
+    { compatibilityDate: '2026-07-12', compatibilityFlags: ['b_flag', 'nodejs_compat'] },
+  );
+  for (const [text, message] of [
+    ['not json', /not valid JSON/],
+    ['[]', /JSON object/],
+    ['{"project":"diva-player","compatibilityDate":"2026-07-12"}', /exactly project/],
+    ['{"project":"diva-player","compatibilityDate":"2026-07-12","compatibilityFlags":[],"extra":1}', /exactly project/],
+    ['{"project":"other","compatibilityDate":"2026-07-12","compatibilityFlags":[]}', /for other/],
+    ['{"project":"diva-player","compatibilityDate":"2026-02-30","compatibilityFlags":[]}', /compatibility date is invalid/],
+    ['{"project":"diva-player","compatibilityDate":"2026-07-12","compatibilityFlags":"nodejs_compat"}', /must be an array/],
+    ['{"project":"diva-player","compatibilityDate":"2026-07-12","compatibilityFlags":["a","a"]}', /duplicate/],
+  ]) assert.throws(() => parsePinnedContract(text), message);
+  const pinned = { compatibilityDate: '2026-07-12', compatibilityFlags: [] };
+  assert.doesNotThrow(() => assertLiveMatchesPinned({ compatibilityDate: '2026-07-12', compatibilityFlags: [] }, pinned));
+  assert.throws(() => assertLiveMatchesPinned({ compatibilityDate: '2026-08-01', compatibilityFlags: [] }, pinned), /differ from the pinned contract/);
+  assert.throws(() => assertLiveMatchesPinned({ compatibilityDate: '2026-07-12', compatibilityFlags: ['nodejs_compat'] }, pinned), /differ from the pinned contract/);
   assert.match(workflow, /build:\n[^\n]*needs\.changes\.outputs\.web == 'true'[^\n]*needs\.cloudflare_contract\.result == 'success'[^\n]*\n\s+needs: \[changes, cloudflare_contract\]/);
   assert.match(workflow, /deploy-cloudflare:\n\s+if:[^\n]*needs\.changes\.outputs\.release == 'true'\n\s+needs: \[changes, cloudflare_contract, build\]/);
   const runtimeJob = workflow.slice(workflow.indexOf('  runtime_validation:'), workflow.indexOf('  build:'));
