@@ -3,18 +3,25 @@ name: Deploy DIVA Player
 on:
   push:
     branches: [ main ]
+  # Pull requests run the same checks against GitHub's test merge commit.
+  # Only the deploy-cloudflare job is limited to main.
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: "cloudflare-pages"
-  cancel-in-progress: false
+  # Releases from main queue one at a time and are never cancelled. Each pull
+  # request has its own group, so a pending release is never displaced by a
+  # pull request run; a newer push to the same pull request replaces the old run.
+  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.event.pull_request.number) || 'cloudflare-pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -32,7 +39,7 @@ jobs:
         id: scope
         run: python3 -B scripts/classify-ci-changes.py
   cloudflare_contract:
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.release == 'true'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && needs.changes.outputs.release == 'true'
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -64,7 +71,7 @@ jobs:
             --project diva-player \
             --github-output "$GITHUB_OUTPUT"
   runtime_validation:
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.runtime == 'true'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && needs.changes.outputs.runtime == 'true'
     needs: changes
     runs-on: ubuntu-24.04
     # These artifacts run on SBC; Pages publishes only the separately verified
@@ -855,7 +862,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
   build:
-    if: github.ref == 'refs/heads/main' && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' && (needs.changes.outputs.release == 'false' || needs.cloudflare_contract.result == 'success')
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' && (needs.changes.outputs.release == 'false' || needs.cloudflare_contract.result == 'success')
     needs: [changes, cloudflare_contract]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -1281,3 +1288,40 @@ jobs:
             echo "Production verification failed and the restored deployment did not pass bounded smoke verification." >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 1
+  ci_result:
+    # The one check the main ruleset requires. Each check must succeed when the
+    # change scope needs it and be skipped only when the scope does not.
+    name: CI result
+    if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
+    needs: [changes, cloudflare_contract, runtime_validation, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check the change scope needs
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CONTRACT_RESULT: ${{ needs.cloudflare_contract.result }}
+          RUNTIME_RESULT: ${{ needs.runtime_validation.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          RELEASE_SCOPE: ${{ needs.changes.outputs.release }}
+          RUNTIME_SCOPE: ${{ needs.changes.outputs.runtime }}
+          WEB_SCOPE: ${{ needs.changes.outputs.web }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT cloudflare_contract=$CONTRACT_RESULT runtime_validation=$RUNTIME_RESULT build=$BUILD_RESULT"
+          if [[ $CHANGES_RESULT != success ]]; then
+            echo "::error::changes finished as $CHANGES_RESULT."
+            exit 1
+          fi
+          require() {
+            local name=$1 result=$2 needed=$3
+            case "$needed" in
+              true) [[ $result == success ]] || { echo "::error::$name is needed for this change but finished as $result."; exit 1; } ;;
+              false) [[ $result == skipped ]] || { echo "::error::$name is not needed for this change but finished as $result."; exit 1; } ;;
+              *) echo "::error::$name has no change scope ($needed)."; exit 1 ;;
+            esac
+          }
+          require cloudflare_contract "$CONTRACT_RESULT" "$RELEASE_SCOPE"
+          require runtime_validation "$RUNTIME_RESULT" "$RUNTIME_SCOPE"
+          require build "$BUILD_RESULT" "$WEB_SCOPE"

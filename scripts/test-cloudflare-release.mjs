@@ -103,8 +103,10 @@ function namedEnvironmentConfig() {
 
 try {
   assert.equal(workflow.match(/npm run build:cloudflare/g)?.length, 1);
-  assert.match(workflow, /build:\n\s+if: github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /cloudflare_contract:\n\s+if: github\.ref == 'refs\/heads\/main'/);
+  // Pull requests build and inspect the exact release; only main deploys it.
+  assert.match(workflow, /build:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
+  assert.match(workflow, /cloudflare_contract:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
+  assert.match(workflow, /deploy-cloudflare:\n\s+if: github\.ref == 'refs\/heads\/main' && needs\.changes\.outputs\.release == 'true'\n/);
   assert.match(workflow, /Inspect live Cloudflare release contract[\s\S]*--github-output "\$GITHUB_OUTPUT"/);
   assert.match(workflow, /build:\n[^\n]*needs\.changes\.outputs\.web == 'true'[^\n]*needs\.cloudflare_contract\.result == 'success'[^\n]*\n\s+needs: \[changes, cloudflare_contract\]/);
   assert.match(workflow, /deploy-cloudflare:\n\s+if:[^\n]*needs\.changes\.outputs\.release == 'true'\n\s+needs: \[changes, cloudflare_contract, build\]/);
