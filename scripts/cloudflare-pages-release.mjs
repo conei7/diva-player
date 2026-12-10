@@ -130,6 +130,42 @@ export function normalizeCompatibilityFlags(value, label = 'compatibility flags'
   return flags.sort();
 }
 
+// Pull requests build with this pinned contract instead of reading the live
+// project, so they never need the Cloudflare token. Releases from main read the
+// live project and require it to match the pinned file before building.
+export function parsePinnedContract(text, project = DEFAULT_PROJECT) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`pinned Cloudflare contract is not valid JSON: ${error.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('pinned Cloudflare contract must be a JSON object');
+  }
+  if (Object.keys(parsed).sort().join(',') !== 'compatibilityDate,compatibilityFlags,project') {
+    throw new Error('pinned Cloudflare contract must contain exactly project, compatibilityDate and compatibilityFlags');
+  }
+  if (parsed.project !== project) throw new Error(`pinned Cloudflare contract is for ${parsed.project}, not ${project}`);
+  return {
+    compatibilityDate: compatibilityDate(parsed.compatibilityDate, 'pinned'),
+    compatibilityFlags: normalizeCompatibilityFlags(parsed.compatibilityFlags, 'pinned compatibility flags'),
+  };
+}
+
+export function assertLiveMatchesPinned(inspected, pinned) {
+  if (
+    inspected.compatibilityDate !== pinned.compatibilityDate
+    || JSON.stringify(inspected.compatibilityFlags) !== JSON.stringify(pinned.compatibilityFlags)
+  ) {
+    throw new Error(
+      `live Cloudflare compatibility settings (${inspected.compatibilityDate} ${JSON.stringify(inspected.compatibilityFlags)}) `
+      + `differ from the pinned contract (${pinned.compatibilityDate} ${JSON.stringify(pinned.compatibilityFlags)}); `
+      + 'update cloudflare-pages-contract.json through a pull request',
+    );
+  }
+}
+
 export function inspectProjectContract(project, expectedProductionBranch = 'main') {
   if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('Cloudflare project is missing');
   if (project.name !== DEFAULT_PROJECT) throw new Error(`unexpected Cloudflare project: ${project.name || 'unknown'}`);
@@ -444,8 +480,24 @@ async function main() {
   const attempts = positiveInteger(values.get('--attempts') || `${DEFAULT_ATTEMPTS}`, '--attempts');
   const intervalMs = positiveInteger(values.get('--interval-ms') || `${DEFAULT_INTERVAL_MS}`, '--interval-ms');
 
+  if (command === 'read-pinned-contract') {
+    const contractFile = values.get('--contract-file');
+    if (!contractFile) throw new Error('--contract-file is required');
+    const pinned = parsePinnedContract(await readFile(contractFile, 'utf8'), project);
+    console.log(JSON.stringify(pinned, null, 2));
+    await appendGitHubOutput(values.get('--github-output'), {
+      compatibility_date: pinned.compatibilityDate,
+      compatibility_flags_json: JSON.stringify(pinned.compatibilityFlags),
+    });
+    return;
+  }
+
   if (command === 'inspect-project') {
     const inspected = inspectProjectContract(await getProject(project));
+    const pinnedContractFile = values.get('--pinned-contract-file') || null;
+    if (pinnedContractFile) {
+      assertLiveMatchesPinned(inspected, parsePinnedContract(await readFile(pinnedContractFile, 'utf8'), project));
+    }
     const expectedDate = values.get('--expected-compatibility-date') || null;
     if (expectedDate && inspected.compatibilityDate !== expectedDate) {
       throw new Error(`Cloudflare compatibility date changed after preflight (expected ${expectedDate})`);
