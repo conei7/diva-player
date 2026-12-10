@@ -15,3 +15,4 @@ backend/api-gateway/Dockerfile text eol=lf
 # Vendored APKs and Alpine sources are checked byte for byte against the lock.
 *.apk binary
 vendor/alpine/source/** -text
+vendor/alpine/licenses/** -text
