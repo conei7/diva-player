@@ -2,13 +2,6 @@
 !Dockerfile
 !haproxy.cfg
 !haproxy.dr-standby.cfg
+# Every file under vendor/ is pinned in alpine-packages.lock.json;
+# scripts/alpine-packages.py check fails on any other file there.
 !vendor/
-vendor/**
-!vendor/aarch64/
-!vendor/aarch64/zlib-1.3.2-r1.apk
-!vendor/aarch64/libcrypto3-3.5.10-r0.apk
-!vendor/aarch64/libssl3-3.5.10-r0.apk
-!vendor/x86_64/
-!vendor/x86_64/zlib-1.3.2-r1.apk
-!vendor/x86_64/libcrypto3-3.5.10-r0.apk
-!vendor/x86_64/libssl3-3.5.10-r0.apk
