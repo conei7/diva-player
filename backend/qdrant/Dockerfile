@@ -5,45 +5,52 @@ ARG DIVA_AUDIT_CONTRACT_SHA256
 ARG DIVA_AUDIT_ARCH
 ARG DIVA_AUDIT_CONTRACT_HELPER_SHA256
 COPY --chown=0:0 audit-contract.sh /tmp/diva-audit-contract.sh
-# Preserve the calibrated audit runtime when the repository advances to a new musl.
+# Install the calibrated audit runtime from hash-pinned APK files so a moving index
+# cannot change it. busybox 1.37.0-r31 carries the CVE-2026-140044 fix; changing
+# these files requires recalibrating every audit contract value.
 RUN set -eux; \
     arch="$(apk --print-arch)"; \
     case "$arch" in \
-      x86_64) musl_sha=d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727 ;; \
-      aarch64) musl_sha=d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98 ;; \
+      x86_64) musl_sha=d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727; busybox_sha=7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429; binsh_sha=33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966 ;; \
+      aarch64) musl_sha=d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98; busybox_sha=9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4; binsh_sha=c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea ;; \
       *) exit 1 ;; \
     esac; \
     wget -O /tmp/diva-audit-musl.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/musl-1.2.5-r24.apk"; \
-    echo "$musl_sha  /tmp/diva-audit-musl.apk" | sha256sum -c -
+    echo "$musl_sha  /tmp/diva-audit-musl.apk" | sha256sum -c -; \
+    wget -O /tmp/diva-audit-busybox.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/busybox-1.37.0-r31.apk"; \
+    echo "$busybox_sha  /tmp/diva-audit-busybox.apk" | sha256sum -c -; \
+    wget -O /tmp/diva-audit-busybox-binsh.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/busybox-binsh-1.37.0-r31.apk"; \
+    echo "$binsh_sha  /tmp/diva-audit-busybox-binsh.apk" | sha256sum -c -
 RUN set -eux; \
     audit=/opt/diva-audit-root; \
     apk_arch=$(apk --print-arch); \
     [ "$apk_arch" = "$DIVA_AUDIT_ARCH" ]; \
     case "$apk_arch" in \
       x86_64) \
-        expected_busybox=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62; \
-        expected_contract=baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd ;; \
+        expected_busybox=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5; \
+        expected_contract=7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84 ;; \
       aarch64) \
-        expected_busybox=dd10691d81c84f0182f5af5f1583d566ddc0b9d0d9fc46b41b99b83c398306dd; \
-        expected_contract=077ea10a8deb96223b5304b11a6ed62237c0b11aeb80284dcc20957c6a53fe56 ;; \
+        expected_busybox=b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194; \
+        expected_contract=bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626 ;; \
       *) exit 1 ;; \
     esac; \
     [ "$DIVA_BUSYBOX_BINARY_SHA256" = "$expected_busybox" ]; \
     [ "$DIVA_AUDIT_CONTRACT_SHA256" = "$expected_contract" ]; \
-    [ "$DIVA_AUDIT_CONTRACT_HELPER_SHA256" = 8a33b15dfe89841316c2cbc0daced619685414b946612dc2d3ca58c6ba8f0cce ]; \
+    [ "$DIVA_AUDIT_CONTRACT_HELPER_SHA256" = c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531 ]; \
     [ "$(sha256sum /tmp/diva-audit-contract.sh | awk '{print $1}')" \
       = "$DIVA_AUDIT_CONTRACT_HELPER_SHA256" ]; \
     apk --root "$audit" --repositories-file /etc/apk/repositories \
       --keys-dir /etc/apk/keys --initdb --no-cache --no-scripts add \
-      busybox=1.37.0-r30 busybox-binsh=1.37.0-r30 musl=1.2.5-r24 /tmp/diva-audit-musl.apk; \
+      busybox=1.37.0-r31 busybox-binsh=1.37.0-r31 musl=1.2.5-r24 /tmp/diva-audit-busybox.apk \
+      /tmp/diva-audit-busybox-binsh.apk /tmp/diva-audit-musl.apk; \
     ln -snf /bin/busybox "$audit/bin/sh"; \
     install -d -m 0755 "$audit/etc" "$audit/usr/share/diva-qdrant"; \
     apk --root "$audit" info -vv | LC_ALL=C sort \
       > "$audit/usr/share/diva-qdrant/audit-packages.txt"; \
     [ "$(sha256sum "$audit/usr/share/diva-qdrant/audit-packages.txt" | awk '{print $1}')" \
-      = 123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe ]; \
+      = 20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa ]; \
     [ "$($audit/bin/busybox 2>&1 | awk 'NR == 1 { print }')" \
-      = 'BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' ]; \
+      = 'BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' ]; \
     busybox_sha=$(sha256sum "$audit/bin/busybox" | awk '{print $1}'); \
     [ "$busybox_sha" = "$expected_busybox" ]; \
     for applet in awk chown cp find readlink sh sha256sum sort stat tr wc xargs; do \
@@ -72,7 +79,7 @@ RUN set -eux; \
       'nobody:x:65534:65534:nobody:/:/bin/false' > "$audit/etc/passwd"; \
     printf '%s\n' 'root:x:0:' 'nobody:x:65534:' > "$audit/etc/group"; \
     printf '%s\n' "$busybox_sha" > "$audit/usr/share/diva-qdrant/busybox-binary.sha256"; \
-    printf '%s\n' 'BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' \
+    printf '%s\n' 'BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' \
       > "$audit/usr/share/diva-qdrant/busybox-version.txt"; \
     /bin/sh /tmp/diva-audit-contract.sh "$apk_arch" "$busybox_sha" \
       > "$audit/usr/share/diva-qdrant/audit-contract.txt"; \
@@ -114,14 +121,19 @@ RUN set -eux; \
 FROM qdrant/qdrant:v1.19.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e AS source
 
 USER root
-# Upgrade only the pre-existing OpenSSL runtime packages to Debian's fixed
-# CVE-2026-14456 build (now the 3.5.9 point release) before selecting files for the final scratch image.
+# Upgrade only pre-existing runtime packages to Debian's fixed builds before
+# selecting files for the final scratch image: OpenSSL for CVE-2026-14456 (now
+# the 3.5.9 point release) and glibc for CVE-2026-136270 (trixie-security).
 RUN set -eux; \
     apt-get update; \
     apt-get install --yes --no-install-recommends --only-upgrade \
+      libc6=2.41-12+deb13u6 \
+      libc-bin=2.41-12+deb13u6 \
       libssl3t64=3.5.9-1~deb13u1 \
       openssl-provider-legacy=3.5.9-1~deb13u1; \
     rm -rf /var/lib/apt/lists/*; \
+    [ "$(dpkg-query -W -f='${Version}' libc6)" = 2.41-12+deb13u6 ]; \
+    [ "$(dpkg-query -W -f='${Version}' libc-bin)" = 2.41-12+deb13u6 ]; \
     [ "$(dpkg-query -W -f='${Version}' libssl3t64)" = 3.5.9-1~deb13u1 ]; \
     [ "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" = 3.5.9-1~deb13u1 ]
 RUN set -eux; \
@@ -474,9 +486,9 @@ LABEL com.diva.qdrant.base-digest="sha256:25109184c71bdad752c8312a8623239686a9a2
       com.diva.qdrant.audit-contract="offline-storage-audit-v3-alpine" \
       com.diva.qdrant.audit-contract-sha256="${DIVA_AUDIT_CONTRACT_SHA256}" \
       com.diva.qdrant.audit-contract-helper-sha256="${DIVA_AUDIT_CONTRACT_HELPER_SHA256}" \
-      com.diva.qdrant.alpine-inventory-sha256="123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe" \
+      com.diva.qdrant.alpine-inventory-sha256="20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa" \
       com.diva.qdrant.audit-architecture="${DIVA_AUDIT_ARCH}" \
-      com.diva.qdrant.busybox-version="1.37.0-r30" \
+      com.diva.qdrant.busybox-version="1.37.0-r31" \
       com.diva.qdrant.busybox-binary-sha256="${DIVA_BUSYBOX_BINARY_SHA256}"
 ENV PATH="/bin" LANG="C" LC_ALL="C"
 USER 65534:65534

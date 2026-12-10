@@ -85,16 +85,16 @@ HOPS: tuple[Hop, ...] = (
 
 AUDIT_BASE_DIGEST = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659"
 AUDIT_BASE_REFERENCE = f"alpine:3.23.3@{AUDIT_BASE_DIGEST}"
-AUDIT_INVENTORY_SHA256 = "123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe"
-AUDIT_CONTRACT_HELPER_SHA256 = "8a33b15dfe89841316c2cbc0daced619685414b946612dc2d3ca58c6ba8f0cce"
+AUDIT_INVENTORY_SHA256 = "20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa"
+AUDIT_CONTRACT_HELPER_SHA256 = "c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531"
 AUDIT_ARCH_CONTRACTS = {
     "x86_64": {
-        "busyboxSha256": "f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62",
-        "contractSha256": "baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd",
+        "busyboxSha256": "9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5",
+        "contractSha256": "7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84",
     },
     "aarch64": {
-        "busyboxSha256": "dd10691d81c84f0182f5af5f1583d566ddc0b9d0d9fc46b41b99b83c398306dd",
-        "contractSha256": "077ea10a8deb96223b5304b11a6ed62237c0b11aeb80284dcc20957c6a53fe56",
+        "busyboxSha256": "b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194",
+        "contractSha256": "bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626",
     },
 }
 RUNTIME_CONTRACT = "rootless-readonly-scratch-v3"
@@ -1168,7 +1168,7 @@ class UpgradeController:
         script = f"""
 set -eu
 [ "$(sha256sum /bin/busybox | awk '{{print $1}}')" = '{evidence['busyboxSha256']}' ]
-[ "$(busybox 2>&1 | awk 'NR == 1 {{ print }}')" = 'BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' ]
+[ "$(busybox 2>&1 | awk 'NR == 1 {{ print }}')" = 'BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' ]
 busybox_identity=$(stat -c '%d:%i' /bin/busybox)
 [ "$(stat -c '%u:%g:%a:%h' /bin/busybox)" = '0:0:755:12' ]
 for applet in {hardlinks}; do
@@ -1902,7 +1902,7 @@ printf 'structure=%s\nlogicalStructure=%s\ncontent=%s\nentries=%s\nnonRootOwned=
                != self.audit_evidence["inventorySha256"]
             or audit_labels.get("com.diva.qdrant.audit-architecture")
                != self.audit_evidence["architecture"]
-            or audit_labels.get("com.diva.qdrant.busybox-version") != "1.37.0-r30"
+            or audit_labels.get("com.diva.qdrant.busybox-version") != "1.37.0-r31"
             or audit_labels.get("com.diva.qdrant.busybox-binary-sha256")
                != self.audit_evidence["busyboxSha256"]
             or audit_config.get("User") != "65534:65534"

@@ -264,14 +264,13 @@ services:
 
 volumes:
   group_map_cache:
+  # Both data volumes are named only by backend/.env, with no default.
+  # Production pins the run-unique volumes that the PostgreSQL cutover and the
+  # v1.9 -> v1.19 Qdrant upgrade verified. The old names backend_postgres_data
+  # and backend_qdrant_data are the pre-cutover rollback copies on the SBC, so
+  # a default would start production on stale data and overwrite the rollback
+  # copy if the .env line went missing. .env.example names local volumes.
   postgres_data:
-    # Keep the canonical production volume as the default, while allowing the
-    # PostgreSQL-only restore/cutover workflow to pin a verified run-unique
-    # volume without changing the Qdrant volume or Compose project.
-    name: "${DIVA_POSTGRES_VOLUME:-backend_postgres_data}"
-  # The one-time v1.9 -> v1.19 stateful upgrade writes the exact, verified
-  # run-unique candidate volume into owner-only backend/.env.  A default keeps
-  # fresh development checkouts usable, while production is durably pinned
-  # and cannot silently fall back to the byte-preserved v1.9 rollback volume.
+    name: "${DIVA_POSTGRES_VOLUME:?DIVA_POSTGRES_VOLUME is required}"
   qdrant_data:
-    name: "${DIVA_QDRANT_VOLUME:-backend_qdrant_data}"
+    name: "${DIVA_QDRANT_VOLUME:?DIVA_QDRANT_VOLUME is required}"

@@ -100,6 +100,35 @@ assert.equal(recovered.status, 'ok');
 assert.deepEqual(recovered.consecutiveViolations, {});
 assert.deepEqual(recovered.consecutiveSuccesses, {});
 
+// A confirmed recovery must stay ok while its ten-minute recovery notice is pending.
+{
+  const healthy = {
+    ...baseSnapshot,
+    containers: baseSnapshot.containers.map(container => ({ ...container, memoryUsedBytes: 100 * 1024 ** 2 })),
+    postgres: { ...baseSnapshot.postgres, total: 10 },
+  };
+  const ids = ['disk:used', 'host:memory-available'];
+  let state = {
+    checkedAt: '2026-08-10T00:00:00.000Z',
+    critical: ids.map(id => ({ id, message: 'held' })),
+    consecutiveSuccesses: Object.fromEntries(ids.map(id => [id, 1])),
+    notifiedCriticalIds: ids,
+  };
+  for (let minute = 1; minute <= 12; minute += 1) {
+    const checkedAt = `2026-08-10T00:${String(minute).padStart(2, '0')}:00.000Z`;
+    state = { ...evaluateRuntimeSnapshot({ ...healthy, checkedAt }, state), notifiedCriticalIds: ids };
+    assert.equal(state.status, 'ok', `minute ${minute}`);
+    assert.deepEqual(state.critical, []);
+    assert.deepEqual(state.consecutiveSuccesses, Object.fromEntries(ids.map(id => [id, minute + 1])));
+  }
+  const delivered = evaluateRuntimeSnapshot(
+    { ...healthy, checkedAt: '2026-08-10T00:13:00.000Z' },
+    { ...state, notifiedCriticalIds: [] },
+  );
+  assert.equal(delivered.status, 'ok');
+  assert.deepEqual(delivered.consecutiveSuccesses, {});
+}
+
 const lowHostMemoryWarning = evaluateRuntimeSnapshot({
   ...baseSnapshot,
   containers: baseSnapshot.containers.map(container => ({ ...container, memoryUsedBytes: 100 * 1024 ** 2 })),

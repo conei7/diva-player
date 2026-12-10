@@ -54,6 +54,9 @@ CANONICAL_FINDING_FIELDS = (
     "Status",
 )
 VULNERABILITY_FINDING_FIELDS = CANONICAL_FINDING_FIELDS[3:]
+MAX_REPORTED_FINDING_DIFFERENCES = 200
+MAX_REPORTED_FINDING_TEXT = 160
+UNPRINTABLE_FINDING_TEXT_RE = re.compile(r"[^\x20-\x7e]")
 RFC3339_RE = re.compile(
     r"^(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
     r"T(?P<time>[0-9]{2}:[0-9]{2}:[0-9]{2})"
@@ -300,6 +303,48 @@ def finding_fingerprint_sha256(
     return hashlib.sha256(payload).hexdigest()
 
 
+def _finding_text(value: str | None) -> str:
+    if not value:
+        return "-"
+    return UNPRINTABLE_FINDING_TEXT_RE.sub("?", value[:MAX_REPORTED_FINDING_TEXT])
+
+
+def describe_finding_difference(
+    actual: Counter[str],
+    expected: Counter[str],
+    details: dict[str, dict[str, str | None]],
+) -> str:
+    """Name each unexpected or missing finding so a failed gate says what to fix."""
+
+    unexpected = actual - expected
+    missing = expected - actual
+    lines = []
+    for fingerprint in sorted(
+        unexpected,
+        key=lambda value: tuple(
+            _finding_text(details[value].get(field))
+            for field in ("Target", "PkgName", "VulnerabilityID")
+        ),
+    ):
+        finding = details[fingerprint]
+        lines.append(
+            f"unexpected x{unexpected[fingerprint]}: "
+            f"{_finding_text(finding.get('VulnerabilityID'))} "
+            f"{_finding_text(finding.get('Severity'))} "
+            f"{_finding_text(finding.get('PkgName'))} "
+            f"{_finding_text(finding.get('InstalledVersion'))} "
+            f"fixed={_finding_text(finding.get('FixedVersion'))} "
+            f"[{_finding_text(finding.get('Target'))}]"
+        )
+    for fingerprint in sorted(missing):
+        lines.append(f"missing x{missing[fingerprint]}: allowed finding {fingerprint}")
+    shown = lines[:MAX_REPORTED_FINDING_DIFFERENCES]
+    if len(lines) > len(shown):
+        shown.append(f"... {len(lines) - len(shown)} more differences")
+    # Indent every line so no finding text can start a CI workflow command.
+    return "".join(f"\n  {line}" for line in shown)
+
+
 def parse_allowed_finding_sha256(
     values: Sequence[str],
     *,
@@ -415,6 +460,7 @@ def validate_report(
     total_packages = 0
     vulnerability_count = 0
     finding_counts: Counter[str] = Counter()
+    finding_details: dict[str, dict[str, str | None]] = {}
 
     for result_index, result in enumerate(results):
         if not isinstance(result, dict):
@@ -475,6 +521,9 @@ def validate_report(
                     )
                 fingerprint = finding_fingerprint_sha256(result, vulnerability)
                 finding_counts[fingerprint] += 1
+                finding_details.setdefault(
+                    fingerprint, canonical_finding_projection(result, vulnerability)
+                )
 
         inventory_result_counts[key] += 1
         inventory_counts[key] += len(packages)
@@ -482,6 +531,9 @@ def validate_report(
     if finding_counts != expected_finding_counts:
         raise ValidationError(
             "Trivy finding fingerprint multiset does not match the exact allowlist"
+            + describe_finding_difference(
+                finding_counts, expected_finding_counts, finding_details
+            )
         )
     for key, (minimum, maximum, expected_result_count) in bounds_by_key.items():
         if inventory_result_counts[key] != expected_result_count:

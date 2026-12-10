@@ -3,18 +3,25 @@ name: Deploy DIVA Player
 on:
   push:
     branches: [ main ]
+  # Pull requests run the same checks against GitHub's test merge commit.
+  # Only the deploy-cloudflare job is limited to main.
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: "cloudflare-pages"
-  cancel-in-progress: false
+  # Releases from main queue one at a time and are never cancelled. Each pull
+  # request has its own group, so a pending release is never displaced by a
+  # pull request run; a newer push to the same pull request replaces the old run.
+  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.event.pull_request.number) || 'cloudflare-pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -32,19 +39,30 @@ jobs:
         id: scope
         run: python3 -B scripts/classify-ci-changes.py
   cloudflare_contract:
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.release == 'true'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && needs.changes.outputs.release == 'true'
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Builds use the pinned contract in cloudflare-pages-contract.json. Pull
+    # requests never receive the Cloudflare token; releases from main read the
+    # live project and stop unless it still matches the pinned contract.
     outputs:
-      compatibility_date: ${{ steps.inspect.outputs.compatibility_date }}
-      compatibility_flags_json: ${{ steps.inspect.outputs.compatibility_flags_json }}
+      compatibility_date: ${{ steps.pinned.outputs.compatibility_date }}
+      compatibility_flags_json: ${{ steps.pinned.outputs.compatibility_flags_json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
+      - name: Read pinned Cloudflare release contract
+        id: pinned
+        run: |
+          node scripts/cloudflare-pages-release.mjs read-pinned-contract \
+            --project diva-player \
+            --contract-file cloudflare-pages-contract.json \
+            --github-output "$GITHUB_OUTPUT"
       - name: Validate Cloudflare credentials
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -56,15 +74,16 @@ jobs:
           fi
       - name: Inspect live Cloudflare release contract
         id: inspect
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           node scripts/cloudflare-pages-release.mjs inspect-project \
             --project diva-player \
-            --github-output "$GITHUB_OUTPUT"
+            --pinned-contract-file cloudflare-pages-contract.json
   runtime_validation:
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.runtime == 'true'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && needs.changes.outputs.runtime == 'true'
     needs: changes
     runs-on: ubuntu-24.04
     # These artifacts run on SBC; Pages publishes only the separately verified
@@ -82,6 +101,7 @@ jobs:
           python3 -B scripts/test-web-scan-db-archive.py
           python3 -B scripts/test-deployment-scan-db-archive.py
           python3 -B scripts/test-api-only-deployment.py
+          python3 -B scripts/test-quick-tunnel-runner.py
       - name: Build and start exact PostgreSQL CI artifacts
         shell: bash
         run: |
@@ -262,14 +282,14 @@ jobs:
             | grep -F 'Index Scan using diva_ci_vector_smoke_hnsw'
           test "$(docker image inspect --format '{{.Id}}' diva-player-ci-postgres:current)" = "$postgres_image_id"
           test "$(docker image inspect --format '{{.Id}}' diva-player-ci-postgres-migrate:current)" = "$migrate_image_id"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
           cache: 'npm'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.10'
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.404'
       - name: Install dependencies
@@ -324,6 +344,33 @@ jobs:
         run: npm run test:runtime-health
       - name: Python runtime health collector contract
         run: npm run test:runtime-health:python
+      - name: Remaining Python script contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Every scripts/test-*.py runs in CI. The steps in this job name some of
+          # them; this step runs the rest, so a new test file cannot be left out.
+          # The ranking projection compares SQL against the live production
+          # database container and stays a manual tool.
+          manual=' scripts/test-ranking-history-projection.py '
+          found=0
+          ran=0
+          for test in scripts/test-*.py; do
+            found=$((found + 1))
+            case "$manual" in *" $test "*) continue ;; esac
+            if grep -q -F -- "python -B $test" .github/workflows/deploy.yml || grep -q -F -- "python3 -B $test" .github/workflows/deploy.yml; then
+              continue
+            fi
+            echo "::group::$test"
+            python -B "$test"
+            echo "::endgroup::"
+            ran=$((ran + 1))
+          done
+          echo "Ran $ran of $found Python script tests in this step."
+          if [ "$found" -lt 20 ]; then
+            echo "Expected at least 20 Python script tests; found $found." >&2
+            exit 1
+          fi
       - name: Database LOGIN role provisioning contract
         run: npm run test:db-role-provisioning
       - name: Migration runner integrity contract
@@ -404,12 +451,12 @@ jobs:
           qdrant_dockerfile_sha256=$(sha256sum backend/qdrant/Dockerfile | awk '{print $1}')
           qdrant_build_timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           qdrant_audit_arch=x86_64
-          qdrant_busybox_sha256=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62
+          qdrant_busybox_sha256=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5
           qdrant_audit_contract_helper_sha256=$(sha256sum backend/qdrant/audit-contract.sh | awk '{print $1}')
-          test "$qdrant_audit_contract_helper_sha256" = 8a33b15dfe89841316c2cbc0daced619685414b946612dc2d3ca58c6ba8f0cce
+          test "$qdrant_audit_contract_helper_sha256" = c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531
           qdrant_audit_contract_sha256=$(sh backend/qdrant/audit-contract.sh \
             "$qdrant_audit_arch" "$qdrant_busybox_sha256" | sha256sum | awk '{print $1}')
-          test "$qdrant_audit_contract_sha256" = baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd
+          test "$qdrant_audit_contract_sha256" = 7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84
           docker build --pull --tag diva-player-ci-api:current backend/api
           docker build --pull --tag diva-player-ci-gateway:current backend/api-gateway
           docker build --pull --file Dockerfile.web --tag diva-player-ci-web:current .
@@ -733,8 +780,8 @@ jobs:
               for package in result.get("Packages", [])
           )
           expected = sorted([
-              "busybox-binsh=1.37.0-r30",
-              "busybox=1.37.0-r30",
+              "busybox-binsh=1.37.0-r31",
+              "busybox=1.37.0-r31",
               "musl=1.2.5-r24",
           ])
           raise SystemExit(0 if actual == expected else 1)
@@ -827,7 +874,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
   build:
-    if: github.ref == 'refs/heads/main' && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' && (needs.changes.outputs.release == 'false' || needs.cloudflare_contract.result == 'success')
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.web == 'true' && (needs.changes.outputs.release == 'false' || needs.cloudflare_contract.result == 'success')
     needs: [changes, cloudflare_contract]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -837,7 +884,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
           cache: 'npm'
@@ -979,7 +1026,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
           cache: 'npm'
@@ -1253,3 +1300,40 @@ jobs:
             echo "Production verification failed and the restored deployment did not pass bounded smoke verification." >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 1
+  ci_result:
+    # The one check the main ruleset requires. Each check must succeed when the
+    # change scope needs it and be skipped only when the scope does not.
+    name: CI result
+    if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
+    needs: [changes, cloudflare_contract, runtime_validation, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check the change scope needs
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CONTRACT_RESULT: ${{ needs.cloudflare_contract.result }}
+          RUNTIME_RESULT: ${{ needs.runtime_validation.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          RELEASE_SCOPE: ${{ needs.changes.outputs.release }}
+          RUNTIME_SCOPE: ${{ needs.changes.outputs.runtime }}
+          WEB_SCOPE: ${{ needs.changes.outputs.web }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT cloudflare_contract=$CONTRACT_RESULT runtime_validation=$RUNTIME_RESULT build=$BUILD_RESULT"
+          if [[ $CHANGES_RESULT != success ]]; then
+            echo "::error::changes finished as $CHANGES_RESULT."
+            exit 1
+          fi
+          require() {
+            local name=$1 result=$2 needed=$3
+            case "$needed" in
+              true) [[ $result == success ]] || { echo "::error::$name is needed for this change but finished as $result."; exit 1; } ;;
+              false) [[ $result == skipped ]] || { echo "::error::$name is not needed for this change but finished as $result."; exit 1; } ;;
+              *) echo "::error::$name has no change scope ($needed)."; exit 1 ;;
+            esac
+          }
+          require cloudflare_contract "$CONTRACT_RESULT" "$RELEASE_SCOPE"
+          require runtime_validation "$RUNTIME_RESULT" "$RUNTIME_SCOPE"
+          require build "$BUILD_RESULT" "$WEB_SCOPE"

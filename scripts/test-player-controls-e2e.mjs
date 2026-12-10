@@ -80,8 +80,19 @@ async function openMutedPage([width, height]) {
   }, fixtureSong);
   await page.setRequestInterception(true);
   page.on('request', request => {
-    if (request.url() === 'https://www.youtube.com/iframe_api') {
+    const url = request.url();
+    if (url === 'https://www.youtube.com/iframe_api') {
       void request.respond({ contentType: 'application/javascript', body: MUTED_YOUTUBE_STUB });
+    } else if (url.startsWith(`https://vocadb.net/api/songs/${fixtureSong.id}?`)) {
+      // Without an API the song page falls back to VocaDB for the song. Serve the fixture so the
+      // check does not depend on vocadb.net answering a CI runner quickly (or at all).
+      void request.respond({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(fixtureSong) });
+    } else if (url.startsWith(`https://vocadb.net/api/songs/${fixtureSong.id}/related?`)) {
+      void request.respond({
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ likeMatches: [], artistMatches: [], tagMatches: [] }),
+      });
     } else void request.continue();
   });
   return { context, page };

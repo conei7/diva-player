@@ -40,9 +40,21 @@ VocaDB API を活用したボカロ特化ミュージックプレイヤー SPA�
 
 2026年11月21日・22日（日本時間）は、DIVA Playerの通常ホームにソフトメディア研究会のゲーム起動画面用ロゴと公開版へのQRコードが表示されます。ホームを開くと1回を自動記録してその日の番号を表示します。同じタブでの再読み込みは同じ1回として扱います。QRのリンクは曲を探せる通常表示で開きます。複数端末の日別・合計は `?exhibition=stats` で展示終了後も確認できます。
 
-Web imageの`vendor/alpine/v3.24/`は、公式Alpine配布元の署名済みAPK（x86_64／aarch64）を保持します。現行buildはExpat 2.10.0-r0（MIT）とlibX11 1.8.14-r0（X11）を導入し、旧Expat 2.9.0-r0のfileは保全物です。CDNの地域差による取得不能を避け、Dockerfileのarchitecture別SHA-256とAlpineの署名検証を通して導入します。固定版の更新時は両architectureのAPK・hash・image scanを同時に検証します。
+Web・API・gatewayのimageには、元のimageの上にAlpineのpackageを入れます。版とSHA-256はrepo直下の`alpine-packages.lock.json`だけに書きます。各imageの一覧（`apk-packages.list`）とDockerfileの導入手順は、lockから自動で作ります。作るcommandは`python scripts/alpine-packages.py write`です。
 
-同directoryのmusl／musl-utils 1.2.6-r3（MIT）も両architectureの署名付きAPKを保持します。WebはこれをSHA-256照合後に導入し、API／gatewayも同じ公式APKのhashを固定します。いずれも導入後の版を検査し、Alpine 3.24の旧muslを修正します。稼働imageへの反映状況はprivateのCURRENT_STATUSを参照してください。
+署名済みのAPKは、次の3つのvendorに置きます。
+
+- Web: `vendor/alpine/v3.24/`
+- API: `backend/api/vendor/alpine/v3.24/`
+- gateway: `backend/api-gateway/vendor/`
+
+配布元から古い版が消えてもbuildは止まりません。buildの途中でpackageを取りに行くこともありません。導入の前にSHA-256を確かめ、Alpineの署名はapkが確かめます。
+
+vendorに置くAPKのlicenseは次のとおりです。brotli-libs・libexpat・libxml2・muslはMITです。curlとlibcurlはcurlです。libcrypto3とlibssl3はApache-2.0、libx11とlibxsltはX11です。libuuidとpcre2はBSD-3-Clause、tiffはlibtiff、zlibはZlibです。busybox・busybox-binsh・ssl_clientはGPL-2.0-onlyです。socatはGPL-2.0-only WITH OpenSSL-Exceptionです。musl-utilsはMIT・BSD-2-Clause・GPL-2.0-or-laterです。
+
+GPLのpackageは、対応するsourceを`vendor/alpine/source/`に置きます。目録が示すcommitのaportsのdirectoryと、そのAPKBUILDが挙げる元のfileです。元のfileはAPKBUILDのSHA-512で確かめてから置きます。
+
+版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。GPLのpackageは新しい版のsourceを足し、古い版のsourceも残します。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
 
 ## ブラウザの保存データ
 

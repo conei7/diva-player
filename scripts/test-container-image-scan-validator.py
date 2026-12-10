@@ -101,7 +101,7 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
                     "Type": "alpine",
                     "Packages": [
                         {"Name": "musl", "Version": "1.2.5-r24"},
-                        {"Name": "busybox", "Version": "1.37.0-r30"},
+                        {"Name": "busybox", "Version": "1.37.0-r31"},
                     ],
                     "Vulnerabilities": None,
                 },
@@ -380,6 +380,10 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
                 )
                 self.assertNotEqual(validation.returncode, 0, validation.stdout)
                 self.assertIn("fingerprint multiset", validation.stderr)
+                if label == "missing":
+                    self.assertIn(f"missing x1: allowed finding {fingerprint}", validation.stderr)
+                elif label == "extra":
+                    self.assertIn("unexpected x1: CVE-2026-99999 HIGH busybox", validation.stderr)
                 self.assertFalse(receipt_path.exists())
 
     def test_nonrollback_allowlist_and_default_candidate_finding_are_rejected(self) -> None:
@@ -408,6 +412,11 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
         )
         self.assertNotEqual(candidate.returncode, 0, candidate.stdout)
         self.assertIn("fingerprint multiset", candidate.stderr)
+        # The failure names the finding so the image can be fixed without rerunning Trivy.
+        self.assertIn(
+            "\n  unexpected x1: CVE-2026-12345 HIGH busybox 1.37.0-r30 fixed=1.37.0-r31 [",
+            candidate.stderr,
+        )
         self.assertFalse(candidate_receipt.exists())
 
     def test_verify_revalidates_receipt_finding_multiset(self) -> None:
@@ -803,8 +812,8 @@ class DeployImageScanWorkflowContractTests(unittest.TestCase):
             '--expected-receipt-sha256 "$receipt_sha256"',
             'sha256sum "$receipt"',
             '"receiptSha256"',
-            '"busybox-binsh=1.37.0-r30"',
-            '"busybox=1.37.0-r30"',
+            '"busybox-binsh=1.37.0-r31"',
+            '"busybox=1.37.0-r31"',
             '"musl=1.2.5-r24"',
             'exit "$overall_failure"',
         ):

@@ -10,3 +10,10 @@ EnvironmentFile=-%h/.config/diva-player/runtime-health.env
 EnvironmentFile=-%h/.config/diva-pipeline/alerts.env
 ExecStart=/usr/bin/python3 -B %h/diva-player/scripts/collect-sbc-runtime-health.py
 TimeoutStartSec=45s
+# Exit 2 reports a critical runtime state, which the collector already persists
+# and notifies. It is not a unit failure; counting it as one floods the journal
+# and buries real collector crashes (exit 1 or a traceback).
+SuccessExitStatus=2
+# Every snapshot is written to runtime_health_latest.json and the history file.
+# Printing it again each minute evicted the rest of the journal within days.
+StandardOutput=null

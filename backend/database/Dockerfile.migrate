@@ -7,18 +7,18 @@ RUN set -eux; \
     case "$(cat /etc/alpine-release)" in 3.23.*) ;; *) exit 1 ;; esac; \
     arch="$(apk --print-arch)"; \
     case "$arch" in \
-      x86_64) crypto_sha=d155b548ac35f48823acc704184baa463bd86c4f59ea93aca5e8120f98902c9f; ssl_sha=4048fc08e315f235f3c7cf8b89532cfcb167edbb343299b158761966ad101b17; zlib_sha=22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08 ;; \
-      aarch64) crypto_sha=719af95f8e01494aa8dd0e06e3af6d0eaf96cb816d13c52c81628e2780c1adae; ssl_sha=c6e06484ab80e8c575b4c3c0e0cea34b350d8cbd35406e59e186ee1a3e0ebedf; zlib_sha=c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462 ;; \
+      x86_64) crypto_sha=e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f; ssl_sha=789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3; zlib_sha=22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08 ;; \
+      aarch64) crypto_sha=233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650; ssl_sha=ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b; zlib_sha=c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462 ;; \
       *) exit 1 ;; \
     esac; \
-    wget -O /tmp/libcrypto3-3.5.9-r1.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/libcrypto3-3.5.9-r1.apk"; \
-    echo "$crypto_sha  /tmp/libcrypto3-3.5.9-r1.apk" | sha256sum -c -; \
-    wget -O /tmp/libssl3-3.5.9-r1.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/libssl3-3.5.9-r1.apk"; \
-    echo "$ssl_sha  /tmp/libssl3-3.5.9-r1.apk" | sha256sum -c -; \
+    wget -O /tmp/libcrypto3-3.5.10-r0.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/libcrypto3-3.5.10-r0.apk"; \
+    echo "$crypto_sha  /tmp/libcrypto3-3.5.10-r0.apk" | sha256sum -c -; \
+    wget -O /tmp/libssl3-3.5.10-r0.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/libssl3-3.5.10-r0.apk"; \
+    echo "$ssl_sha  /tmp/libssl3-3.5.10-r0.apk" | sha256sum -c -; \
     wget -O /tmp/zlib-1.4-r0.apk "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/zlib-1.4-r0.apk"; \
     echo "$zlib_sha  /tmp/zlib-1.4-r0.apk" | sha256sum -c -; \
-    apk add --no-network /tmp/libcrypto3-3.5.9-r1.apk /tmp/libssl3-3.5.9-r1.apk /tmp/zlib-1.4-r0.apk; \
-    rm /tmp/libcrypto3-3.5.9-r1.apk /tmp/libssl3-3.5.9-r1.apk /tmp/zlib-1.4-r0.apk
+    apk add --no-network /tmp/libcrypto3-3.5.10-r0.apk /tmp/libssl3-3.5.10-r0.apk /tmp/zlib-1.4-r0.apk; \
+    rm /tmp/libcrypto3-3.5.10-r0.apk /tmp/libssl3-3.5.10-r0.apk /tmp/zlib-1.4-r0.apk
 # The official APKs can be available before a CDN's package index catches up.
 RUN set -eux; \
     arch="$(apk --print-arch)"; \
@@ -33,6 +33,26 @@ RUN set -eux; \
     echo "$utils_sha  /tmp/musl-utils.apk" | sha256sum -c -; \
     apk add --no-network /tmp/musl.apk /tmp/musl-utils.apk; \
     rm /tmp/musl.apk /tmp/musl-utils.apk
+# CVE-2026-140044: busybox, its /bin/sh package and ssl_client come from one fixed source release.
+RUN set -eux; \
+    case "$(cat /etc/alpine-release)" in 3.23.*) ;; *) exit 1 ;; esac; \
+    arch="$(apk --print-arch)"; \
+    case "$arch" in \
+      x86_64) busybox_sha=7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429; binsh_sha=33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966; ssl_client_sha=513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85 ;; \
+      aarch64) busybox_sha=9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4; binsh_sha=c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea; ssl_client_sha=de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4 ;; \
+      *) exit 1 ;; \
+    esac; \
+    for package in busybox busybox-binsh ssl_client; do \
+      wget -O "/tmp/$package.apk" "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/$arch/$package-1.37.0-r31.apk"; \
+    done; \
+    echo "$busybox_sha  /tmp/busybox.apk" | sha256sum -c -; \
+    echo "$binsh_sha  /tmp/busybox-binsh.apk" | sha256sum -c -; \
+    echo "$ssl_client_sha  /tmp/ssl_client.apk" | sha256sum -c -; \
+    apk add --no-network /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk; \
+    for package in busybox busybox-binsh ssl_client; do \
+      test "$(awk -F: -v package="$package" '$1=="P"{p=($2==package);next} p && $1=="V"{print $2;exit}' /lib/apk/db/installed)" = 1.37.0-r31; \
+    done; \
+    rm /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk
 RUN set -eux; \
     printf '%s\n' "$DIVA_POSTGRES_MIGRATE_DOCKERFILE_SHA256" \
       | grep -Eq '^[0-9a-f]{64}$'; \
@@ -42,7 +62,7 @@ RUN set -eux; \
       musl=1.2.5-r24 \
       musl-utils=1.2.5-r24 \
       postgresql16-client=16.16-r0; \
-    for package_version in 'libcrypto3:3.5.9-r1' 'libssl3:3.5.9-r1' 'zlib:1.4-r0'; do \
+    for package_version in 'libcrypto3:3.5.10-r0' 'libssl3:3.5.10-r0' 'zlib:1.4-r0'; do \
       package="${package_version%%:*}"; version="${package_version#*:}"; \
       awk -F: -v package="$package" -v version="$version" \
         '$1 == "P" { installed = ($2 == package); next } installed && $1 == "V" { if ($2 == version) found = 1; exit } END { exit !found }' \

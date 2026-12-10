@@ -58,3 +58,12 @@ wrangler.toml
 
 # TypeScript
 *.tsbuildinfo
+
+# Local-only work: private notes and scratch files must never reach this public repo
+docs/
+.worktrees/
+.quota-pipeline-docs/
+.codex-*
+tmp-sbc-*.sh
+.npm-cache/
+.claude/settings.local.json

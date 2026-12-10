@@ -96,12 +96,13 @@ class RestoreApiEnvironmentTests(unittest.TestCase):
             output = root / "api.env"
             MODULE._write_new_env_file(output, environment)
             saved = output.read_text(encoding="utf-8")
+            mode = output.stat().st_mode & 0o777
             with self.assertRaises(MODULE.ApiEnvironmentError):
                 MODULE._write_new_env_file(output, environment)
 
         self.assertIn("private-password", saved)
         if os.name != "nt":
-            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(mode, 0o600)
 
 
 if __name__ == "__main__":

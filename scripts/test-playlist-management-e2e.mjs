@@ -201,8 +201,17 @@ async function runMobile(page) {
     return { nestedScrollers: scrollers.length, bottom: element.getBoundingClientRect().bottom + scrollY, pageHeight: document.documentElement.scrollHeight };
   });
   assert(libraryScroll.nestedScrollers === 0 && libraryScroll.bottom <= libraryScroll.pageHeight, `mobile library is boxed or clipped: ${JSON.stringify(libraryScroll)}`);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="playlist-card"]')].some(item => item.textContent?.includes('一覧スクロール確認 39')));
+  // Cards can still be added after the first scroll on a slow runner, which
+  // grows the page. Scroll to the bottom again until the height stops changing.
+  await page.evaluate(async () => {
+    let previousHeight = -1;
+    for (let attempt = 0; attempt < 20 && previousHeight !== document.documentElement.scrollHeight; attempt += 1) {
+      previousHeight = document.documentElement.scrollHeight;
+      window.scrollTo(0, previousHeight);
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  });
   const lastPlaylist = await page.evaluate(() => {
     const card = [...document.querySelectorAll('[data-testid="playlist-card"]')].find(item => item.textContent?.includes('一覧スクロール確認 39'));
     const rect = card?.getBoundingClientRect();

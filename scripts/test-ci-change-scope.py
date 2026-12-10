@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -102,6 +103,39 @@ class GitScopeTests(unittest.TestCase):
         self.commit('src/app.tsx', 'web')
         self.assertEqual(self.mode(base), 'full')
 
+    def pull_request_merge(self, base_path, pull_path):
+        branch = f'feature-{pull_path.replace("/", "-")}'
+        self.git('checkout', '-q', '-b', branch, 'main')
+        pull_head = self.commit(pull_path, 'pull request change')
+        self.git('checkout', '-q', 'main')
+        self.commit(base_path, 'base moved on')
+        self.git('checkout', '-q', '--detach', 'main')
+        self.git('merge', '-q', '--no-ff', '-m', 'test merge', branch)
+        return pull_head, self.git('rev-parse', 'HEAD')
+
+    def test_pull_request_scope_ignores_changes_already_on_the_base(self):
+        pull_head, merge = self.pull_request_merge('backend/api/code.cs', 'docs/guide.md')
+        event = {'pull_request': {'head': {'sha': pull_head}}}
+        self.assertEqual(scope.inspect_event(self.repo, 'pull_request', event, merge),
+                         ('docs', '1 changed paths in pull request merge diff'))
+        pull_head, merge = self.pull_request_merge('docs/other.md', 'src/app.tsx')
+        event = {'pull_request': {'head': {'sha': pull_head}}}
+        self.assertEqual(scope.inspect_event(self.repo, 'pull_request', event, merge)[0], 'web')
+
+    def test_pull_request_without_a_verifiable_merge_commit_is_full(self):
+        pull_head, merge = self.pull_request_merge('backend/api/code.cs', 'docs/guide.md')
+        ordinary = self.git('rev-parse', 'HEAD^1')
+        for event, head in [({}, merge),
+                            ({'pull_request': []}, merge),
+                            ({'pull_request': {'head': {'sha': 'f' * 40}}}, merge),
+                            ({'pull_request': {'head': {'sha': pull_head}}}, None),
+                            ({'pull_request': {'head': {'sha': pull_head}}}, ordinary)]:
+            with self.subTest(event=event, head=head):
+                self.assertEqual(scope.inspect_event(self.repo, 'pull_request', event, head)[0], 'full')
+        self.git('checkout', '-q', ordinary)
+        self.assertEqual(scope.inspect_event(self.repo, 'pull_request',
+                                             {'pull_request': {'head': {'sha': pull_head}}}, ordinary)[0], 'full')
+
     def test_actual_web_docs_deleted_files_and_divergence(self):
         web = self.commit('src/app.tsx', 'web')
         self.assertEqual(self.mode(), 'web')
@@ -132,6 +166,32 @@ class WorkflowTests(unittest.TestCase):
                      'Verify preview root, ready, health, and origin headers',
                      'Verify production or perform one bounded rollback']:
             self.assertIn(gate, text)
+
+    def test_pull_requests_run_every_check_but_never_deploy(self):
+        text = (ROOT / '.github/workflows/deploy.yml').read_text(encoding='utf-8')
+        triggers = text.split('\npermissions:')[0]
+        self.assertIn('  pull_request:\n    branches: [ main ]\n', triggers)
+        self.assertNotIn('pull_request_target', text)
+        self.assertIn("format('deploy-pr-{0}', github.event.pull_request.number) || 'cloudflare-pages' }}", text)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
+        conditions = dict(re.findall(r'\n  ([a-z_-]+):\n(?:    #[^\n]*\n|    name: [^\n]*\n)*    if: ([^\n]*)', text))
+        self.assertEqual(set(conditions), {'changes', 'cloudflare_contract', 'runtime_validation', 'build',
+                                           'deploy-cloudflare', 'ci_result'})
+        checks = "github.ref == 'refs/heads/main' || github.event_name == 'pull_request'"
+        for job in ['changes', 'cloudflare_contract', 'runtime_validation', 'build', 'ci_result']:
+            self.assertIn(checks, conditions[job])
+        self.assertTrue(conditions['deploy-cloudflare'].startswith("github.ref == 'refs/heads/main' && "))
+        self.assertNotIn('pull_request', conditions['deploy-cloudflare'])
+        result = text.split('\n  ci_result:\n')[1]
+        self.assertIn('name: CI result', result)
+        self.assertIn('needs: [changes, cloudflare_contract, runtime_validation, build]', result)
+        self.assertTrue(conditions['ci_result'].startswith('always() && '))
+        for scope_check in ['require cloudflare_contract "$CONTRACT_RESULT" "$RELEASE_SCOPE"',
+                            'require runtime_validation "$RUNTIME_RESULT" "$RUNTIME_SCOPE"',
+                            'require build "$BUILD_RESULT" "$WEB_SCOPE"']:
+            self.assertIn(scope_check, result)
+        health = (ROOT / '.github/workflows/public-dr-health.yml').read_text(encoding='utf-8')
+        self.assertIn("github.event.workflow_run.event != 'pull_request'", health)
 
 
 if __name__ == '__main__':

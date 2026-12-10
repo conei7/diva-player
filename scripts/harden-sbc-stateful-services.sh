@@ -277,7 +277,7 @@ QDRANT_BASE_DIGEST=sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351
 QDRANT_RUNTIME_CONTRACT=rootless-readonly-scratch-v3
 AUDIT_BASE_DIGEST=sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659
 AUDIT_BASE_REFERENCE="alpine:3.23.3@$AUDIT_BASE_DIGEST"
-AUDIT_INVENTORY_SHA256=123f88293024a7a6e4b1e35dcdc400ac4d1ab286d50274dd4d30e012d36e8ebe
+AUDIT_INVENTORY_SHA256=20334dfcd15a5f9b173b75fbed74ca61c923a4128c73370124b3bdb455215bfa
 QDRANT_CANDIDATE_VOLUME="diva_qdrant_v119_$RUN_ID"
 QDRANT_UPGRADE_NETWORK="diva_qdrant_upgrade_$RUN_ID"
 QDRANT_UPGRADE_JOURNAL="$RUN_DIR/qdrant-storage-upgrade.json"
@@ -5905,7 +5905,7 @@ done
 [ -f "$IMAGE_SCAN_VALIDATOR" ] && [ ! -L "$IMAGE_SCAN_VALIDATOR" ] \
     || { fail "image scan validator is unsafe"; exit 1; }
 [ "$(sha256sum "$IMAGE_SCAN_VALIDATOR" | awk '{print $1}')" \
-    = f130fd9559791e907f724e334263a42cec3e6565e62e5d347afc03a9dd7e5b4a ] \
+    = 05e8380311c966e6fef25278882f856f716b5dfe92607538f9fdcd26c53c7dea ] \
     || { fail "image scan validator digest is not the frozen reviewed contract"; exit 1; }
 [ -f "$ROOT_DIR/scripts/wsl-dr-api-bridge-receipt.py" ] \
     && [ ! -L "$ROOT_DIR/scripts/wsl-dr-api-bridge-receipt.py" ] \
@@ -6453,13 +6453,13 @@ case "$audit_docker_arch" in
         [ "$TEST_MODE" = "1" ] \
             || { fail "production Alpine audit base is not arm64"; exit 1; }
         AUDIT_APK_ARCH=x86_64
-        expected_audit_busybox=f3547b3d78d08a028a4833ddb83b77cf012838c078bfd2b76355f53d1d8bba62
-        expected_audit_contract=baa8ef04ba2769909637e773c591a0cd55509d9231b2e4c57f8b37e6077602cd
+        expected_audit_busybox=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5
+        expected_audit_contract=7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84
         ;;
     arm64)
         AUDIT_APK_ARCH=aarch64
-        expected_audit_busybox=dd10691d81c84f0182f5af5f1583d566ddc0b9d0d9fc46b41b99b83c398306dd
-        expected_audit_contract=077ea10a8deb96223b5304b11a6ed62237c0b11aeb80284dcc20957c6a53fe56
+        expected_audit_busybox=b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194
+        expected_audit_contract=bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626
         ;;
     *) fail "pinned Alpine audit base architecture is unsupported"; exit 1 ;;
 esac
@@ -6485,7 +6485,7 @@ alpine_attest_id=$(query_container_id "$ALPINE_ATTEST_CONTAINER") \
 [ -n "$alpine_attest_id" ] \
     && [ "$(container_image_id "$alpine_attest_id")" = "$AUDIT_BASE_IMAGE_ID" ] \
     || { fail "pinned Alpine attestation container identity is invalid"; exit 1; }
-grep -Fx 'banner=BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' \
+grep -Fx 'banner=BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' \
     "$RUN_DIR/evidence/alpine-busybox-attestation.txt" >/dev/null \
     || { fail "pinned Alpine BusyBox banner is invalid"; exit 1; }
 AUDIT_BUSYBOX_SHA256=$(awk -F= '$1 == "sha256" { print $2 }' \
@@ -6507,7 +6507,7 @@ wait_container_mapping "$ALPINE_ATTEST_CONTAINER" "" \
 AUDIT_CONTRACT_FILE="$RUN_DIR/evidence/audit-contract.expected"
 AUDIT_CONTRACT_HELPER_SHA256=$(sha256sum "$QDRANT_RELEASE_AUDIT_CONTRACT_HELPER" \
     | awk '{print $1}')
-[ "$AUDIT_CONTRACT_HELPER_SHA256" = 8a33b15dfe89841316c2cbc0daced619685414b946612dc2d3ca58c6ba8f0cce ] \
+[ "$AUDIT_CONTRACT_HELPER_SHA256" = c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531 ] \
     || { fail "Alpine audit contract helper provenance is invalid"; exit 1; }
 /bin/sh "$QDRANT_RELEASE_AUDIT_CONTRACT_HELPER" \
     "$AUDIT_APK_ARCH" "$AUDIT_BUSYBOX_SHA256" > "$AUDIT_CONTRACT_FILE" \
@@ -6543,7 +6543,7 @@ record_state qdrant.audit_image_id "$NEW_QDRANT_AUDIT_ID"
 [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.audit-contract-sha256"}}' "$NEW_QDRANT_AUDIT_ID")" = "$AUDIT_CONTRACT_SHA256" ] \
     && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.audit-contract-helper-sha256"}}' "$NEW_QDRANT_AUDIT_ID")" = "$AUDIT_CONTRACT_HELPER_SHA256" ] \
     && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.alpine-inventory-sha256"}}' "$NEW_QDRANT_AUDIT_ID")" = "$AUDIT_INVENTORY_SHA256" ] \
-    && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.busybox-version"}}' "$NEW_QDRANT_AUDIT_ID")" = "1.37.0-r30" ] \
+    && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.busybox-version"}}' "$NEW_QDRANT_AUDIT_ID")" = "1.37.0-r31" ] \
     && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.busybox-binary-sha256"}}' "$NEW_QDRANT_AUDIT_ID")" = "$AUDIT_BUSYBOX_SHA256" ] \
     && [ "$(run_bounded_docker_read image inspect --format '{{index .Config.Labels "com.diva.qdrant.audit-architecture"}}' "$NEW_QDRANT_AUDIT_ID")" = "$AUDIT_APK_ARCH" ] \
     || { fail "Qdrant audit image Alpine/BusyBox evidence labels are invalid"; exit 1; }
@@ -6696,7 +6696,7 @@ cmp -s "$AUDIT_CONTRACT_FILE" "$RUN_DIR/evidence/audit-contract.txt" \
     && [ "$(sha256sum "$RUN_DIR/evidence/audit-contract.txt" | awk '{print $1}')" = "$AUDIT_CONTRACT_SHA256" ] \
     && [ "$(sha256sum "$RUN_DIR/evidence/audit-packages.txt" | awk '{print $1}')" = "$AUDIT_INVENTORY_SHA256" ] \
     && [ "$(cat "$RUN_DIR/evidence/busybox-binary.sha256")" = "$AUDIT_BUSYBOX_SHA256" ] \
-    && [ "$(cat "$RUN_DIR/evidence/busybox-version.txt")" = 'BusyBox v1.37.0 (2025-12-16 14:19:28 UTC) multi-call binary.' ] \
+    && [ "$(cat "$RUN_DIR/evidence/busybox-version.txt")" = 'BusyBox v1.37.0 (2026-12-01 09:54:00 UTC) multi-call binary.' ] \
     || { fail "Qdrant audit image evidence does not match its pinned contract"; exit 1; }
 [ -s "$RUN_DIR/evidence/audit-files.sha256" ] \
     || { fail "Qdrant audit image file manifest is empty"; exit 1; }
