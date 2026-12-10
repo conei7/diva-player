@@ -48,13 +48,13 @@ Web・API・gatewayのimageには、元のimageの上にAlpineのpackageを入�
 - API: `backend/api/vendor/alpine/v3.24/`
 - gateway: `backend/api-gateway/vendor/`
 
-配布元から古い版が消えてもbuildは止まりません。導入の前にSHA-256を確かめ、Alpineの署名はapkが確かめます。
+配布元から古い版が消えてもbuildは止まりません。buildの途中でpackageを取りに行くこともありません。導入の前にSHA-256を確かめ、Alpineの署名はapkが確かめます。
 
-vendorに置くAPKのlicenseは次のとおりです。brotli-libs・libexpat・libxml2・muslはMITです。curlとlibcurlはcurlです。libcrypto3とlibssl3はApache-2.0、libx11とlibxsltはX11です。libuuidとpcre2はBSD-3-Clause、tiffはlibtiff、zlibはZlibです。Webのvendorにはmusl-utilsもあります。licenseはMIT・BSD-2-Clause・GPL-2.0-or-laterです。
+vendorに置くAPKのlicenseは次のとおりです。brotli-libs・libexpat・libxml2・muslはMITです。curlとlibcurlはcurlです。libcrypto3とlibssl3はApache-2.0、libx11とlibxsltはX11です。libuuidとpcre2はBSD-3-Clause、tiffはlibtiff、zlibはZlibです。busybox・busybox-binsh・ssl_clientはGPL-2.0-onlyです。socatはGPL-2.0-only WITH OpenSSL-Exceptionです。musl-utilsはMIT・BSD-2-Clause・GPL-2.0-or-laterです。
 
-GPL-2.0のbusybox・busybox-binsh・ssl_client・socatはvendorに置きません。公式配布元のURLとSHA-256で固定します。APIとgatewayのmusl-utilsも同じ扱いです。
+GPLのpackageは、対応するsourceを`vendor/alpine/source/`に置きます。目録が示すcommitのaportsのdirectoryと、そのAPKBUILDが挙げる元のfileです。元のfileはAPKBUILDのSHA-512で確かめてから置きます。
 
-版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
+版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。GPLのpackageは新しい版のsourceを足し、古い版のsourceも残します。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
 
 ## ブラウザの保存データ
 

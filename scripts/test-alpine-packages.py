@@ -9,7 +9,6 @@ import gzip
 import hashlib
 import importlib.util
 import io
-import json
 import subprocess
 import sys
 import tarfile
@@ -43,8 +42,8 @@ REQUIRED = {
         "pcre2": "10.49-r0", "zlib": "1.3.2-r1", "socat": "1.8.1.3-r0",
     },
 }
-# GPL-2.0 binaries are fetched from the official mirror, not kept in this public repository.
-NOT_VENDORED = {"busybox", "busybox-binsh", "ssl_client", "socat"}
+COMMIT_A = "a" * 40
+COMMIT_B = "b" * 40
 
 
 def fake_apk(name: str, version: str, arch: str, salt: str = "") -> bytes:
@@ -52,72 +51,103 @@ def fake_apk(name: str, version: str, arch: str, salt: str = "") -> bytes:
         f"signature {name}", f"control {name} {version} {arch} {salt}", f"data {name} {version} {arch} {salt}"))
 
 
-def index_entry(name: str, version: str, apk: bytes) -> str:
-    control = ap.gzip_members(apk)[1]
-    checksum = "Q1" + base64.b64encode(hashlib.sha1(control).digest()).decode()
-    return f"C:{checksum}\nP:{name}\nV:{version}\nS:{len(apk)}\n"
-
-
-def index_archive(entries: list[str]) -> bytes:
-    text = "\n".join(entries).encode()
+def targz(members: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        info = tarfile.TarInfo("APKINDEX")
-        info.size = len(text)
-        archive.addfile(info, io.BytesIO(text))
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
 
+class FakeNet:
+    """The official Alpine mirror, distfiles and aports, served from a dict."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.requests: list[str] = []
+
+    def __call__(self, url: str) -> bytes:
+        self.requests.append(url)
+        if not url.startswith(ap.ALLOWED_PREFIXES):
+            raise ap.LockError(f"refusing to fetch from {url}")
+        if url not in self.files:
+            raise OSError(f"404 {url}")
+        return self.files[url]
+
+    def index(self, packages: dict[str, tuple], bad=frozenset(), arch_versions=None) -> None:
+        """packages: name -> (version, origin, license, commit)."""
+        for arch in ap.ARCHITECTURES:
+            entries = []
+            for name, (version, origin, license_expression, commit) in packages.items():
+                version = (arch_versions or {}).get((name, arch), version)
+                data = fake_apk(name, version, arch)
+                checksum = "Q1" + base64.b64encode(hashlib.sha1(ap.gzip_members(data)[1]).digest()).decode()
+                entries.append(f"C:{checksum}\nP:{name}\nV:{version}\nS:{len(data)}\no:{origin}\nL:{license_expression}\nc:{commit}\n")
+                served = fake_apk(name, version, arch, salt="tampered") if (name, arch) in bad else data
+                self.files[f"{ap.OFFICIAL_MIRROR}/v3.24/main/{arch}/{name}-{version}.apk"] = served
+            self.files[f"{ap.OFFICIAL_MIRROR}/v3.24/main/{arch}/APKINDEX.tar.gz"] = targz({"APKINDEX": "\n".join(entries).encode()})
+
+    def source(self, origin: str, version: str, commit: str, extra: dict[str, bytes] | None = None,
+               bad_distfile: bool = False, apkbuild_version: str | None = None) -> None:
+        pkgver, _, pkgrel = (apkbuild_version or version).rpartition("-r")
+        tarball = f"upstream {origin} {pkgver}".encode()
+        patch = f"patch for {origin}".encode()
+        sums = "".join(f"{hashlib.sha512(data).hexdigest()}  {name}\n"
+                       for name, data in ((f"{origin}-{pkgver}.tar.gz", tarball), ("fix.patch", patch)))
+        apkbuild = f'pkgname={origin}\npkgver={pkgver}\npkgrel={pkgrel}\nsource="..."\nsha512sums="\n{sums}"\n'.encode()
+        top = f"aports-{commit}-main-{origin}"
+        members = {f"{top}/main/{origin}/APKBUILD": apkbuild, f"{top}/main/{origin}/fix.patch": patch, **(extra or {})}
+        self.files[f"{ap.APORTS}/{commit}/aports-{commit}.tar.gz?path=main/{origin}"] = targz(members)
+        self.files[f"{ap.DISTFILES}/v3.24/{origin}-{pkgver}.tar.gz"] = tarball + (b"x" if bad_distfile else b"")
+
+
 class Fixture:
-    """A one-image repository and a file:// mirror that serves a newer index."""
+    """A one-image repository with an MIT package (foo) and a GPL package (bar) plus its source."""
 
     def __init__(self, base: Path):
         self.root = base / "repo"
-        self.mirror = base / "mirror"
-        (self.root / "vendor").mkdir(parents=True)
+        self.vendor = self.root / "vendor/alpine/v3.24"
+        self.vendor.mkdir(parents=True)
         (self.root / "Dockerfile").write_text(f"FROM alpine\nUSER root\n{ap.BEGIN}\n{ap.END}\nCMD [\"true\"]\n", encoding="utf-8")
-        self.lock = {"schema": 1, "mirror": ap.OFFICIAL_MIRROR, "images": {"demo": {
-            "dockerfile": "Dockerfile", "context": ".", "vendor": "vendor", "alpine": "3.24",
+        self.net = FakeNet()
+        self.lock = {"schema": 1, "mirror": ap.OFFICIAL_MIRROR, "sources": {}, "images": {"demo": {
+            "dockerfile": "Dockerfile", "context": ".", "vendor": "vendor/alpine/v3.24", "alpine": "3.24",
             "packages": {}, "retained": {}}}}
-        self.pin("foo", "1.0.0-r0", vendored=True)
-        self.pin("bar", "2.0-r1", vendored=False)
-        self.save()
+        self.pin("foo", "1.0.0-r0", "foo", "MIT")
+        self.pin("bar", "2.0-r1", "bar", "GPL-2.0-only")
+        self.net.source("bar", "2.0-r1", COMMIT_A)
+        files = ap.fetch_source(self.net, "v3.24", "main", "bar", "2.0-r1", COMMIT_A)
+        for relative, data in files.items():
+            (self.root / ap.SOURCE_ROOT / "v3.24/bar-2.0-r1" / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / ap.SOURCE_ROOT / "v3.24/bar-2.0-r1" / relative).write_bytes(data)
+        self.lock["sources"]["v3.24/bar-2.0-r1"] = {"commit": COMMIT_A, "files": {r: ap.sha256(d) for r, d in sorted(files.items())}}
+        ap.save_lock(self.root, self.lock)
         ap.write(self.root, self.lock)
-        self.serve({"foo": "1.0.0-r0", "bar": "2.0-r1"})
+        self.serve(foo=("1.0.0-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A))
+        self.net.requests.clear()
 
-    def pin(self, name: str, version: str, vendored: bool) -> None:
+    def pin(self, name: str, version: str, origin: str, license_expression: str) -> None:
         digests = {}
         for arch in ap.ARCHITECTURES:
             data = fake_apk(name, version, arch)
             digests[arch] = hashlib.sha256(data).hexdigest()
-            if vendored:
-                (self.root / "vendor" / arch).mkdir(parents=True, exist_ok=True)
-                (self.root / "vendor" / arch / f"{name}-{version}.apk").write_bytes(data)
+            (self.vendor / arch).mkdir(parents=True, exist_ok=True)
+            (self.vendor / arch / f"{name}-{version}.apk").write_bytes(data)
         self.lock["images"]["demo"]["packages"][name] = {
-            "repository": "main", "version": version, "vendored": vendored, "minimum": version, "sha256": digests}
+            "repository": "main", "version": version, "origin": origin, "license": license_expression,
+            "minimum": version, "sha256": digests}
 
-    def save(self) -> None:
-        ap.save_lock(self.root, self.lock)
-
-    def serve(self, versions: dict[str, str], bad: set[tuple[str, str]] = frozenset(), arch_versions=None) -> None:
-        for arch in ap.ARCHITECTURES:
-            directory = self.mirror / "v3.24" / "main" / arch
-            directory.mkdir(parents=True, exist_ok=True)
-            entries = []
-            for name, version in versions.items():
-                version = (arch_versions or {}).get((name, arch), version)
-                data = fake_apk(name, version, arch)
-                entries.append(index_entry(name, version, data))
-                served = fake_apk(name, version, arch, salt="tampered") if (name, arch) in bad else data
-                (directory / f"{name}-{version}.apk").write_bytes(served)
-            (directory / "APKINDEX.tar.gz").write_bytes(index_archive(entries))
+    def serve(self, **packages) -> None:
+        self.net.index(packages)
 
     def load(self) -> dict:
         return ap.load_lock(self.root)
 
     def bump(self, *names: str) -> list[str]:
         lock = self.load()
-        changes = ap.bump(self.root, lock, set(names), self.mirror.as_uri())
+        changes = ap.bump(self.root, lock, set(names), self.net)
         ap.save_lock(self.root, lock)
         ap.write(self.root, lock)
         return changes
@@ -127,7 +157,7 @@ class Fixture:
 
 
 class RepositoryLockTest(unittest.TestCase):
-    def test_lock_list_dockerfiles_and_vendor_agree(self):
+    def test_lock_list_dockerfiles_vendor_and_sources_agree(self):
         result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "alpine-packages.py"), "check"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -142,13 +172,17 @@ class RepositoryLockTest(unittest.TestCase):
                 self.assertGreaterEqual(ap.version_key(packages[name]["version"]), ap.version_key(floor),
                                         f"{image_name} {name} must be at least {floor}")
 
-    def test_gpl_binaries_are_not_vendored(self):
+    def test_copyleft_packages_ship_their_alpine_source(self):
         lock = ap.load_lock(ROOT)
-        for image_name, image in lock["images"].items():
-            for name in NOT_VENDORED & set(image["packages"]):
-                self.assertFalse(image["packages"][name]["vendored"], f"{image_name} {name}")
-            for path in (ROOT / image["vendor"]).rglob("*.apk"):
-                self.assertNotIn(path.name.rsplit("-", 2)[0], NOT_VENDORED, path)
+        copyleft = set()
+        for image in lock["images"].values():
+            for name, package in image["packages"].items():
+                if ap.needs_source(package["license"]):
+                    copyleft.add(name)
+                    files = lock["sources"][ap.source_key(image, package)]["files"]
+                    self.assertIn("APKBUILD", files)
+                    self.assertTrue(any(name.endswith((".tar.gz", ".tar.bz2", ".tar.xz")) for name in files), files)
+        self.assertTrue({"busybox", "busybox-binsh", "ssl_client", "socat", "musl-utils"} <= copyleft)
 
     def test_images_build_from_the_expected_vendor_folders(self):
         lock = ap.load_lock(ROOT)
@@ -160,17 +194,21 @@ class RepositoryLockTest(unittest.TestCase):
         dockerignore = (ROOT / "backend/api-gateway/.dockerignore").read_text(encoding="utf-8").split()
         self.assertIn("!vendor/", dockerignore)
         self.assertNotIn("vendor/**", dockerignore)
-        root_ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        root_ignore = [line.strip() for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()]
+        self.assertIn(ap.SOURCE_ROOT, root_ignore)
         for pattern in root_ignore:
-            self.assertFalse(pattern.strip() in {"vendor", "vendor/", "*.list"}, pattern)
+            self.assertNotIn(pattern, {"vendor", "vendor/", "vendor/alpine", "vendor/alpine/v3.24", "*.list"})
+        attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"{ap.SOURCE_ROOT}/** -text", attributes)
+        self.assertIn("*.apk binary", attributes)
 
-    def test_rendered_block_installs_only_checked_files(self):
+    def test_rendered_block_installs_only_checked_vendored_files(self):
         block = ap.render_block(ROOT, ap.load_lock(ROOT)["images"]["web"])
         self.assertIn("COPY vendor/alpine/v3.24/ /tmp/diva-apk/", block)
         self.assertIn('echo "$sha256  $apk_file" | sha256sum -c -;', block)
         self.assertIn("apk add --no-network /tmp/diva-apk/install/*.apk;", block)
-        self.assertIn('https://dl-cdn.alpinelinux.org/alpine/*) wget -O "$apk_file" "$source" ;;', block)
-        self.assertIn("*) exit 1 ;;", block)
+        self.assertNotIn("wget", block)
+        self.assertNotIn("https://", block)
         self.assertNotIn("--allow-untrusted", block)
         self.assertLess(block.index("sha256sum -c -"), block.index("apk add --no-network"))
 
@@ -185,50 +223,22 @@ class VersionTest(unittest.TestCase):
             with self.assertRaises(ap.LockError):
                 ap.version_key(version)
 
+    def test_copyleft_detection(self):
+        for expression in ("GPL-2.0-only", "LGPL-2.1-or-later", "AGPL-3.0-only", "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+                           "GPL-2.0-only WITH OpenSSL-Exception"):
+            self.assertTrue(ap.needs_source(expression), expression)
+        for expression in ("MIT", "Apache-2.0", "BSD-3-Clause", "curl", "libtiff", "Zlib", "X11"):
+            self.assertFalse(ap.needs_source(expression), expression)
+
 
 class BumpTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.fixture = Fixture(Path(self.temp.name))
+        self.net = self.fixture.net
 
     def tearDown(self):
         self.temp.cleanup()
-
-    def test_fixture_starts_clean_and_bump_without_news_changes_nothing(self):
-        self.assertEqual(ap.check(self.fixture.root, self.fixture.load()), [])
-        before = self.fixture.snapshot()
-        self.assertEqual(self.fixture.bump(), [])
-        self.assertEqual(self.fixture.snapshot(), before)
-
-    def test_vendored_package_moves_forward_and_keeps_the_old_file(self):
-        self.fixture.serve({"foo": "1.0.1-r0", "bar": "2.0-r1"})
-        old = {arch: hashlib.sha256(fake_apk("foo", "1.0.0-r0", arch)).hexdigest() for arch in ap.ARCHITECTURES}
-        self.assertEqual(self.fixture.bump(), ["demo: foo 1.0.0-r0 -> 1.0.1-r0"])
-        lock = self.fixture.load()
-        foo = lock["images"]["demo"]["packages"]["foo"]
-        self.assertEqual(foo["version"], "1.0.1-r0")
-        self.assertEqual(foo["minimum"], "1.0.0-r0")
-        for arch in ap.ARCHITECTURES:
-            data = (self.fixture.root / "vendor" / arch / "foo-1.0.1-r0.apk").read_bytes()
-            self.assertEqual(data, fake_apk("foo", "1.0.1-r0", arch))
-            self.assertEqual(foo["sha256"][arch], hashlib.sha256(data).hexdigest())
-            self.assertEqual(lock["images"]["demo"]["retained"][f"{arch}/foo-1.0.0-r0.apk"], old[arch])
-        listing = (self.fixture.root / "vendor" / ap.LIST_NAME).read_text(encoding="utf-8")
-        self.assertIn(f"x86_64 foo 1.0.1-r0 {foo['sha256']['x86_64']} vendored", listing)
-        self.assertEqual(ap.check(self.fixture.root, lock), [])
-
-    def test_mirror_package_changes_only_the_lock_and_list(self):
-        self.fixture.serve({"foo": "1.0.0-r0", "bar": "2.0-r2"})
-        self.assertEqual(self.fixture.bump("bar"), ["demo: bar 2.0-r1 -> 2.0-r2"])
-        self.assertFalse(list((self.fixture.root / "vendor").rglob("bar-*.apk")))
-        listing = (self.fixture.root / "vendor" / ap.LIST_NAME).read_text(encoding="utf-8")
-        self.assertIn("https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/bar-2.0-r2.apk", listing)
-        self.assertEqual(ap.check(self.fixture.root, self.fixture.load()), [])
-
-    def test_named_bump_leaves_other_packages(self):
-        self.fixture.serve({"foo": "1.0.1-r0", "bar": "2.0-r2"})
-        self.assertEqual(self.fixture.bump("bar"), ["demo: bar 2.0-r1 -> 2.0-r2"])
-        self.assertEqual(self.fixture.load()["images"]["demo"]["packages"]["foo"]["version"], "1.0.0-r0")
 
     def assert_bump_fails_untouched(self, message: str, *names: str):
         before = self.fixture.snapshot()
@@ -236,29 +246,91 @@ class BumpTest(unittest.TestCase):
             self.fixture.bump(*names)
         self.assertEqual(self.fixture.snapshot(), before)
 
+    def test_fixture_starts_clean_and_bump_without_news_changes_nothing(self):
+        self.assertEqual(ap.check(self.fixture.root, self.fixture.load()), [])
+        before = self.fixture.snapshot()
+        self.assertEqual(self.fixture.bump(), [])
+        self.assertEqual(self.fixture.snapshot(), before)
+
+    def test_package_moves_forward_and_keeps_the_old_file(self):
+        self.fixture.serve(foo=("1.0.1-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A))
+        old = {arch: hashlib.sha256(fake_apk("foo", "1.0.0-r0", arch)).hexdigest() for arch in ap.ARCHITECTURES}
+        self.assertEqual(self.fixture.bump(), ["demo: foo 1.0.0-r0 -> 1.0.1-r0"])
+        lock = self.fixture.load()
+        foo = lock["images"]["demo"]["packages"]["foo"]
+        self.assertEqual((foo["version"], foo["minimum"]), ("1.0.1-r0", "1.0.0-r0"))
+        for arch in ap.ARCHITECTURES:
+            data = (self.fixture.vendor / arch / "foo-1.0.1-r0.apk").read_bytes()
+            self.assertEqual(data, fake_apk("foo", "1.0.1-r0", arch))
+            self.assertEqual(foo["sha256"][arch], hashlib.sha256(data).hexdigest())
+            self.assertEqual(lock["images"]["demo"]["retained"][f"{arch}/foo-1.0.0-r0.apk"], old[arch])
+        listing = (self.fixture.vendor / ap.LIST_NAME).read_text(encoding="utf-8")
+        self.assertIn(f"x86_64 foo 1.0.1-r0 {foo['sha256']['x86_64']}\n", listing)
+        self.assertFalse(any("aports" in url or "distfiles" in url for url in self.net.requests))
+        self.assertEqual(ap.check(self.fixture.root, lock), [])
+
+    def test_copyleft_package_brings_its_new_source_and_keeps_the_old_one(self):
+        self.fixture.serve(foo=("1.0.0-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r2", "bar", "GPL-2.0-only", COMMIT_B))
+        self.net.source("bar", "2.0-r2", COMMIT_B)
+        self.assertEqual(self.fixture.bump("bar"), ["demo: bar 2.0-r1 -> 2.0-r2"])
+        lock = self.fixture.load()
+        self.assertEqual(set(lock["sources"]), {"v3.24/bar-2.0-r1", "v3.24/bar-2.0-r2"})
+        self.assertEqual(lock["sources"]["v3.24/bar-2.0-r2"]["commit"], COMMIT_B)
+        source = self.fixture.root / ap.SOURCE_ROOT / "v3.24/bar-2.0-r2"
+        self.assertEqual(sorted(path.name for path in source.iterdir()), ["APKBUILD", "bar-2.0.tar.gz", "fix.patch"])
+        self.assertEqual(ap.check(self.fixture.root, lock), [])
+
+    def test_license_turning_copyleft_fetches_the_source(self):
+        self.fixture.serve(foo=("1.0.0-r0", "foo", "MIT OR GPL-2.0-or-later", COMMIT_B),
+                           bar=("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A))
+        self.net.source("foo", "1.0.0-r0", COMMIT_B)
+        self.assertEqual(self.fixture.bump("foo"), ["demo: foo origin or license changed to foo / MIT OR GPL-2.0-or-later"])
+        lock = self.fixture.load()
+        self.assertIn("v3.24/foo-1.0.0-r0", lock["sources"])
+        self.assertEqual(ap.check(self.fixture.root, lock), [])
+
     def test_download_that_differs_from_the_index_is_rejected(self):
-        self.fixture.serve({"foo": "1.0.1-r0", "bar": "2.0-r2"}, bad={("foo", "aarch64")})
+        self.net.index({"foo": ("1.0.1-r0", "foo", "MIT", COMMIT_A), "bar": ("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A)},
+                       bad={("foo", "aarch64")})
         self.assert_bump_fails_untouched("does not match the size and checksum")
 
     def test_architectures_must_agree(self):
-        self.fixture.serve({"foo": "1.0.1-r0", "bar": "2.0-r1"}, arch_versions={("foo", "aarch64"): "1.0.0-r0"})
+        self.net.index({"foo": ("1.0.1-r0", "foo", "MIT", COMMIT_A), "bar": ("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A)},
+                       arch_versions={("foo", "aarch64"): "1.0.0-r0"})
         self.assert_bump_fails_untouched("disagree")
 
     def test_downgrade_is_refused(self):
-        self.fixture.serve({"foo": "0.9.0-r0", "bar": "2.0-r1"})
+        self.fixture.serve(foo=("0.9.0-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A))
         self.assert_bump_fails_untouched("older than the pinned")
 
     def test_package_missing_from_index_is_refused(self):
-        self.fixture.serve({"foo": "1.0.0-r0"})
-        (self.fixture.mirror / "v3.24/main/x86_64/APKINDEX.tar.gz").write_bytes(index_archive([]))
+        self.fixture.serve(bar=("2.0-r1", "bar", "GPL-2.0-only", COMMIT_A))
         self.assert_bump_fails_untouched("not in the v3.24 main index")
 
     def test_unknown_package_name_is_refused(self):
         self.assert_bump_fails_untouched("no image pins", "baz")
 
-    def test_only_the_official_mirror_or_local_files_are_fetched(self):
-        with self.assertRaisesRegex(ap.LockError, "refusing"):
-            ap.fetch("https://example.com/alpine/v3.24/main/x86_64/APKINDEX.tar.gz")
+    def test_source_failures_leave_the_repository_untouched(self):
+        cases = {
+            "builds 2.0-r1, not 2.0-r2": dict(apkbuild_version="2.0-r1"),
+            "does not match the APKBUILD's SHA-512": dict(bad_distfile=True),
+            "unexpected aports entry": dict(extra={f"aports-{COMMIT_B}-main-bar/main/bar/../../evil": b"x"}),
+        }
+        for message, options in cases.items():
+            with self.subTest(message):
+                self.fixture.serve(foo=("1.0.0-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r2", "bar", "GPL-2.0-only", COMMIT_B))
+                self.net.source("bar", "2.0-r2", COMMIT_B, **options)
+                self.assert_bump_fails_untouched(message, "bar")
+
+    def test_missing_commit_is_refused(self):
+        self.fixture.serve(foo=("1.0.0-r0", "foo", "MIT", COMMIT_A), bar=("2.0-r2", "bar", "GPL-2.0-only", ""))
+        self.assert_bump_fails_untouched("names no aports commit", "bar")
+
+    def test_only_official_alpine_hosts_are_fetched(self):
+        for url in ("https://example.com/alpine/v3.24/main/x86_64/APKINDEX.tar.gz", "file:///etc/passwd",
+                    "https://dl-cdn.alpinelinux.org.example.com/alpine/x"):
+            with self.subTest(url), self.assertRaisesRegex(ap.LockError, "refusing"):
+                ap.fetch(url)
 
 
 class CheckTest(unittest.TestCase):
@@ -270,43 +342,61 @@ class CheckTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def problems(self) -> list[str]:
-        return ap.check(self.root, self.fixture.load())
+    def problems(self) -> str:
+        return "\n".join(ap.check(self.root, self.fixture.load()))
 
-    def test_tampered_missing_and_extra_files_fail(self):
-        apk = self.root / "vendor/x86_64/foo-1.0.0-r0.apk"
+    def test_tampered_missing_and_extra_vendor_files_fail(self):
+        apk = self.fixture.vendor / "x86_64/foo-1.0.0-r0.apk"
         apk.write_bytes(apk.read_bytes() + b"x")
-        (self.root / "vendor/aarch64/foo-1.0.0-r0.apk").unlink()
-        (self.root / "vendor/x86_64/extra-1.0-r0.apk").write_bytes(b"extra")
-        problems = "\n".join(self.problems())
+        (self.fixture.vendor / "aarch64/foo-1.0.0-r0.apk").unlink()
+        (self.fixture.vendor / "x86_64/extra-1.0-r0.apk").write_bytes(b"extra")
+        problems = self.problems()
         self.assertIn("x86_64/foo-1.0.0-r0.apk does not match its SHA-256", problems)
         self.assertIn("aarch64/foo-1.0.0-r0.apk is missing", problems)
         self.assertIn("x86_64/extra-1.0-r0.apk is not in the lock", problems)
 
+    def test_tampered_missing_and_extra_source_files_fail(self):
+        source = self.root / ap.SOURCE_ROOT / "v3.24/bar-2.0-r1"
+        (source / "fix.patch").write_bytes(b"changed")
+        (source / "bar-2.0.tar.gz").unlink()
+        (source / "notes.txt").write_bytes(b"extra")
+        problems = self.problems()
+        self.assertIn("bar-2.0-r1/fix.patch does not match its SHA-256", problems)
+        self.assertIn("bar-2.0-r1/bar-2.0.tar.gz is missing", problems)
+        self.assertIn("bar-2.0-r1/notes.txt is not in the lock", problems)
+
+    def test_source_apkbuild_must_build_its_version(self):
+        lock = self.fixture.load()
+        apkbuild = self.root / ap.SOURCE_ROOT / "v3.24/bar-2.0-r1/APKBUILD"
+        apkbuild.write_bytes(apkbuild.read_bytes().replace(b"pkgrel=1", b"pkgrel=7"))
+        lock["sources"]["v3.24/bar-2.0-r1"]["files"]["APKBUILD"] = ap.sha256(apkbuild.read_bytes())
+        ap.save_lock(self.root, lock)
+        self.assertIn("its APKBUILD builds 2.0-r7", self.problems())
+
     def test_stale_list_and_edited_block_fail(self):
-        listing = self.root / "vendor" / ap.LIST_NAME
+        listing = self.fixture.vendor / ap.LIST_NAME
         listing.write_text(listing.read_text(encoding="utf-8").replace("1.0.0-r0", "1.0.0-r9"), encoding="utf-8")
         dockerfile = self.root / "Dockerfile"
         dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace("sha256sum -c -", "true"), encoding="utf-8")
-        problems = "\n".join(self.problems())
+        problems = self.problems()
         self.assertIn("apk-packages.list is not what the lock renders", problems)
         self.assertIn("the Dockerfile block is not what the lock renders", problems)
 
     def test_package_steps_outside_the_block_fail(self):
         dockerfile = self.root / "Dockerfile"
+        clean = dockerfile.read_text(encoding="utf-8")
         for extra in ("RUN apk add --no-cache socat=1.8.1.3-r0", "RUN apk upgrade",
                       "RUN wget -O /tmp/x.apk https://example.com/x.apk"):
-            dockerfile.write_text(f"FROM alpine\n{extra}\n" + dockerfile.read_text(encoding="utf-8").split("\n", 1)[1],
-                                  encoding="utf-8")
-            self.assertTrue(any("outside the generated block" in problem for problem in self.problems()), extra)
-            ap.write(self.root, self.fixture.load())
-            dockerfile.write_text(dockerfile.read_text(encoding="utf-8").replace(f"{extra}\n", ""), encoding="utf-8")
+            with self.subTest(extra):
+                dockerfile.write_text(clean.replace("USER root\n", f"USER root\n{extra}\n"), encoding="utf-8")
+                self.assertIn("outside the generated block", self.problems())
+        dockerfile.write_text(clean, encoding="utf-8")
+        self.assertEqual(self.problems(), "")
 
     def test_missing_or_duplicated_markers_fail(self):
         dockerfile = self.root / "Dockerfile"
-        text = dockerfile.read_text(encoding="utf-8")
-        dockerfile.write_text(text + ap.END + "\n", encoding="utf-8")
-        self.assertTrue(any("exactly one alpine-packages block" in problem for problem in self.problems()))
+        dockerfile.write_text(dockerfile.read_text(encoding="utf-8") + ap.END + "\n", encoding="utf-8")
+        self.assertIn("exactly one alpine-packages block", self.problems())
 
     def test_lock_validation(self):
         good = self.fixture.load()
@@ -314,9 +404,14 @@ class CheckTest(unittest.TestCase):
             "older than the minimum": lambda lock: lock["images"]["demo"]["packages"]["foo"].update(minimum="1.0.1-r0"),
             "mirror must be": lambda lock: lock.update(mirror="https://example.com/alpine"),
             "sha256 must cover": lambda lock: lock["images"]["demo"]["packages"]["foo"]["sha256"].pop("aarch64"),
-            "unexpected keys": lambda lock: lock["images"]["demo"]["packages"]["foo"].update(url="x"),
+            "unexpected keys": lambda lock: lock["images"]["demo"]["packages"]["foo"].update(vendored=True),
+            "origin and license are required": lambda lock: lock["images"]["demo"]["packages"]["foo"].update(license=" "),
+            "needs its source": lambda lock: lock["sources"].clear(),
             "invalid retained path": lambda lock: lock["images"]["demo"]["retained"].update({"../x.apk": "0" * 64}),
             "vendor must be inside": lambda lock: lock["images"]["demo"].update(vendor="../outside"),
+            "overlaps the source folder": lambda lock: lock["images"]["demo"].update(vendor="vendor/alpine"),
+            "invalid entry": lambda lock: lock["sources"]["v3.24/bar-2.0-r1"]["files"].update({"../evil": "0" * 64}),
+            "40-character commit": lambda lock: lock["sources"]["v3.24/bar-2.0-r1"].update(commit="main"),
         }
         for message, mutate in cases.items():
             lock = copy.deepcopy(good)
@@ -333,7 +428,7 @@ class CheckTest(unittest.TestCase):
             ap.validate_lock(self.root, lock)
 
     def test_cli_reports_problems_with_exit_code_one(self):
-        (self.root / "vendor/x86_64/extra-1.0-r0.apk").write_bytes(b"extra")
+        (self.fixture.vendor / "x86_64/extra-1.0-r0.apk").write_bytes(b"extra")
         result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "alpine-packages.py"), "--root", str(self.root), "check"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

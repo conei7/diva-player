@@ -12,3 +12,6 @@ alpine-packages.lock.json text eol=lf
 Dockerfile.web text eol=lf
 backend/api/Dockerfile text eol=lf
 backend/api-gateway/Dockerfile text eol=lf
+# Vendored APKs and Alpine sources are checked byte for byte against the lock.
+*.apk binary
+vendor/alpine/source/** -text
