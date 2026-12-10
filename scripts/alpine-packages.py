@@ -4,24 +4,28 @@
 alpine-packages.lock.json is the only file that names a package version or SHA-256.
 
   write  renders the lock into each image's apk-packages.list and Dockerfile block.
-  check  fails when a list, a Dockerfile block, a vendored APK or a vendored source
-         disagrees with the lock.
+  check  fails when a list, a Dockerfile block, a vendored APK, a source or a license file
+         disagrees with the lock, or when an APK's own metadata disagrees with it.
   bump   moves pinned packages to the version in the official Alpine index. It downloads
          the APKs, checks them against the index and rewrites the lock, lists and vendor
-         files. For (L)GPL packages it also vendors the matching Alpine source.
+         files, together with the license files and, for (L)GPL packages, the source.
+  fill   fetches license files and sources that the lock still lacks for the pinned
+         versions, using the aports commit recorded in each vendored APK.
 
 Every APK stays in its image's build context, so mirror rotation cannot remove a pinned
 version and the images never reach the network for packages. apk still verifies Alpine's
 signature on every package when the image is built.
 
-(L)GPL packages ship with their corresponding source under vendor/alpine/source/: the
-aports directory at the commit the index names, and the upstream files its APKBUILD lists,
-each checked against the APKBUILD's SHA-512.
+vendor/alpine/licenses/ keeps the license files of every pinned package, taken from the
+upstream archives its APKBUILD lists. (L)GPL packages also ship their corresponding source
+under vendor/alpine/source/: the aports directory at the commit the APK names, and the
+upstream files its APKBUILD lists, each checked against the APKBUILD's SHA-512.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import io
 import json
@@ -36,6 +40,7 @@ from typing import Callable
 LOCK_NAME = "alpine-packages.lock.json"
 LIST_NAME = "apk-packages.list"
 SOURCE_ROOT = "vendor/alpine/source"
+LICENSE_ROOT = "vendor/alpine/licenses"
 ARCHITECTURES = ("aarch64", "x86_64")
 OFFICIAL_MIRROR = "https://dl-cdn.alpinelinux.org/alpine"
 DISTFILES = "https://distfiles.alpinelinux.org/distfiles"
@@ -48,8 +53,11 @@ ALPINE_RE = re.compile(r"^\d+\.\d+$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 COPYLEFT_RE = re.compile(r"\b[AL]?GPL")
+LICENSE_NAME_RE = re.compile(r"^(?:licen[cs]e|copying|copyright|notice)(?:[._-][a-z0-9._+-]*)?$", re.I)
+CODE_SUFFIXES = (".c", ".h", ".cc", ".py", ".sh", ".in", ".am", ".m4", ".html", ".xml", ".pl", ".rs", ".go", ".cmake")
+ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 REPOSITORIES = ("main", "community")
-LOCK_KEYS = {"schema", "mirror", "images", "sources"}
+LOCK_KEYS = {"schema", "mirror", "images", "sources", "licenses"}
 IMAGE_KEYS = {"dockerfile", "context", "vendor", "alpine", "packages", "retained"}
 PACKAGE_KEYS = {"repository", "version", "origin", "license", "sha256"}
 OPTIONAL_PACKAGE_KEYS = {"minimum", "note"}
@@ -77,7 +85,7 @@ def branch(image: dict) -> str:
     return "v" + image["alpine"]
 
 
-def source_key(image: dict, package: dict) -> str:
+def origin_key(image: dict, package: dict) -> str:
     return f"{branch(image)}/{package['origin']}-{package['version']}"
 
 
@@ -90,30 +98,37 @@ def safe_relative(relative: str) -> bool:
     return bool(relative) and not path.is_absolute() and ".." not in path.parts and "\\" not in relative
 
 
-def load_lock(root: Path) -> dict:
+def load_lock(root: Path, complete: bool = True) -> dict:
     lock = json.loads((root / LOCK_NAME).read_text(encoding="utf-8"))
-    validate_lock(root, lock)
+    validate_lock(root, lock, complete)
     return lock
 
 
-def validate_lock(root: Path, lock: dict) -> None:
+def validate_tree(kind: str, key: str, entry: dict) -> None:
+    release, _, name = key.partition("/")
+    if not re.fullmatch(r"v\d+\.\d+", release) or not name or "/" in name:
+        raise LockError(f"invalid {kind} key {key}")
+    if set(entry) != {"commit", "files"} or not COMMIT_RE.fullmatch(entry["commit"]):
+        raise LockError(f"{kind} {key} must contain a 40-character commit and files")
+    if not entry["files"]:
+        raise LockError(f"{kind} {key} has no files")
+    if kind == "source" and "APKBUILD" not in entry["files"]:
+        raise LockError(f"source {key} has no APKBUILD")
+    for relative, digest in entry["files"].items():
+        if not safe_relative(relative) or not SHA_RE.fullmatch(digest):
+            raise LockError(f"{kind} {key} has an invalid entry {relative}")
+
+
+def validate_lock(root: Path, lock: dict, complete: bool = True) -> None:
     if set(lock) != LOCK_KEYS or lock["schema"] != 1:
         raise LockError(f"lock must contain exactly schema 1 and {sorted(LOCK_KEYS - {'schema'})}")
     if lock["mirror"] != OFFICIAL_MIRROR:
         raise LockError(f"mirror must be {OFFICIAL_MIRROR}")
     if not lock["images"]:
         raise LockError("lock has no images")
-    for key, source in lock["sources"].items():
-        release, _, name = key.partition("/")
-        if not re.fullmatch(r"v\d+\.\d+", release) or not name or "/" in name:
-            raise LockError(f"invalid source key {key}")
-        if set(source) != {"commit", "files"} or not COMMIT_RE.fullmatch(source["commit"]):
-            raise LockError(f"source {key} must contain a 40-character commit and files")
-        if "APKBUILD" not in source["files"]:
-            raise LockError(f"source {key} has no APKBUILD")
-        for relative, digest in source["files"].items():
-            if not safe_relative(relative) or not SHA_RE.fullmatch(digest):
-                raise LockError(f"source {key} has an invalid entry {relative}")
+    for kind, trees in (("source", lock["sources"]), ("license", lock["licenses"])):
+        for key, entry in trees.items():
+            validate_tree(kind, key, entry)
     seen: dict[tuple, str] = {}
     for image_name, image in lock["images"].items():
         where = f"image {image_name}"
@@ -127,9 +142,10 @@ def validate_lock(root: Path, lock: dict) -> None:
             raise LockError(f"{where} context is outside the repository")
         if context not in vendor.parents:
             raise LockError(f"{where} vendor must be inside its build context")
-        source_root = (root / SOURCE_ROOT).resolve()
-        if vendor == source_root or vendor in source_root.parents or source_root in vendor.parents:
-            raise LockError(f"{where} vendor overlaps the source folder {SOURCE_ROOT}")
+        for shared in (SOURCE_ROOT, LICENSE_ROOT):
+            shared_root = (root / shared).resolve()
+            if vendor == shared_root or vendor in shared_root.parents or shared_root in vendor.parents:
+                raise LockError(f"{where} vendor overlaps the folder {shared}")
         if not (root / image["dockerfile"]).is_file():
             raise LockError(f"{where} dockerfile does not exist")
         if not image["packages"]:
@@ -148,15 +164,18 @@ def validate_lock(root: Path, lock: dict) -> None:
             version_key(package["version"])
             if "minimum" in package and version_key(package["version"]) < version_key(package["minimum"]):
                 raise LockError(f"{where}: {package['version']} is older than the minimum {package['minimum']}")
-            if needs_source(package["license"]) and source_key(image, package) not in lock["sources"]:
-                raise LockError(f"{where}: {package['license']} needs its source {source_key(image, package)}")
+            key = origin_key(image, package)
+            if complete and key not in lock["licenses"]:
+                raise LockError(f"{where}: needs its license files {key}; run fill")
+            if complete and needs_source(package["license"]) and key not in lock["sources"]:
+                raise LockError(f"{where}: {package['license']} needs its source {key}; run fill")
             if set(package["sha256"]) != set(ARCHITECTURES):
                 raise LockError(f"{where}: sha256 must cover {list(ARCHITECTURES)}")
             for arch, digest in package["sha256"].items():
                 if not SHA_RE.fullmatch(digest):
                     raise LockError(f"{where}: invalid {arch} SHA-256")
-                key = (image["alpine"], package["repository"], arch, name, package["version"])
-                if seen.setdefault(key, digest) != digest:
+                apk_key = (image["alpine"], package["repository"], arch, name, package["version"])
+                if seen.setdefault(apk_key, digest) != digest:
                     raise LockError(f"{where}: {arch} SHA-256 differs from another image pinning the same APK")
         for relative, digest in image["retained"].items():
             arch, _, file_name = relative.partition("/")
@@ -277,10 +296,27 @@ def check(root: Path, lock: dict) -> list[str]:
                 problems.append(f"{image_name}: {relative} is both pinned and retained")
             expected[relative] = digest
         problems.extend(f"{image_name}: {problem}" for problem in check_files(vendor, expected, image["vendor"]))
-    sources: dict[str, str | None] = {}
-    for key, source in lock["sources"].items():
-        for relative, digest in source["files"].items():
-            sources[f"{key}/{relative}"] = digest
+        for name, package in image["packages"].items():
+            key = origin_key(image, package)
+            for arch in ARCHITECTURES:
+                path = vendor / arch / apk_name(name, package["version"])
+                if not path.is_file() or sha256(path.read_bytes()) != package["sha256"][arch]:
+                    continue
+                try:
+                    info = apk_pkginfo(path.read_bytes())
+                except (LockError, OSError, tarfile.TarError, zlib.error) as error:
+                    problems.append(f"{image_name}: {arch}/{path.name} has no readable .PKGINFO ({error})")
+                    continue
+                stated = (name, package["version"], package["origin"], package["license"])
+                if (info.get("pkgname"), info.get("pkgver"), info.get("origin"), info.get("license")) != stated:
+                    problems.append(f"{image_name}: {arch}/{path.name} names a different package, version, origin or license than the lock")
+                for kind, trees in (("source", lock["sources"]), ("license", lock["licenses"])):
+                    if key in trees and trees[key]["commit"] != info.get("commit"):
+                        problems.append(f"{image_name}: the {kind} {key} is from another aports commit than {arch}/{path.name}")
+    for kind, folder, trees in (("source", SOURCE_ROOT, lock["sources"]), ("license", LICENSE_ROOT, lock["licenses"])):
+        expected = {f"{key}/{relative}": digest for key, entry in trees.items() for relative, digest in entry["files"].items()}
+        problems.extend(f"{kind}: {problem}" for problem in check_files(root / folder, expected, folder))
+    for key in lock["sources"]:
         apkbuild = root / SOURCE_ROOT / key / "APKBUILD"
         if apkbuild.is_file():
             try:
@@ -290,7 +326,6 @@ def check(root: Path, lock: dict) -> list[str]:
             else:
                 if not key.endswith(f"-{version}"):
                     problems.append(f"source {key}: its APKBUILD builds {version}")
-    problems.extend(f"source: {problem}" for problem in check_files(root / SOURCE_ROOT, sources, SOURCE_ROOT))
     return problems
 
 
@@ -314,13 +349,34 @@ def control_checksum(apk: bytes) -> str:
     return "Q1" + base64.b64encode(hashlib.sha1(members[1]).digest()).decode()
 
 
+def apk_pkginfo(apk: bytes) -> dict[str, str]:
+    members = gzip_members(apk)
+    if len(members) != 3:
+        raise LockError("an APK must hold a signature, control and data segment")
+    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(members[1])), mode="r:") as archive:
+        try:
+            member = archive.extractfile(".PKGINFO")
+        except KeyError:
+            member = None
+        if member is None:
+            raise LockError("the control segment has no .PKGINFO")
+        text = member.read().decode("utf-8")
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("#") or " = " not in line:
+            continue
+        key, value = line.split(" = ", 1)
+        fields.setdefault(key, value)
+    return fields
+
+
 ALLOWED_PREFIXES = (OFFICIAL_MIRROR + "/", DISTFILES + "/", APORTS + "/")
 
 
 def fetch(url: str) -> bytes:
     if not url.startswith(ALLOWED_PREFIXES):
         raise LockError(f"refusing to fetch from {url}")
-    with urllib.request.urlopen(url, timeout=120) as response:
+    with urllib.request.urlopen(url, timeout=300) as response:
         return response.read()
 
 
@@ -368,7 +424,7 @@ def apkbuild_sha512sums(apkbuild: bytes) -> dict[str, str]:
 def fetch_source(get: Fetch, release: str, repository: str, origin: str, version: str, commit: str) -> dict[str, bytes]:
     """Return the aports directory at commit plus the upstream files its APKBUILD names."""
     if not COMMIT_RE.fullmatch(commit):
-        raise LockError(f"{origin}: the index names no aports commit")
+        raise LockError(f"{origin}: no aports commit is known for {version}")
     archive = get(f"{APORTS}/{commit}/aports-{commit}.tar.gz?path={repository}/{origin}")
     files: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
@@ -394,10 +450,67 @@ def fetch_source(get: Fetch, release: str, repository: str, origin: str, version
     return files
 
 
+def extract_licenses(origin: str, files: dict[str, bytes]) -> dict[str, bytes]:
+    """Return the license files near the top of every upstream archive among files."""
+    found: dict[str, bytes] = {}
+    for name, data in sorted(files.items()):
+        if not name.endswith(ARCHIVE_SUFFIXES):
+            continue
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
+            for member in archive.getmembers():
+                parts = PurePosixPath(member.name).parts
+                if not member.isfile() or not 2 <= len(parts) <= 4 or not safe_relative(member.name):
+                    continue
+                base = parts[-1]
+                in_license_folder = any(part.lower() in {"license", "licenses"} for part in parts[1:-1])
+                if (LICENSE_NAME_RE.match(base) or in_license_folder) and not base.lower().endswith(CODE_SUFFIXES) \
+                        and member.size <= 1_000_000:
+                    found[member.name] = archive.extractfile(member).read()
+    if not found:
+        raise LockError(f"{origin}: no license file found in its upstream archives")
+    return found
+
+
+def write_tree(root: Path, folder: str, key: str, files: dict[str, bytes]) -> dict:
+    directory = root / folder / key
+    for relative, data in files.items():
+        (directory / relative).parent.mkdir(parents=True, exist_ok=True)
+        (directory / relative).write_bytes(data)
+    return {relative: sha256(data) for relative, data in sorted(files.items())}
+
+
+class Trees:
+    """License files and sources fetched for (origin, version) pairs, written only on success."""
+
+    def __init__(self, root: Path, lock: dict, get: Fetch):
+        self.root, self.lock, self.get = root, lock, get
+        self.pending: dict[str, tuple[str, dict[str, bytes] | None, dict[str, bytes]]] = {}
+
+    def require(self, image: dict, package: dict, commit: str) -> None:
+        key = origin_key(image, package)
+        has_license = key in self.lock["licenses"]
+        has_source = key in self.lock["sources"] or not needs_source(package["license"])
+        if (has_license and has_source) or key in self.pending:
+            return
+        files = fetch_source(self.get, branch(image), package["repository"], package["origin"], package["version"], commit)
+        source = None if has_source else files
+        licenses = {} if has_license else extract_licenses(package["origin"], files)
+        self.pending[key] = (commit, source, licenses)
+
+    def write(self) -> None:
+        for key, (commit, source, licenses) in sorted(self.pending.items()):
+            if source is not None:
+                self.lock["sources"][key] = {"commit": commit, "files": write_tree(self.root, SOURCE_ROOT, key, source)}
+            if licenses:
+                self.lock["licenses"][key] = {"commit": commit, "files": write_tree(self.root, LICENSE_ROOT, key, licenses)}
+        self.lock["sources"] = dict(sorted(self.lock["sources"].items()))
+        self.lock["licenses"] = dict(sorted(self.lock["licenses"].items()))
+
+
 def bump(root: Path, lock: dict, only: set[str], get: Fetch = fetch) -> list[str]:
     indexes: dict[tuple, dict] = {}
     downloads: dict[str, bytes] = {}
-    new_sources: dict[str, tuple[str, dict[str, bytes]]] = {}
+    trees = Trees(root, lock, get)
 
     def index(image: dict, repository: str, arch: str) -> dict:
         key = (branch(image), repository, arch)
@@ -422,14 +535,14 @@ def bump(root: Path, lock: dict, only: set[str], get: Fetch = fetch) -> list[str
             if len(fields) != 1:
                 raise LockError(f"{image_name}/{name}: the architectures disagree on the version or source; try again later")
             version, origin, license_expression, commit = fields.pop()
-            if version == package["version"] and origin == package["origin"] and license_expression == package["license"]:
-                continue
+            if version == package["version"]:
+                if (origin, license_expression) == (package["origin"], package["license"]):
+                    continue
+                raise LockError(f"{image_name}/{name}: the index has another build of {version} "
+                                f"({origin} / {license_expression}); wait for a new release")
             if version_key(version) < version_key(package["version"]):
                 raise LockError(f"{image_name}/{name}: the index has {version}, older than the pinned {package['version']}")
             updated = {**package, "version": version, "origin": origin, "license": license_expression}
-            key = source_key(image, updated)
-            if needs_source(license_expression) and key not in lock["sources"] and key not in new_sources:
-                new_sources[key] = (commit, fetch_source(get, branch(image), package["repository"], origin, version, commit))
             files = {}
             for arch, entry in entries.items():
                 url = f"{lock['mirror']}/{branch(image)}/{package['repository']}/{arch}/{apk_name(name, version)}"
@@ -437,35 +550,51 @@ def bump(root: Path, lock: dict, only: set[str], get: Fetch = fetch) -> list[str
                     data = get(url)
                     if len(data) != int(entry["S"]) or control_checksum(data) != entry["C"]:
                         raise LockError(f"{url} does not match the size and checksum in the index")
+                    info = apk_pkginfo(data)
+                    if (info.get("pkgname"), info.get("pkgver"), info.get("origin"), info.get("license"), info.get("commit")) != \
+                            (name, version, origin, license_expression, commit):
+                        raise LockError(f"{url} describes itself differently from the index")
                     downloads[url] = data
                 files[arch] = downloads[url]
+            trees.require(image, updated, commit)
             plan.append((image_name, image, name, package, updated, files))
-    for key, (commit, files) in new_sources.items():
-        directory = root / SOURCE_ROOT / key
-        for relative, data in files.items():
-            (directory / relative).parent.mkdir(parents=True, exist_ok=True)
-            (directory / relative).write_bytes(data)
-        lock["sources"][key] = {"commit": commit, "files": {relative: sha256(data) for relative, data in sorted(files.items())}}
+    trees.write()
     changes = []
     for image_name, image, name, package, updated, files in plan:
-        if updated["version"] != package["version"]:
-            vendor = root / image["vendor"]
-            for arch, data in files.items():
-                old = vendor / arch / apk_name(name, package["version"])
-                if old.is_file():
-                    image["retained"][f"{arch}/{old.name}"] = package["sha256"][arch]
-                target = vendor / arch / apk_name(name, updated["version"])
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-            changes.append(f"{image_name}: {name} {package['version']} -> {updated['version']}")
-        else:
-            changes.append(f"{image_name}: {name} origin or license changed to {updated['origin']} / {updated['license']}")
+        vendor = root / image["vendor"]
+        for arch, data in files.items():
+            old = vendor / arch / apk_name(name, package["version"])
+            if old.is_file():
+                image["retained"][f"{arch}/{old.name}"] = package["sha256"][arch]
+            target = vendor / arch / apk_name(name, updated["version"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        changes.append(f"{image_name}: {name} {package['version']} -> {updated['version']}")
         package.update(updated, sha256={arch: sha256(data) for arch, data in files.items()})
     for image in lock["images"].values():
         image["retained"] = dict(sorted(image["retained"].items()))
-    lock["sources"] = dict(sorted(lock["sources"].items()))
     validate_lock(root, lock)
     return changes
+
+
+def fill(root: Path, lock: dict, get: Fetch = fetch) -> list[str]:
+    """Fetch the license files and sources the lock lacks, for the versions it already pins."""
+    trees = Trees(root, lock, get)
+    for image_name, image in lock["images"].items():
+        for name, package in sorted(image["packages"].items()):
+            commits = set()
+            for arch in ARCHITECTURES:
+                path = root / image["vendor"] / arch / apk_name(name, package["version"])
+                if not path.is_file() or sha256(path.read_bytes()) != package["sha256"][arch]:
+                    raise LockError(f"{image_name}/{name}: {arch} APK is missing or does not match the lock")
+                commits.add(apk_pkginfo(path.read_bytes()).get("commit", ""))
+            if len(commits) != 1:
+                raise LockError(f"{image_name}/{name}: the architectures were built from different aports commits")
+            trees.require(image, package, commits.pop())
+    added = sorted(trees.pending)
+    trees.write()
+    validate_lock(root, lock)
+    return added
 
 
 def save_lock(root: Path, lock: dict) -> None:
@@ -478,12 +607,13 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("write")
     commands.add_parser("check")
+    commands.add_parser("fill")
     bump_parser = commands.add_parser("bump")
     bump_parser.add_argument("packages", nargs="*", help="package names to bump; all when omitted")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
-        lock = load_lock(root)
+        lock = load_lock(root, complete=args.command != "fill")
         if args.command == "write":
             write(root, lock)
             return 0
@@ -492,6 +622,14 @@ def main(argv: list[str]) -> int:
             for problem in problems:
                 print(problem, file=sys.stderr)
             return 1 if problems else 0
+        if args.command == "fill":
+            added = fill(root, lock)
+            save_lock(root, lock)
+            for key in added:
+                print(f"fetched {key}")
+            if not added:
+                print("every pinned package already has its license files and source")
+            return 0
         changes = bump(root, lock, set(args.packages))
         save_lock(root, lock)
         write(root, lock)

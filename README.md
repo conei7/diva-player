@@ -54,7 +54,9 @@ vendorに置くAPKのlicenseは次のとおりです。brotli-libs・libexpat・
 
 GPLのpackageは、対応するsourceを`vendor/alpine/source/`に置きます。目録が示すcommitのaportsのdirectoryと、そのAPKBUILDが挙げる元のfileです。元のfileはAPKBUILDのSHA-512で確かめてから置きます。
 
-版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。GPLのpackageは新しい版のsourceを足し、古い版のsourceも残します。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
+全packageのlicense文面は`vendor/alpine/licenses/`に置きます。元のfileの上の方にあるLICENSE・COPYING・COPYRIGHT・NOTICEなどです。足りない文面やsourceは`alpine-packages.py fill`で取り直します。
+
+版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。新しい版のlicense文面とGPLのsourceを足し、古い版の分も残します。版を変えずに作り直されたpackageは取り込みません。APKの中の`.PKGINFO`にある版・license・commitがlockと合うかもcheckで確かめます。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
 
 ## ブラウザの保存データ
 
