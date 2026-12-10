@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Choose CI work from the complete push diff; uncertainty always runs all checks."""
+"""Choose CI work from the complete push or pull request diff; uncertainty always runs all checks."""
 import argparse
 import json
 import os
@@ -72,14 +72,45 @@ def inspect_push(repository, event_name, event, expected_head):
             return 'full', 'checkout does not match push head'
         # Do not narrow forced/divergent histories. Include every commit of a normal push.
         git(repository, 'merge-base', '--is-ancestor', before, after)
-        changed = git(repository, 'diff', '--name-only', '--no-renames', '-z', before, after, '--')
-        paths = changed.decode('utf-8', errors='strict').split('\0')
-        if paths[-1] == '':
-            paths.pop()
-        mode = classify(paths)
-        return mode, f'{len(paths)} changed paths in complete push diff'
+        paths = changed_paths(repository, before, after)
+        return classify(paths), f'{len(paths)} changed paths in complete push diff'
     except (subprocess.CalledProcessError, UnicodeError, OSError):
         return 'full', 'cannot establish complete push diff'
+
+
+def changed_paths(repository, base, head):
+    changed = git(repository, 'diff', '--name-only', '--no-renames', '-z', base, head, '--')
+    paths = changed.decode('utf-8', errors='strict').split('\0')
+    if paths[-1] == '':
+        paths.pop()
+    return paths
+
+
+def inspect_pull_request(repository, event, expected_head):
+    """Scope a pull request by what its test merge commit adds to the current base."""
+    pull = event.get('pull_request')
+    head = pull.get('head') if isinstance(pull, dict) else None
+    head_sha = head.get('sha') if isinstance(head, dict) else None
+    if not all(isinstance(value, str) and re.fullmatch('[0-9a-f]{40}', value)
+               for value in (head_sha, expected_head)):
+        return 'full', 'missing pull request head or merge commit'
+    try:
+        if git(repository, 'rev-parse', 'HEAD').decode().strip() != expected_head:
+            return 'full', 'checkout does not match pull request merge commit'
+        # GitHub tests refs/pull/N/merge: parent 1 is the base tip, parent 2 the PR head.
+        commits = git(repository, 'rev-list', '--parents', '-n', '1', expected_head).decode().split()
+        if len(commits) != 3 or commits[2] != head_sha:
+            return 'full', 'merge commit does not join the base and the pull request head'
+        paths = changed_paths(repository, commits[1], expected_head)
+        return classify(paths), f'{len(paths)} changed paths in pull request merge diff'
+    except (subprocess.CalledProcessError, UnicodeError, OSError):
+        return 'full', 'cannot establish pull request merge diff'
+
+
+def inspect_event(repository, event_name, event, expected_head):
+    if event_name == 'pull_request':
+        return inspect_pull_request(repository, event, expected_head)
+    return inspect_push(repository, event_name, event, expected_head)
 
 
 def main():
@@ -92,8 +123,8 @@ def main():
         event = json.loads(args.event_path.read_text(encoding='utf-8')) if args.event_path else {}
         if not isinstance(event, dict):
             raise ValueError('event is not an object')
-        mode, reason = inspect_push(args.repository, os.environ.get('GITHUB_EVENT_NAME'),
-                                    event, os.environ.get('GITHUB_SHA'))
+        mode, reason = inspect_event(args.repository, os.environ.get('GITHUB_EVENT_NAME'),
+                                     event, os.environ.get('GITHUB_SHA'))
     except (OSError, ValueError, TypeError):
         mode, reason = 'full', 'event unavailable or invalid'
     outputs = {'mode': mode, 'web': str(mode != 'docs').lower(),
