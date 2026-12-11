@@ -298,8 +298,12 @@ jobs:
         run: npm audit --omit=dev --audit-level=high --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
       - name: Lint
         run: npm run lint
-      - name: Test
-        run: npm run test
+      - name: Test with coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run test -- --coverage
+          node scripts/write-coverage-summary.mjs --vitest coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
       - name: Restore locked API dependencies
         run: dotnet restore diva-player.sln --locked-mode
       - name: Build API
@@ -312,8 +316,46 @@ jobs:
           if grep -q "has the following vulnerable packages" "$report"; then
             exit 1
           fi
+      - name: Start pinned Qdrant for live API tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the upstream image that the production Qdrant image is built
+          # from, at the digest backend/qdrant/Dockerfile pins.
+          image=$(sed -n 's/^FROM \(qdrant\/qdrant:[^ ]*@sha256:[0-9a-f]\{64\}\) AS source\r\{0,1\}$/\1/p' backend/qdrant/Dockerfile)
+          test -n "$image"
+          docker run --detach --name diva-ci-qdrant \
+            --publish 127.0.0.1:6333:6333 --publish 127.0.0.1:6334:6334 \
+            "$image"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:6333/readyz > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs diva-ci-qdrant || true
+          exit 1
       - name: Test API
-        run: dotnet test backend/api/VocadbRecommender.Tests/VocadbRecommender.Tests.csproj --configuration Release --no-restore
+        env:
+          # The live Qdrant tests must run here; without the endpoint they fail
+          # instead of being skipped.
+          DIVA_TEST_QDRANT_GRPC_ENDPOINT: http://127.0.0.1:6334
+          DIVA_REQUIRE_LIVE_QDRANT: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/dotnet-coverage"
+          dotnet test backend/api/VocadbRecommender.Tests/VocadbRecommender.Tests.csproj --configuration Release --no-restore \
+            --collect "Code Coverage;Format=cobertura" --results-directory "$results"
+          report=$(find "$results" -name '*.cobertura.xml' -print -quit)
+          test -n "$report"
+          node scripts/write-coverage-summary.mjs --cobertura "$report" --package VocadbRecommender >> "$GITHUB_STEP_SUMMARY"
+      - name: Every test script runs in CI or is a listed manual tool
+        run: node scripts/test-ci-runs-every-test-script.mjs
+      - name: Public health notification contract
+        run: npm run test:public-health-notifications
+      - name: Recommendation history evaluation contract
+        run: npm run test:recommendation-history
       - name: Backup payload attester trustee policy
         run: python -B scripts/test-attest-disaster-backup-payloads.py
       - name: Deployment topology contract
@@ -966,6 +1008,12 @@ jobs:
         run: npm run test:performance-budget -- http://127.0.0.1:4173/diva-player/
       - name: Home recommendation pagination and recovery E2E
         run: node scripts/test-home-recommendations-e2e.mjs http://127.0.0.1:4173/diva-player/
+      - name: Queue window E2E
+        run: npm run test:e2e:queue-window -- http://127.0.0.1:4173/diva-player/
+      - name: Multi-tab player E2E
+        run: npm run test:e2e:multi-tab-player -- http://127.0.0.1:4173/diva-player/
+      - name: Mobile settings and data E2E
+        run: npm run test:e2e:mobile -- --base-url http://127.0.0.1:4173/diva-player/
       - name: Cloudflare release contract
         run: npm run test:cloudflare-release
       - name: Stop local preview server
@@ -973,6 +1021,24 @@ jobs:
         run: |
           if [[ -f "$RUNNER_TEMP/diva-player-preview.pid" ]]; then
             kill "$(cat "$RUNNER_TEMP/diva-player-preview.pid")" 2>/dev/null || true
+          fi
+      - name: Sound map demo E2E on the dev server
+        # Demo mode exists only on the Vite dev server.
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/diva-player-dev.log" 2>&1 &
+          dev_pid=$!
+          trap 'kill "$dev_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5173/diva-player/ > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if ! npm run test:e2e:sound-map-demo -- http://127.0.0.1:5173/diva-player/; then
+            cat "$RUNNER_TEMP/diva-player-dev.log"
+            exit 1
           fi
       - name: Build exact Cloudflare release once
         if: needs.changes.outputs.release == 'true'

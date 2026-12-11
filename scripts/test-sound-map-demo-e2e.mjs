@@ -29,10 +29,14 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30_000);
   await page.setViewport({ width: 1580, height: 720 });
-  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  // Demo mode exists only on the Vite dev server, which compiles each module on
+  // its first request. A cold server can take longer than the default timeout
+  // to serve the first pages, so the first loads get a longer one.
+  const coldStartTimeout = 180_000;
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: coldStartTimeout });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(new URL('sound-map?demo=1&seedSongId=123', baseUrl), { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-testid="sound-map-canvas"] g[role="button"]');
+  await page.goto(new URL('sound-map?demo=1&seedSongId=123', baseUrl), { waitUntil: 'domcontentloaded', timeout: coldStartTimeout });
+  await page.waitForSelector('[data-testid="sound-map-canvas"] g[role="button"]', { timeout: coldStartTimeout });
 
   const state = await page.evaluate(() => {
     const canvas = document.querySelector('[data-testid="sound-map-canvas"]');
