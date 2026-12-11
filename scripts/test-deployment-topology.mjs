@@ -227,9 +227,13 @@ for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
   assert.match(dockerfile, /echo "\$sha256  \$apk_file" \| sha256sum -c -; \\\n[^\n]*done < \/tmp\/diva-apk\/selected; \\\n\s+apk add --no-network \/tmp\/diva-apk\/install\/\*\.apk;/u);
   assert.doesNotMatch(dockerfile, /apk (?:upgrade|update)|apk add --no-cache|--allow-untrusted|--force-broken-world|--repository|\/edge\//u);
 }
-assert.match(webDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(apiDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(gatewayDockerfile, /COPY vendor\/ \/tmp\/diva-apk\//u);
+// The vendored APKs are mounted for the install step only, so no layer keeps them.
+assert.match(webDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(apiDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(gatewayDockerfile, /RUN --mount=type=bind,source=vendor,target=\/tmp\/diva-apk-vendor \\\n/u);
+for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
+  assert.doesNotMatch(dockerfile, /COPY [^\n]*vendor/u);
+}
 for (const hash of [
   'd49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727',
   'ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945',
