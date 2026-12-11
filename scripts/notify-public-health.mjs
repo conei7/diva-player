@@ -191,7 +191,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const report = JSON.parse(await readFile(options.reportFile, 'utf8'));
   let previous = {};
-  try { previous = JSON.parse(await readFile(options.stateFile, 'utf8')); } catch {}
+  try { previous = JSON.parse(await readFile(options.stateFile, 'utf8')); } catch { /* No readable state: start from empty. */ }
   const advanced = advanceGithubHealthState(report, previous);
   const delivery = await sendGithubHealthNotifications(advanced.notifications, process.env.DIVA_ALERT_WEBHOOK_URL);
   const result = applyGithubNotificationReceipt(advanced, delivery);

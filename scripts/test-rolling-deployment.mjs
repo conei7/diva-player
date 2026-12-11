@@ -2513,7 +2513,7 @@ ${evidenceFunction}
 case "${mode}" in
     valid)
         verify_bridge_live_publication_evidence "${shellPath(producerPath)}"
-        grep -Eq '^bridge\.live_publication_evidence_sha256=[0-9a-f]{64}$' \
+        grep -Eq '^bridge\\.live_publication_evidence_sha256=[0-9a-f]{64}$' \
             "${shellPath(stateLog)}"
         ;;
     projection-drift)

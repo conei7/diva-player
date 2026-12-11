@@ -257,7 +257,7 @@ rerun_count="$("${psql_cmd[@]}" -Atc \
 # The real migrator performs one final convergent run, then atomically records
 # history and closes its durable attempt row.
 MIGRATIONS_SQL_DIR="$migration_test_dir/sql" sh "$migrator" >/dev/null
-history_after_migrator="$(${psql_cmd[@]} -Atc \
+history_after_migrator="$("${psql_cmd[@]}" -Atc \
   "SELECT COUNT(*) FROM schema_migrations WHERE migration_id = '0023_normalize_song_album_links.sql'")"
 [[ "$history_after_migrator" == "1" ]] || \
   fail "successful migrator did not record exactly one history row"
@@ -388,7 +388,7 @@ then
 fi
 grep -q "non-owner song INSERT must include an explicit albums key" "$failure_log" || \
   fail "old non-owner INSERT did not report the fail-closed Albums guard"
-old_insert_state="$(${psql_cmd[@]} -Atc "
+old_insert_state="$("${psql_cmd[@]}" -Atc "
 SELECT (SELECT COUNT(*) FROM songs WHERE id = 930005002),
        (SELECT COUNT(*) FROM song_album_links WHERE song_id = 930005002);")"
 [[ "$old_insert_state" == "0|0" ]] || \
@@ -443,7 +443,7 @@ VALUES (
 );
 RESET ROLE;
 SQL
-new_insert_state="$(${psql_cmd[@]} -Atc "
+new_insert_state="$("${psql_cmd[@]}" -Atc "
 SELECT (SELECT COUNT(*) FROM songs WHERE id = 930005003),
        (SELECT COUNT(*) FROM song_album_links WHERE song_id = 930005003);")"
 [[ "$new_insert_state" == "1|0" ]] || \
@@ -454,7 +454,7 @@ SELECT (SELECT COUNT(*) FROM songs WHERE id = 930005003),
 "${psql_cmd[@]}" -c \
   "INSERT INTO songs (id, name, song_type, raw_json) VALUES (930005004, 'owner-missing-albums-fixture', 'Original', '{\"name\":\"owner-fixture\"}'::jsonb)" \
   >/dev/null
-owner_insert_state="$(${psql_cmd[@]} -Atc "
+owner_insert_state="$("${psql_cmd[@]}" -Atc "
 SELECT (SELECT COUNT(*) FROM songs WHERE id = 930005004),
        (SELECT COUNT(*) FROM song_album_links WHERE song_id = 930005004);")"
 [[ "$owner_insert_state" == "1|0" ]] || \
@@ -464,9 +464,9 @@ SELECT (SELECT COUNT(*) FROM songs WHERE id = 930005004),
 # An old payload with no optional Albums key preserves raw JSON and links; a
 # new explicit array replaces them with exact positions/duplicates; explicit
 # null clears.
-before_old_writer="$(${psql_cmd[@]} -Atc \
+before_old_writer="$("${psql_cmd[@]}" -Atc \
   "SELECT array_agg(album_id ORDER BY ordinal) FROM song_album_links WHERE song_id = 930000002")"
-before_old_albums="$(${psql_cmd[@]} -Atc \
+before_old_albums="$("${psql_cmd[@]}" -Atc \
   "SELECT raw_json -> 'albums' FROM songs WHERE id = 930000002")"
 "${psql_cmd[@]}" <<'SQL'
 SET ROLE diva_pipeline_runtime;
@@ -475,9 +475,9 @@ SET raw_json = '{"name":"old-client-no-albums-key"}'::jsonb
 WHERE id = 930000002;
 RESET ROLE;
 SQL
-after_old_writer="$(${psql_cmd[@]} -Atc \
+after_old_writer="$("${psql_cmd[@]}" -Atc \
   "SELECT array_agg(album_id ORDER BY ordinal) FROM song_album_links WHERE song_id = 930000002")"
-after_old_albums="$(${psql_cmd[@]} -Atc \
+after_old_albums="$("${psql_cmd[@]}" -Atc \
   "SELECT raw_json -> 'albums' FROM songs WHERE id = 930000002")"
 [[ "$after_old_writer" == "$before_old_writer" ]] || \
   fail "old writer without Albums erased normalized links"
@@ -491,7 +491,7 @@ SET raw_json = '{"albums":[{"id":"7"},{"id":"bad"},{"id":"7"},{"id":8},{"id":tru
 WHERE id = 930000002;
 RESET ROLE;
 SQL
-new_writer_links="$(${psql_cmd[@]} -Atc \
+new_writer_links="$("${psql_cmd[@]}" -Atc \
   "SELECT array_agg(ordinal ORDER BY ordinal), array_agg(album_id ORDER BY ordinal) FROM song_album_links WHERE song_id = 930000002")"
 [[ "$new_writer_links" == "{1,3,4}|{7,7,8}" ]] || \
   fail "new writer did not preserve album order/duplicates/ordinal holes: $new_writer_links"
@@ -501,7 +501,7 @@ SET ROLE diva_pipeline_runtime;
 UPDATE songs SET raw_json = '{"albums":null}'::jsonb WHERE id = 930000002;
 RESET ROLE;
 SQL
-explicit_empty_count="$(${psql_cmd[@]} -Atc \
+explicit_empty_count="$("${psql_cmd[@]}" -Atc \
   "SELECT COUNT(*) FROM song_album_links WHERE song_id = 930000002")"
 [[ "$explicit_empty_count" == "0" ]] || \
   fail "explicit null Albums did not clear normalized links"
@@ -663,7 +663,7 @@ if "${psql_cmd[@]}" -f "$migration" >"$failure_log" 2>&1; then
 fi
 grep -q "post-create ACL validation" "$failure_log" || \
   fail "default table privilege did not fail post-create validation"
-absent_after_table_default="$(${psql_cmd[@]} -Atc \
+absent_after_table_default="$("${psql_cmd[@]}" -Atc \
   "SELECT to_regclass('public.song_album_links') IS NULL")"
 [[ "$absent_after_table_default" == "t" ]] || \
   fail "failed atomic table cutover left a partial relation"
@@ -679,7 +679,7 @@ if "${psql_cmd[@]}" -f "$migration" >"$failure_log" 2>&1; then
 fi
 grep -q "post-create ACL validation" "$failure_log" || \
   fail "default function privilege did not fail post-create validation"
-absent_after_function_default="$(${psql_cmd[@]} -Atc \
+absent_after_function_default="$("${psql_cmd[@]}" -Atc \
   "SELECT to_regclass('public.song_album_links') IS NULL AND to_regprocedure('public.sync_song_album_links_from_raw_json_v1()') IS NULL")"
 [[ "$absent_after_function_default" == "t" ]] || \
   fail "failed atomic function cutover left partial objects"

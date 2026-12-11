@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import types
+from typing import Any
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -799,7 +800,6 @@ class RuntimeHealthCollectorContractTests(unittest.TestCase):
     def test_discord_recovery_is_sent_once_and_retried_if_delivery_fails(self) -> None:
         webhook = "https://discord.com/api/webhooks/123/token"
         healthy = {"checkedAt": "2026-08-10T00:02:00Z", "status": "ok", "critical": []}
-        active = {"checkedAt": "2026-08-10T00:00:00Z", "status": "critical", "critical": [{"id": "disk:used", "message": "disk full"}]}
         previous = {
             "checkedAt": "2026-08-10T00:00:00Z",
             "notifiedCriticalIds": ["disk:used"],

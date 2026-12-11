@@ -180,7 +180,7 @@ async function main() {
         title: document.title,
         text: document.body.innerText.slice(0, 500),
       }));
-      throw new Error(`The global search input did not render: ${JSON.stringify(diagnostic)} (${error.message})`);
+      throw new Error(`The global search input did not render: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
     }
     await page.waitForSelector('a[href*="/watch?v="]');
     const home = await inspectPage(page);

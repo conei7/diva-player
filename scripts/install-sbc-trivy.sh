@@ -21,6 +21,8 @@ verify_aarch64_elf() {
     # ELF64, little-endian, current ELF version, ET_EXEC, EM_AARCH64 (183).
     # Checking the header before execution makes an x86_64 asset fail closed
     # instead of reaching an Exec format error on the SBC.
+    # The 20 header bytes become the positional parameters on purpose.
+    # shellcheck disable=SC2046
     set -- $(/usr/bin/od -An -tx1 -N20 "$path")
     [ "$#" -eq 20 ] \
         && [ "$1:$2:$3:$4" = "7f:45:4c:46" ] \

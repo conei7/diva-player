@@ -138,7 +138,7 @@ export function parsePinnedContract(text, project = DEFAULT_PROJECT) {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new Error(`pinned Cloudflare contract is not valid JSON: ${error.message}`);
+    throw new Error(`pinned Cloudflare contract is not valid JSON: ${error.message}`, { cause: error });
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('pinned Cloudflare contract must be a JSON object');
@@ -508,7 +508,7 @@ async function main() {
       try {
         expectedFlags = normalizeCompatibilityFlags(JSON.parse(expectedFlagsJson), 'expected compatibility flags');
       } catch (error) {
-        throw new Error(`expected compatibility flags JSON is invalid: ${error.message}`);
+        throw new Error(`expected compatibility flags JSON is invalid: ${error.message}`, { cause: error });
       }
       if (JSON.stringify(inspected.compatibilityFlags) !== JSON.stringify(expectedFlags)) {
         throw new Error('Cloudflare compatibility flags changed after preflight');

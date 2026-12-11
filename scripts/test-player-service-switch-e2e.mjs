@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
 
+// The fake Nico embed page below defines these on its window; the frame
+// callbacks read them there.
+/* global playing:writable, volume, muted, commands, emit */
+
 const baseUrl = process.argv[2] || 'http://127.0.0.1:5173/diva-player/';
 const songs = ['Youtube', 'NicoNicoDouga', 'Youtube', 'NicoNicoDouga'].map((service, index) => ({
   id: 990100 + index, name: `Service switch ${index}`, artistString: 'Fixture',

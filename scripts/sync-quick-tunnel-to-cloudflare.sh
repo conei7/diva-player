@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ENV_FILE="${DIVA_CLOUDFLARE_ENV:-$HOME/.config/diva-player/cloudflare.env}"
 LOG_FILE="${DIVA_CLOUDFLARED_LOG:-$HOME/cloudflared-8080.log}"
 PYTHON_COMMAND="${DIVA_PYTHON_COMMAND:-python3}"

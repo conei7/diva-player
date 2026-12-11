@@ -298,6 +298,22 @@ jobs:
         run: npm audit --omit=dev --audit-level=high --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
       - name: Lint
         run: npm run lint
+      - name: Install pinned Python and shell linters
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes \
+            --only-binary :all: -r scripts/ci-lint-requirements.txt
+      - name: Lint Python for defects
+        # ruff.toml selects pyflakes and syntax errors only.
+        run: ruff check --no-cache .
+      - name: Lint shell scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The two SBC root operators are left out until TECH_DEBT 2-4 splits
+          # them; most of their findings are `local` under /bin/sh.
+          git ls-files -z -- '*.sh' \
+            ':!scripts/deploy-sbc-api-rolling.sh' ':!scripts/harden-sbc-stateful-services.sh' \
+            | xargs -0 shellcheck --severity=warning
       - name: Test
         run: npm run test
       - name: Restore locked API dependencies

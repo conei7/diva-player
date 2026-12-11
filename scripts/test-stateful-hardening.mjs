@@ -738,16 +738,16 @@ assert.match(
 assert.match(qdrantDockerfileSource, /resolved_interpreter/);
 assert.match(
   qdrantDockerfileSource,
-  /case "\$binary_package" in ''\|\*\[!a-z0-9\+\.\-\]\*\) exit 1/,
+  /case "\$binary_package" in ''\|\*\[!a-z0-9\+\.-\]\*\) exit 1/,
 );
 assert.match(
   qdrantDockerfileSource,
-  /owner_field !~ \/\^\[a-z0-9\]\[a-z0-9\+\.\-\]\*\(\:\[a-z0-9\]\[a-z0-9-\]\*\)\?\(, /,
+  /owner_field !~ \/\^\[a-z0-9\]\[a-z0-9\+\.-\]\*\(:\[a-z0-9\]\[a-z0-9-\]\*\)\?\(, /,
 );
 assert.match(qdrantDockerfileSource, /split\(owner_field, package_names, ", "\)/);
 assert.match(
   qdrantDockerfileSource,
-  /sub\(\/\:\[a-z0-9\]\[a-z0-9-\]\*\$\/, "", package_names\[package_index\]\)/,
+  /sub\(\/:\[a-z0-9\]\[a-z0-9-\]\*\$\/, "", package_names\[package_index\]\)/,
 );
 assert.match(qdrantDockerfileSource, /package_names\[package_index\] in seen_packages/);
 assert.match(qdrantDockerfileSource, /\[ "\$package_count" = "\$unique_package_count" \]/);

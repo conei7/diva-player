@@ -7,7 +7,7 @@ set -Eeuo pipefail
     exit 1
 }
 
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 ENV_FILE="${DIVA_DR_BACKEND_ENV:-/etc/diva-player-standby/backend.env}"
 COMPOSE_FILE="$ROOT_DIR/backend/docker-compose.dr-standby.yml"
 WATCHDOG_INSTALL_DIR="/usr/local/lib/diva-player-standby"
