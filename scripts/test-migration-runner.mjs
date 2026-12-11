@@ -210,6 +210,7 @@ fi
   assert.equal(generated.status, 0, generated.stderr);
   assert.doesNotMatch(
     generated.stdout,
+    // eslint-disable-next-line no-control-regex -- ESC is the character being checked for.
     /\u001b/,
     'generated psql driver must not contain shell-expanded escape characters',
   );

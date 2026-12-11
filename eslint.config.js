@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', '.worktrees/**', '.npm-cache/**', '.quota-pipeline-docs/**', 'scripts/.stateful-hardening-test-*/**']),
+  globalIgnores(['dist', 'coverage/**', '.deploy-state/**', '.venv/**', '.uv-cache/**', 'vendor/**', 'backend/database/vendor/**', '.worktrees/**', '.npm-cache/**', '.quota-pipeline-docs/**', 'scripts/.stateful-hardening-test-*/**']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -25,6 +25,46 @@ export default defineConfig([
       'react-hooks/purity': 'off',
       'react-hooks/refs': 'off',
       'react-hooks/set-state-in-effect': 'off',
+    },
+  },
+  {
+    // Node scripts, tests and the Cloudflare Pages functions.
+    files: ['**/*.{js,mjs,cjs}'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      globals: { ...globals.node },
+    },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['public/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser },
+    },
+  },
+  {
+    files: ['functions/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.serviceworker },
+    },
+  },
+  {
+    // The browser tests pass callbacks to page.evaluate, which run in the page.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
+  {
+    // Contract tests match YAML, Dockerfile and shell text literally, so runs
+    // of spaces in their patterns are indentation they check.
+    files: ['scripts/test-*.mjs'],
+    rules: {
+      'no-regex-spaces': 'off',
     },
   },
 ])

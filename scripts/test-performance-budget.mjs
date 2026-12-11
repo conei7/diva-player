@@ -387,7 +387,7 @@ async function waitForMetric(page, name) {
       metrics: window.__DIVA_PERFORMANCE__?.getMetrics() ?? [],
       cards: document.querySelectorAll('a[href*="/watch?v="]').length,
     }));
-    throw new Error(`${name} was not recorded: ${JSON.stringify(diagnostic)} (${error.message})`);
+    throw new Error(`${name} was not recorded: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
   }
   return page.evaluate(metricName => {
     const metrics = window.__DIVA_PERFORMANCE__?.getMetrics() ?? [];
@@ -405,7 +405,7 @@ async function waitForCards(page, label) {
       metrics: window.__DIVA_PERFORMANCE__?.getMetrics() ?? [],
       cards: document.querySelectorAll('a[href*="/watch?v="]').length,
     }));
-    throw new Error(`${label} cards did not render: ${JSON.stringify(diagnostic)} (${error.message})`);
+    throw new Error(`${label} cards did not render: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
   }
 }
 
@@ -668,7 +668,7 @@ async function main() {
         links: Array.from(document.querySelectorAll('a[href*="/watch?v="]')).slice(0, 30)
           .map(link => link.getAttribute('href')),
       }));
-      throw new Error(`Personalized startup cache was not persisted: ${JSON.stringify(diagnostic)} (${error.message})`);
+      throw new Error(`Personalized startup cache was not persisted: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
     }
     try {
       await page.waitForFunction(async previousSavedAt => new Promise(resolve => {
@@ -705,7 +705,7 @@ async function main() {
         });
         return { databases, record, local: JSON.parse(localStorage.getItem('diva-startup-recommendations') || 'null') };
       });
-      throw new Error(`IndexedDB startup cache was not persisted: ${JSON.stringify(diagnostic)} (${error.message})`);
+      throw new Error(`IndexedDB startup cache was not persisted: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
     }
 
     counters.historyMetadataDelayMs = 0;
@@ -799,7 +799,7 @@ async function main() {
           .slice(0, 8).map(link => link.getAttribute('href')),
         text: document.querySelector('main')?.textContent?.slice(0, 500),
       }));
-      throw new Error(`Search fixture did not render song 2502: ${JSON.stringify(searchState)} (${error.message})`);
+      throw new Error(`Search fixture did not render song 2502: ${JSON.stringify(searchState)} (${error.message})`, { cause: error });
     }
     const searchPaint = await waitForMetric(page, 'search.paint');
 

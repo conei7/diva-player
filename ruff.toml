@@ -1,0 +1,14 @@
+# Lint for defects only: pyflakes (F) and syntax errors (E9). Style is not
+# checked. TECH_DEBT 3-3.
+target-version = "py310"
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# Operators whose bytes the SBC hardening and cutover runs record and compare
+# (harden-sbc-stateful-services.sh). They change only with a stateful
+# rollout, not for a lint finding.
+"scripts/sbc-qdrant-storage-upgrade.py" = ["F401"]
+"scripts/wsl-dr-api-bridge-receipt.py" = ["F841"]
+"scripts/sbc-postgres-cutover.py" = ["F401"]

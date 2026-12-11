@@ -157,7 +157,7 @@ try {
       return (stored?.songIds?.length ?? 0) >= 35;
     }, { timeout: 30_000 });
   } catch (error) {
-    throw new Error(`The nearest-order queue did not grow past the listed songs: ${JSON.stringify({ stored: await storedQueue(page), soundMapRequests, recommendationRequests, pageErrors })} (${error.message})`);
+    throw new Error(`The nearest-order queue did not grow past the listed songs: ${JSON.stringify({ stored: await storedQueue(page), soundMapRequests, recommendationRequests, pageErrors })} (${error.message})`, { cause: error });
   }
   const first = await storedQueue(page);
   const firstIds = storedIds(first);
@@ -196,7 +196,7 @@ try {
       return (stored?.songIds?.length ?? stored?.queue?.length ?? 0) > 40;
     }, { timeout: 30_000 });
   } catch (error) {
-    throw new Error(`The restored nearest-order queue did not continue: ${JSON.stringify({ stored: await storedQueue(page), recommendationRequests, pageErrors })} (${error.message})`);
+    throw new Error(`The restored nearest-order queue did not continue: ${JSON.stringify({ stored: await storedQueue(page), recommendationRequests, pageErrors })} (${error.message})`, { cause: error });
   }
   const restored = await storedQueue(page);
   const restoredIds = storedIds(restored);
