@@ -197,27 +197,22 @@ def render_list(image: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-# Where the vendored APKs are bind-mounted while the block runs.
-VENDOR_MOUNT = "/tmp/diva-apk-vendor"
-
-
 def render_block(root: Path, image: dict) -> str:
     copy_source = (root / image["vendor"]).resolve().relative_to((root / image["context"]).resolve()).as_posix()
     return "\n".join([
         BEGIN,
         "# Versions and SHA-256 live in the lock. The APKs stay in the build context so mirror",
-        "# rotation cannot remove a pinned version; apk verifies Alpine's signatures. BuildKit",
-        "# mounts them for this step only, so no image layer keeps them.",
-        f"RUN --mount=type=bind,source={copy_source},target={VENDOR_MOUNT} \\",
-        "    set -eux; \\",
+        "# rotation cannot remove a pinned version; apk verifies Alpine's signatures.",
+        f"COPY {copy_source}/ /tmp/diva-apk/",
+        "RUN set -eux; \\",
         f'    case "$(cat /etc/alpine-release)" in {image["alpine"]}.*) ;; *) exit 1 ;; esac; \\',
         '    arch="$(apk --print-arch)"; \\',
-        "    mkdir -p /tmp/diva-apk/install; \\",
-        f'    grep "^$arch " {VENDOR_MOUNT}/{LIST_NAME} > /tmp/diva-apk/selected; \\',
+        f'    grep "^$arch " /tmp/diva-apk/{LIST_NAME} > /tmp/diva-apk/selected; \\',
         "    test -s /tmp/diva-apk/selected; \\",
+        "    mkdir /tmp/diva-apk/install; \\",
         "    while read -r _ package version sha256; do \\",
         '      apk_file="/tmp/diva-apk/install/$package-$version.apk"; \\',
-        f'      cp "{VENDOR_MOUNT}/$arch/$package-$version.apk" "$apk_file"; \\',
+        '      cp "/tmp/diva-apk/$arch/$package-$version.apk" "$apk_file"; \\',
         '      echo "$sha256  $apk_file" | sha256sum -c -; \\',
         "    done < /tmp/diva-apk/selected; \\",
         "    apk add --no-network /tmp/diva-apk/install/*.apk; \\",
