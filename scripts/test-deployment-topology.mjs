@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
 const normalizeNewlines = text => text.replaceAll('\r\n', '\n');
+
+// DbService is one partial class across Services/DbService*.cs.
+const dbServiceDirectory = new URL('../backend/api/VocadbRecommender/Services/', import.meta.url);
+const readDbService = async () => {
+  const names = (await readdir(dbServiceDirectory))
+    .filter(name => /^DbService(?:\.[A-Za-z]+)?\.cs$/u.test(name))
+    .sort();
+  assert.ok(names.includes('DbService.cs'), 'DbService.cs was not found');
+  const parts = await Promise.all(names.map(name => readFile(new URL(name, dbServiceDirectory), 'utf8')));
+  return parts.join('\n');
+};
+// One member of a C# class, from its signature through the closing brace at
+// four spaces of indentation.
+const memberOf = (source, signature) => {
+  const start = source.indexOf(signature);
+  assert.ok(start >= 0, `member not found: ${signature}`);
+  assert.equal(source.indexOf(signature, start + signature.length), -1, `member is not unique: ${signature}`);
+  const end = source.indexOf('\n    }\n', start);
+  assert.ok(end > start, `end of member not found: ${signature}`);
+  return source.slice(start, end + '\n    }'.length);
+};
 
 const [
   compose,
@@ -70,7 +91,7 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/SongReadEndpoints.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/ApiServiceRegistration.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiWarmupService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/DbService.cs', import.meta.url), 'utf8'),
+  readDbService(),
   readFile(new URL('../backend/api/VocadbRecommender/Services/RecommenderOptions.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/SongSearchRequest.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/RankingRequest.cs', import.meta.url), 'utf8'),
@@ -206,9 +227,13 @@ for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
   assert.match(dockerfile, /echo "\$sha256  \$apk_file" \| sha256sum -c -; \\\n[^\n]*done < \/tmp\/diva-apk\/selected; \\\n\s+apk add --no-network \/tmp\/diva-apk\/install\/\*\.apk;/u);
   assert.doesNotMatch(dockerfile, /apk (?:upgrade|update)|apk add --no-cache|--allow-untrusted|--force-broken-world|--repository|\/edge\//u);
 }
-assert.match(webDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(apiDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(gatewayDockerfile, /COPY vendor\/ \/tmp\/diva-apk\//u);
+// The vendored APKs are mounted for the install step only, so no layer keeps them.
+assert.match(webDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(apiDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(gatewayDockerfile, /RUN --mount=type=bind,source=vendor,target=\/tmp\/diva-apk-vendor \\\n/u);
+for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
+  assert.doesNotMatch(dockerfile, /COPY [^\n]*vendor/u);
+}
 for (const hash of [
   'd49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727',
   'ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945',
@@ -328,9 +353,7 @@ assert.match(serviceRegistration, /AddSingleton<RecommendationPublicationGuard>/
 assert.match(dbService, /recommendation_publication_generation/);
 assert.match(dbService, /ReadRecommendationPublicationGenerationUncachedAsync/);
 assert.match(dbService, /RecommendationPublicationGenerationCacheDuration[\s\S]*TimeSpan\.FromSeconds\(5\)/);
-const audioHealthSelector = dbService.match(
-  /public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync[\s\S]*?public Task<SongSearchExecution> SearchSongsAsync/,
-)?.[0];
+const audioHealthSelector = memberOf(dbService, 'public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync(');
 assert.ok(audioHealthSelector, 'audio feature health selector contract was not found');
 assert.match(audioHealthSelector, /AND " \+ AudioHealthActionablePvPredicateSql \+ @"/);
 assert.match(
@@ -1110,17 +1133,16 @@ assert.match(externalViewsEndpoint, /rawIds\.Length > 500/);
 assert.match(externalViewsEndpoint, /CancellationToken cancellationToken/);
 assert.match(externalViewsEndpoint, /GetExternalViewCountsAsync\(idList, cancellationToken\)/);
 assert.doesNotMatch(externalViewsEndpoint, /GetSongInfoBatchAsync/);
-const externalViewsQuery = dbService.match(
-  /public async Task<Dictionary<int, ExternalViewCounts>> GetExternalViewCountsAsync\([\s\S]*?\n    }\n\n    public async Task<SongInfo\?>/,
-)?.[0];
+const externalViewsQuery = memberOf(
+  dbService,
+  'public async Task<Dictionary<int, ExternalViewCounts>> GetExternalViewCountsAsync(',
+);
 assert.ok(externalViewsQuery, 'lightweight external views query contract was not found');
 assert.match(externalViewsQuery, /SELECT id, youtube_views, nico_views\s+FROM songs\s+WHERE id = ANY\(\$1\)/);
 assert.match(externalViewsQuery, /OpenAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ExecuteReaderAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ReadAsync\(cancellationToken\)/);
-const audioHealthQuery = dbService.match(
-  /public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync\([\s\S]*?\n    }\n\n    public Task<SongSearchExecution>/,
-)?.[0];
+const audioHealthQuery = memberOf(dbService, 'public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync(');
 assert.ok(audioHealthQuery, 'audio feature health query contract was not found');
 assert.match(audioHealthQuery, /s\.original_version_id/);
 assert.match(audioHealthQuery, /h\.original_version_id IS NOT NULL/);
@@ -1134,10 +1156,7 @@ assert.match(warmup, /home-recent/);
 assert.match(warmup, /home-deep/);
 assert.match(warmup, /PeriodicTimer\(RefreshInterval\)/);
 assert.match(warmup, /forceRefresh: true/);
-const rankingQueryStart = dbService.indexOf('private async Task<string> ExecuteTrendingSongsJsonAsync(');
-const rankingQueryEnd = dbService.indexOf('public async Task<List<(int SongId, string Name, string ArtistString)>> GetSongsByProducerAsync(', rankingQueryStart);
-assert.ok(rankingQueryStart >= 0 && rankingQueryEnd > rankingQueryStart, 'ranking query contract was not found');
-const rankingQuery = dbService.slice(rankingQueryStart, rankingQueryEnd);
+const rankingQuery = memberOf(dbService, 'private async Task<string> ExecuteTrendingSongsJsonAsync(');
 assert.match(rankingQuery, /history_observation_groups AS NOT MATERIALIZED/);
 assert.equal((rankingQuery.match(/FROM history_observation_groups h/g) ?? []).length, 1);
 assert.match(rankingQuery, /CASE WHEN h\.youtube_observed THEN h\.youtube_views END AS youtube_views/);

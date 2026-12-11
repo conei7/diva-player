@@ -3,7 +3,7 @@ const DEFAULT_TIMEOUT_MS = 35_000;
 function getBaseUrl() {
   const argumentIndex = process.argv.indexOf('--base-url');
   const provided = argumentIndex >= 0 ? process.argv[argumentIndex + 1] : process.env.SBC_API_URL;
-  if (!provided) throw new Error('Set SBC_API_URL or pass --base-url http://192.168.40.79:5000.');
+  if (!provided) throw new Error('Set SBC_API_URL or pass --base-url http://<SBC>:5000.');
   return new URL(provided).toString().replace(/\/$/, '');
 }
 

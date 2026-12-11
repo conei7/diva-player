@@ -8,12 +8,9 @@ public sealed class RecommendationSongInfoSqlContractTests
     [Fact]
     public void SongInfoHydration_ReadsIndexedTablesNotRawJson()
     {
-        var source = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs");
-        var hydration = ExtractBetween(
-            source,
-            "public async Task<SongInfo[]> GetSongInfoBatchAsync(",
-            "public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(");
+        var hydration = DbServiceSource.Member(
+            DbServiceSource.Read(),
+            "public async Task<SongInfo[]> GetSongInfoBatchAsync(");
 
         // RecommendationSqlLiveTests checks what the query returns. This
         // checks only that it stays on the indexed tables and off raw_json.
@@ -37,13 +34,10 @@ public sealed class RecommendationSongInfoSqlContractTests
     [Fact]
     public void MetadataRelationshipQuery_PreaggregatesAndProbesEligibilityInRankOrder()
     {
-        var source = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs");
         var schema = ReadRepositoryFile("backend", "database", "schema.sql");
-        var relationshipQuery = ExtractBetween(
-            source,
-            "public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(",
-            "internal static string MetadataRelationshipCacheKey(");
+        var relationshipQuery = DbServiceSource.Member(
+            DbServiceSource.Read(),
+            "public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(");
         var scoredCandidates = ExtractBetween(
             relationshipQuery,
             "scored_candidates AS MATERIALIZED (",

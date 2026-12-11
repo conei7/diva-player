@@ -1036,6 +1036,8 @@ jobs:
         run: npm run test:e2e:background-playback -- http://127.0.0.1:4173/diva-player/
       - name: Cloudflare proxy contract test
         run: npm run test:cloudflare-proxy
+      - name: Browser security headers match their source
+        run: npm run test:browser-security-headers
       - name: Navigation E2E
         run: npm run test:e2e:navigation -- http://127.0.0.1:4173/diva-player/
       - name: Performance budget E2E

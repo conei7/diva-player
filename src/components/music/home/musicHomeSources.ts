@@ -1,6 +1,6 @@
 /**
  * Network shelves of the music layout's Home and the shelf play actions. Every request uses the
- * arguments of HomeFeed's category for page 0 (HomePage.tsx fetchPrefetchableHomeSongs), so the
+ * arguments of HomeFeed's category for page 0 (HomeFeed.tsx fetchPrefetchableHomeSongs), so the
  * API caches (`trending:${url}`, the backend search cache) are shared with the feed below.
  */
 import { attachExternalViews, getTrendingSongs } from '../../../api/vocadb';

@@ -22,6 +22,7 @@
     "test:e2e:trending-seeds": "node scripts/test-trending-seeds.mjs",
     "test:cloudflare-proxy": "node scripts/test-cloudflare-pages-proxy.mjs",
     "test:cloudflare-release": "node scripts/test-cloudflare-release.mjs",
+    "test:browser-security-headers": "node scripts/test-browser-security-headers.mjs",
     "package:cloudflare-release": "node scripts/cloudflare-release-artifact.mjs package",
     "verify:cloudflare-release": "node scripts/cloudflare-release-artifact.mjs verify",
     "test:runtime-health": "node scripts/test-runtime-health-collector.mjs",

@@ -34,15 +34,12 @@ const string qdrantBridgeProbeTokenPath = "/tmp/.diva-qdrant-bridge-probe-token"
 if (!QdrantBridgeProbeTokenStore.CleanupStaleClaim(qdrantBridgeProbeTokenPath))
     throw new InvalidOperationException("Unsafe stale Qdrant bridge probe token claim requires manual removal.");
 
+// appsettings.json lists the origins: the public site, local development
+// and the SBC's LAN Web.
 var allowedOrigins = builder.Configuration
     .GetSection("Recommender:AllowedOrigins")
     .Get<string[]>()
-    ?? [
-        "https://diva-player.pages.dev",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://192.168.40.79:8080",
-    ];
+    ?? throw new InvalidOperationException("Recommender:AllowedOrigins is not configured");
 const int healthPermitLimit = 60;
 
 // --- CORS: 公開Web、SBC LAN、ローカル開発だけを許可 ---

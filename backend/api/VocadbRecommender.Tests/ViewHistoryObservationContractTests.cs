@@ -31,9 +31,7 @@ public sealed class ViewHistoryObservationContractTests
     [Fact]
     public void HistoryAndRankingUseFlagsRunningMaximaAndJapanDates()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepositoryRoot(),
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs"));
+        var source = DbServiceSource.Read();
 
         Assert.Contains("CASE WHEN h.youtube_observed THEN h.youtube_views END", source);
         Assert.Contains("CASE WHEN h.nico_observed THEN h.nico_views END", source);
@@ -45,9 +43,7 @@ public sealed class ViewHistoryObservationContractTests
     [Fact]
     public void AllHistoryDatesUseTheSameConversionForBothPostgresTimestampTypes()
     {
-        var source = File.ReadAllText(Path.Combine(
-            RepositoryRoot(),
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs"));
+        var source = DbServiceSource.Read();
         var conversion = Services.DbService.ViewHistoryJapanTimestampSql("h.recorded_at");
 
         Assert.Contains("pg_typeof(h.recorded_at) = 'timestamp without time zone'::regtype", conversion);
