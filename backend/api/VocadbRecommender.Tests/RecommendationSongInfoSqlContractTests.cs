@@ -6,7 +6,7 @@ namespace VocadbRecommender.Tests;
 public sealed class RecommendationSongInfoSqlContractTests
 {
     [Fact]
-    public void SongInfoHydration_UsesDeterministicCoverableRelationshipLookups()
+    public void SongInfoHydration_ReadsIndexedTablesNotRawJson()
     {
         var source = ReadRepositoryFile(
             "backend", "api", "VocadbRecommender", "Services", "DbService.cs");
@@ -15,12 +15,9 @@ public sealed class RecommendationSongInfoSqlContractTests
             "public async Task<SongInfo[]> GetSongInfoBatchAsync(",
             "public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(");
 
-        Assert.Contains("WHERE song_id = s.id AND is_producer = TRUE\n                       ORDER BY artist_id", hydration);
-        Assert.Contains("WHERE song_id = s.id AND is_vocalist = TRUE\n                       ORDER BY artist_id", hydration);
-        Assert.Contains("ORDER BY st.tag_id", hydration);
+        // RecommendationSqlLiveTests checks what the query returns. This
+        // checks only that it stays on the indexed tables and off raw_json.
         Assert.Contains("FROM song_album_links album_link", hydration);
-        Assert.Contains("ORDER BY album_link.ordinal", hydration);
-        Assert.Contains(",sf.audio_computed IS TRUE AS has_audio_features", hydration);
         Assert.DoesNotContain("FROM song_features audio_features", hydration);
         Assert.DoesNotContain("raw_json", hydration);
         Assert.DoesNotContain("jsonb_array_elements", hydration);

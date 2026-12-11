@@ -332,10 +332,17 @@ jobs:
           if grep -q "has the following vulnerable packages" "$report"; then
             exit 1
           fi
-      - name: Start pinned Qdrant for live API tests
+      - name: Start disposable services for live API tests
         shell: bash
+        env:
+          PGPASSWORD: diva-ci-password
         run: |
           set -euo pipefail
+          # A copy of the migrated CI database above, so the API tests run
+          # their SQL against the real schema without touching the database
+          # the contracts below check.
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U vocadb -d postgres \
+            -c 'CREATE DATABASE diva_test_api_live TEMPLATE vocadb_recommender'
           # Use the upstream image that the production Qdrant image is built
           # from, at the digest backend/qdrant/Dockerfile pins.
           image=$(sed -n 's/^FROM \(qdrant\/qdrant:[^ ]*@sha256:[0-9a-f]\{64\}\) AS source\r\{0,1\}$/\1/p' backend/qdrant/Dockerfile)
@@ -353,10 +360,12 @@ jobs:
           exit 1
       - name: Test API
         env:
-          # The live Qdrant tests must run here; without the endpoint they fail
-          # instead of being skipped.
+          # The live tests must run here; without these they fail instead of
+          # being skipped.
           DIVA_TEST_QDRANT_GRPC_ENDPOINT: http://127.0.0.1:6334
           DIVA_REQUIRE_LIVE_QDRANT: '1'
+          DIVA_TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5432;Database=diva_test_api_live;Username=vocadb;Password=diva-ci-password
+          DIVA_REQUIRE_LIVE_POSTGRES: '1'
         shell: bash
         run: |
           set -euo pipefail
@@ -366,6 +375,15 @@ jobs:
           report=$(find "$results" -name '*.cobertura.xml' -print -quit)
           test -n "$report"
           node scripts/write-coverage-summary.mjs --cobertura "$report" --package VocadbRecommender | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the live API test database
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PGPASSWORD: diva-ci-password
+        run: |
+          # The database contracts below see only the databases they expect.
+          psql -h 127.0.0.1 -U vocadb -d postgres \
+            -c 'DROP DATABASE IF EXISTS diva_test_api_live WITH (FORCE)' || true
       - name: Every test script runs in CI or is a listed manual tool
         run: node scripts/test-ci-runs-every-test-script.mjs
       - name: Public health notification contract
