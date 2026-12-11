@@ -15,6 +15,47 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+// The song page reads the song from VocaDB when the API is down. CI has no API and cannot rely on
+// vocadb.net, so VocaDB answers with this fixture and every API call fails like a stopped backend
+// (which is also what the backend notice checks need).
+const fixtureSong = id => ({
+  id, name: `Mobile fixture ${id}`, defaultName: `Mobile fixture ${id}`, defaultNameLanguage: 'English',
+  artistString: 'Fixture P feat. 初音ミク', createDate: '2026-01-01T00:00:00Z', publishDate: '2025-06-01T00:00:00Z',
+  favoritedTimes: 10, lengthSeconds: 200, pvServices: 'Youtube', ratingScore: 0, songType: 'Original', status: 'Finished', version: 1,
+  artists: [
+    { name: 'Fixture P', categories: 'Producer', isSupport: false, artist: { id: 1, name: 'Fixture P', artistType: 'Producer' } },
+    { name: '初音ミク', categories: 'Vocalist', isSupport: false, artist: { id: 2, name: '初音ミク', artistType: 'Vocaloid' } },
+  ],
+  pvs: [{ author: '', disabled: false, id: id * 10, length: 200, name: 'pv', pvId: `mobile${id}`, service: 'Youtube', pvType: 'Original', url: `https://youtu.be/mobile${id}` }],
+  tags: [],
+  albums: [],
+});
+
+function vocadbFixture(pathname) {
+  const song = pathname.match(/^\/api\/songs\/(\d+)$/);
+  if (song) return fixtureSong(Number(song[1]));
+  if (/^\/api\/songs\/\d+\/related$/.test(pathname)) return { likeMatches: [], artistMatches: [], tagMatches: [] };
+  if (pathname === '/api/songs/toplisted') return [];
+  return { items: [], totalCount: 0 };
+}
+
+async function stubDataSources(page) {
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.includes('/backend-api/')) {
+      void request.respond({ status: 503, contentType: 'application/json', body: JSON.stringify({ status: 'unavailable' }) });
+    } else if (url.hostname === 'vocadb.net' && url.pathname.startsWith('/api/')) {
+      void request.respond({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify(vocadbFixture(url.pathname)),
+      });
+    } else void request.continue();
+  });
+}
+
 async function waitForLayout(page) {
   await page.waitForSelector('input[placeholder="ボカロP名や曲名で検索"]');
   await new Promise(resolve => setTimeout(resolve, 750));
@@ -81,6 +122,7 @@ async function main() {
   try {
     const page = await browser.newPage();
     await pinAppLanguage(page);
+    await stubDataSources(page);
     page.setDefaultTimeout(PAGE_TIMEOUT_MS);
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
 
