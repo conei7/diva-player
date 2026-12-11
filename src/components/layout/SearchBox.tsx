@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { getSearchSuggestions, type SearchSuggestion } from '../../api/vocadb';
+import type { SearchSuggestion } from '../../api/vocadb';
 import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { FINE_HOVER_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useLanguageStore, type AppLanguage } from '../../stores/languageStore';
@@ -146,7 +146,9 @@ export default function SearchBox({ compact }: { compact: boolean }) {
     if (trimmed.length < 2) return undefined;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      getSearchSuggestions(trimmed)
+      // The VocaDB client loads on the first suggestion, outside the initial JavaScript (DESIGN_SPEC §1-12).
+      import('../../api/vocadb')
+        .then(({ getSearchSuggestions }) => getSearchSuggestions(trimmed))
         .then(results => {
           if (!cancelled) setSuggestions(results);
         })

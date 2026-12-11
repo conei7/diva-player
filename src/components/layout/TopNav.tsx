@@ -6,7 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useSelectionStore } from '../../stores/selectionStore';
 import { useGlobalFilterStore } from '../../stores/globalFilterStore';
-import { getGlobalFilterSummary, isDiscoveryFilterActive } from '../../utils/globalFilters';
+import { getGlobalFilterSummary, isDiscoveryFilterActive } from '../../utils/globalFilterSummary';
 import { useLanguageStore } from '../../stores/languageStore';
 import { useTranslateSourceText } from '../../i18n';
 import { GUIDE_EXPANDED_MEDIA_QUERY, MOBILE_MEDIA_QUERY, MUSIC_LIBRARY_FULL_MEDIA_QUERY, TOPNAV_THEME_TOGGLE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';

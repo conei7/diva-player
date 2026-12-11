@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import type { NicoPlaylistSync, Playlist, PlaylistFolder, Song, SmartPlaylistRule, YouTubePlaylistSync } from '../types/vocadb';
 import { storage } from '../utils/storage';
 import { createStableId } from '../utils/id';
-import { normalizeSmartPlaylistRule } from '../utils/smartPlaylist';
+import { normalizeSmartPlaylistRule } from '../utils/smartPlaylistRule';
 import { withDefaultSongName } from '../utils/entryNames';
 import { translate, translateSourceText } from '../i18n';
 import { useLanguageStore } from './languageStore';

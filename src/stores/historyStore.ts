@@ -1,12 +1,12 @@
 import { create } from 'zustand';
 import { get as idbGet, del as idbDel } from 'idb-keyval';
-import { getSongsByIds } from '../api/vocadb';
 import type { Song } from '../types/vocadb';
 import { HISTORY_STORES, openHistoryDb } from '../services/historyDatabase';
 import type { CachedSongCard } from '../services/songCardCache';
 
 // Loaded on first use, outside the initial JavaScript (DESIGN_SPEC §1-12).
 const loadSongCardCache = () => import('../services/songCardCache');
+const loadVocaDbApi = () => import('../api/vocadb');
 import { filterHistoryEntries } from '../utils/historySearch';
 import { latestPlayedAtBySongId } from '../utils/listeningCooldown';
 
@@ -238,6 +238,7 @@ async function fetchSongCards(songIds: readonly number[]): Promise<Song[]> {
       // Walking the initial snapshot eight songs at a time made Home wait for
       // up to 38 sequential round trips, while one unbounded wave would make a
       // full-history search fan out too aggressively.
+      const { getSongsByIds } = await loadVocaDbApi();
       songs.push(...await getSongsByIds(songIds.slice(index, index + SONG_METADATA_WAVE_SIZE)));
     } catch {
       // History is best-effort during startup. A failed metadata wave must not
