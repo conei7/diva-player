@@ -82,7 +82,7 @@ export default function FilterSettingsPanel({ draft, updateDraft, customViews, s
           <option value="0">{t('指定なし')}</option>
           {VIEW_PRESETS[service].map(preset => (
             <option key={preset} value={preset}>
-              {tk('settingsMinViewsOption', { count: formatCompactCount(preset, language) })}
+              {t('{count}回以上', { count: formatCompactCount(preset, language) })}
             </option>
           ))}
           <option value={CUSTOM_VALUE}>{t('カスタム…')}</option>
@@ -95,7 +95,7 @@ export default function FilterSettingsPanel({ draft, updateDraft, customViews, s
               label={service === 'youtube' ? t('YouTubeの最低再生数') : t('ニコニコの最低再生数')}
               onChange={next => updateDraft(key, next)}
             />
-            <span aria-hidden="true" className="text-sm text-yt-text-secondary">{tk('settingsOrMore')}</span>
+            <span aria-hidden="true" className="text-sm text-yt-text-secondary">{t('回以上')}</span>
           </span>
         )}
       </SettingRow>
@@ -125,7 +125,7 @@ export default function FilterSettingsPanel({ draft, updateDraft, customViews, s
         onChange={value => updateDraft('enabled', value)}
       />
 
-      <SettingsSection title={tk('settingsViews')} titleId={`${ids}-views-title`}>
+      <SettingsSection title={t('再生数')} titleId={`${ids}-views-title`}>
         {viewRow('youtube')}
         {viewRow('nico')}
       </SettingsSection>
@@ -173,15 +173,15 @@ export default function FilterSettingsPanel({ draft, updateDraft, customViews, s
         )}
         <VocalistCombobox draft={draft} updateDraft={updateDraft} />
         {vocalistChips.length > 1 && (
-          <SettingRow label={tk('settingsMatchMode')} labelId={`${ids}-match-label`} htmlFor={`${ids}-match`}>
+          <SettingRow label={t('一致')} labelId={`${ids}-match-label`} htmlFor={`${ids}-match`}>
             <SettingsSelect
               id={`${ids}-match`}
               value={draft.vocalistMatchMode}
               onChange={event => updateDraft('vocalistMatchMode', event.target.value as VocalistMatchMode)}
             >
-              <option value="Any">{tk('settingsMatchAny')}</option>
+              <option value="Any">{t('いずれかを含む')}</option>
               <option value="All">{tk('settingsMatchAll')}</option>
-              <option value="Exact">{tk('settingsMatchExact')}</option>
+              <option value="Exact">{t('このボーカルだけ')}</option>
             </SettingsSelect>
           </SettingRow>
         )}

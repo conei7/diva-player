@@ -1,6 +1,6 @@
 import { useFavoriteProducerStore } from '../../stores/favoriteProducerStore';
 import type { ArtistType } from '../../types/vocadb';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import Button from '../ui/Button';
 import Menu, { MenuItemCheckbox } from '../ui/Menu';
 import { CheckIcon, ChevronDownIcon } from '../ui/icons';
@@ -21,7 +21,6 @@ function normalizedType(artistType: ArtistType | undefined): 'Producer' | 'Circl
  * Several producers: the pill opens a menu with one check item per producer.
  */
 export default function FavoriteProducerButton({ producers }: { producers: FavoriteProducerTarget[] }) {
-  const tk = useTranslate();
   const t = useTranslateSourceText();
   const favoriteProducers = useFavoriteProducerStore(state => state.producers);
   const toggleProducer = useFavoriteProducerStore(state => state.toggleProducer);
@@ -34,7 +33,7 @@ export default function FavoriteProducerButton({ producers }: { producers: Favor
   const ariaFor = (producer: FavoriteProducerTarget) => (isFavorite(producer.id)
     ? t('{producer}のフォローを解除', { producer: producer.name })
     : t('{producer}をフォロー', { producer: producer.name }));
-  const labelFor = (following: boolean) => (following ? tk('watchFollowingProducer') : tk('watchFavoriteProducer'));
+  const labelFor = (following: boolean) => (following ? t('フォロー中') : t('フォロー'));
 
   if (producers.length === 0) return null;
 

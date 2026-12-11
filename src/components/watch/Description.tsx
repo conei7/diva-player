@@ -61,7 +61,7 @@ export default function Description({ song }: { song: Song }) {
       )}
       aria-expanded={false}
       aria-controls={bodyId}
-      aria-label={tk('descriptionExpandAria')}
+      aria-label={t('概要を展開する')}
       onClick={event => {
         event.stopPropagation();
         setExpanded(true);
@@ -177,7 +177,7 @@ export default function Description({ song }: { song: Song }) {
             className="inline-flex cursor-pointer items-center font-medium text-yt-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-yt-focus max-sm:min-h-9"
             aria-expanded
             aria-controls={bodyId}
-            aria-label={tk('descriptionCollapseAria')}
+            aria-label={t('概要を折りたたむ')}
             onClick={event => {
               event.stopPropagation();
               setExpanded(false);

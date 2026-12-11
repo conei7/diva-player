@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useUiStore } from '../../stores/uiStore';
 import { MenuIcon } from '../ui/iconsChrome';
 import { cx } from '../ui/overlay';
@@ -16,7 +16,6 @@ const CELL_CLASS =
  */
 export default function BottomNav({ className }: { className?: string } = {}) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   // 後で聴く has no cell here: プレイリスト stays selected while it is open.
   const activeId = compactNavId(useActiveNavId());
   const { short } = useNavLabels();
@@ -46,14 +45,14 @@ export default function BottomNav({ className }: { className?: string } = {}) {
         <li className="min-w-0 flex-1">
           <button
             type="button"
-            aria-label={tk('menu')}
+            aria-label={t('メニュー')}
             aria-haspopup="dialog"
             aria-expanded={drawerOpen}
             onClick={toggleMobileDrawer}
             className={cx(CELL_CLASS, 'cursor-pointer')}
           >
             <MenuIcon />
-            <span aria-hidden="true" className="max-w-full truncate text-[10px] leading-[14px]">{tk('menu')}</span>
+            <span aria-hidden="true" className="max-w-full truncate text-[10px] leading-[14px]">{t('メニュー')}</span>
           </button>
         </li>
       </ul>

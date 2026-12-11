@@ -172,7 +172,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
     <div className="w-full px-3 pb-6 sm:px-4 lg:px-6">
       {!showProducerHeader && (
         <h1 className="sr-only">
-          {toolbarQuery ? t('searchResults', { query: toolbarQuery }) : t('searchResultsTitle')}
+          {toolbarQuery ? ts('「{query}」の検索結果', { query: toolbarQuery }) : ts('検索結果')}
         </h1>
       )}
       <SearchResultsToolbar

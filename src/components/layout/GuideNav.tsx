@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useUiStore } from '../../stores/uiStore';
 import { SettingsIcon } from '../ui/iconsChrome';
 import { cx } from '../ui/overlay';
@@ -34,7 +34,6 @@ export default function GuideNav({
   extraItems?: ReactNode;
 }) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const headingId = useId();
   const activeId = useActiveNavId();
   const { full } = useNavLabels();
@@ -87,7 +86,7 @@ export default function GuideNav({
             }}
           >
             <SettingsIcon />
-            <span className="min-w-0 flex-1 truncate">{tk('settings')}</span>
+            <span className="min-w-0 flex-1 truncate">{t('設定')}</span>
           </button>
         </li>
         {GUIDE_SECTIONS.more.map(renderLink)}

@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { useTranslate, useTranslateSourceText } from '../../../i18n';
+import { useTranslateSourceText } from '../../../i18n';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import DiscoveryMixButton from '../../layout/DiscoveryMixButton';
 import { NAV_ITEMS } from '../../layout/navItems';
@@ -44,7 +44,6 @@ export default function LibraryNav({
   linkProps: (item: NavItem) => NavLinkHandlers;
 }) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const { full, short } = useNavLabels();
   const captionScreen = useMediaQuery(RAIL_CAPTION_MEDIA_QUERY);
   const captions = rail && captionScreen;
@@ -89,7 +88,7 @@ export default function LibraryNav({
             the wrapper; the button inside keeps its own aria-label. In the rail the status text is
             not visible, so a started mix is also announced with a toast (inDrawer).
           */}
-          <Tooltip content={rail ? tk('discoveryMix') : ''} placement="right">
+          <Tooltip content={rail ? t('発掘ミックス') : ''} placement="right">
             <div className={captions ? MIX_CAPTION_CLASS : rail ? MIX_RAIL_CLASS : MIX_FULL_CLASS}>
               <DiscoveryMixButton inDrawer={rail} />
             </div>

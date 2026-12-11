@@ -8,7 +8,7 @@ import { useIsMusicLayout } from '../hooks/useMusicLayout';
 import { artistSearchKey, textSearchKey, useSearchStore } from '../stores/searchStore';
 import { useUiStore } from '../stores/uiStore';
 import { isSearchType, type SearchType } from '../utils/routes';
-import { useTranslate } from '../i18n';
+import { useTranslateSourceText } from '../i18n';
 import HomeFeed, { type HomeCategoryId, type HomeFeedHandle } from '../components/home/HomeFeed';
 
 // The advanced search dialog is only needed after the user opens it.
@@ -35,7 +35,7 @@ function parseUrlArtist(idParam: string | null, nameParam: string | null, rolePa
  * reload and shared links always show the same screen.
  */
 export default function HomePage() {
-  const t = useTranslate();
+  const t = useTranslateSourceText();
   const location = useLocation();
   const navigationType = useNavigationType();
   const [searchParams] = useSearchParams();
@@ -124,7 +124,7 @@ export default function HomePage() {
           */}
           {musicLayout ? (
             <>{exhibition}<MusicHome onShowFeedCategory={showFeedCategory} /></>
-          ) : <h1 className="sr-only">{t('sidebarHome')}</h1>}
+          ) : <h1 className="sr-only">{t('ホーム')}</h1>}
           <HomeFeed ref={feedRef} belowShelves={musicLayout} intro={musicLayout ? null : exhibition} />
         </>
       )}

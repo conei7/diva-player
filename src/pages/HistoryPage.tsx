@@ -220,10 +220,10 @@ const HistoryContent = memo(function HistoryContent({ isWide, rowSize }: History
     try {
       const { payload } = await createHistoryBackup();
       downloadJson(`diva-listening-history-${payload.exportedAt.slice(0, 10)}.json`, payload);
-      showToast(tk('libraryBackupSaved'));
+      showToast(t('バックアップを保存しました'));
     } catch (error) {
       console.error('[History] Failed to export history', error);
-      showToast(tk('libraryBackupSaveFailed'));
+      showToast(t('バックアップを保存できませんでした'));
     }
   };
 

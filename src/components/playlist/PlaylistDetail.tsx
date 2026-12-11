@@ -533,7 +533,7 @@ export default function PlaylistDetail({
             />
           )}
           {editable && noticeText && (
-            <InlineNotice tone="warning" className="mb-2 mt-1" action={{ label: tk('playlistReviewIssues'), onClick: () => setHealthOpen(true) }}>
+            <InlineNotice tone="warning" className="mb-2 mt-1" action={{ label: t('確認'), onClick: () => setHealthOpen(true) }}>
               {noticeText}
             </InlineNotice>
           )}

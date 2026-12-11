@@ -67,7 +67,7 @@ import {
   homeRecommendationPools,
   rerankHomeRecommendationsPreferringUnseen,
 } from '../../utils/homeRecommendationPools';
-import { useTranslate, useTranslateSourceText, type TranslationKey } from '../../i18n';
+import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import {
   loadRecentPlayedAtBySongId,
@@ -111,18 +111,6 @@ const CATEGORIES: CategoryChip[] = [
   { id: 'history_based', label: '最近聴いたP' },
   { id: 'favorite_producers', label: 'フォロー中' },
 ];
-
-const CATEGORY_LABELS: Record<HomeCategoryId, TranslationKey> = {
-  recommended: 'categoryRecommended',
-  ranking: 'categoryRanking',
-  popular: 'categoryPopular',
-  pace: 'categoryPace',
-  trending: 'categoryTrending',
-  recent: 'categoryRecent',
-  deep: 'categoryDeep',
-  history_based: 'categoryHistoryBased',
-  favorite_producers: 'categoryFavoriteProducers',
-};
 
 /** Feeds shown as rankings: their thumbnails carry the position. */
 const RANKED_CATEGORIES = new Set<HomeCategoryId>(['ranking', 'popular', 'pace', 'trending']);
@@ -1137,12 +1125,23 @@ export default function HomeFeed({ ref, belowShelves, intro }: HomeFeedProps) {
   }), [activeCategory, chipBarScrollY, focusActiveChip, selectCategory]);
 
   // 「最近聴いたP」 needs listening history; without it the chip would only repeat 人気.
-  const visibleCategories = useMemo(
-    () => CATEGORIES
+  const visibleCategories = useMemo(() => {
+    // おすすめ is a key: the same Japanese is translated differently elsewhere.
+    const labels: Record<HomeCategoryId, string> = {
+      recommended: t('categoryRecommended'),
+      ranking: ts('ランキング'),
+      popular: ts('人気'),
+      pace: ts('伸びている曲'),
+      trending: ts('急上昇'),
+      recent: ts('新着'),
+      deep: ts('隠れた名曲'),
+      history_based: ts('最近聴いたP'),
+      favorite_producers: ts('フォロー中'),
+    };
+    return CATEGORIES
       .filter(chip => chip.id !== 'history_based' || recentProducerIds.length > 0 || activeCategory === 'history_based')
-      .map(chip => ({ ...chip, label: t(CATEGORY_LABELS[asHomeCategoryId(chip.id)]) })),
-    [activeCategory, recentProducerIds.length, t],
-  );
+      .map(chip => ({ ...chip, label: labels[asHomeCategoryId(chip.id)] }));
+  }, [activeCategory, recentProducerIds.length, t, ts]);
 
   const relaxedConditions = discoveryResult.relaxedConditions;
   const relaxationDetail = getDiscoveryRelaxationMessage(relaxedConditions, language);

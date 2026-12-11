@@ -8,7 +8,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useGlobalFilterStore } from '../../stores/globalFilterStore';
 import { getGlobalFilterSummary, isDiscoveryFilterActive } from '../../utils/globalFilters';
 import { useLanguageStore } from '../../stores/languageStore';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { GUIDE_EXPANDED_MEDIA_QUERY, MOBILE_MEDIA_QUERY, MUSIC_LIBRARY_FULL_MEDIA_QUERY, TOPNAV_THEME_TOGGLE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useIsMusicLayout } from '../../hooks/useMusicLayout';
 import { isWatchPath } from '../../utils/routes';
@@ -53,7 +53,6 @@ const ThemeToggle = lazy(() => import('./ThemeToggle'));
  */
 export default function TopNav() {
   const location = useLocation();
-  const tk = useTranslate();
   const t = useTranslateSourceText();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const isWideGuide = useMediaQuery(GUIDE_EXPANDED_MEDIA_QUERY);
@@ -150,7 +149,7 @@ export default function TopNav() {
         <div className="flex shrink-0 items-center gap-4 max-sm:gap-2">
           {showMenuButton && (
             <IconButton
-              label={tk('menu')}
+              label={t('メニュー')}
               icon={<MenuIcon />}
               aria-haspopup={menuOpensDrawer ? 'dialog' : undefined}
               aria-expanded={menuOpensDrawer ? drawerOpen : undefined}
@@ -167,7 +166,7 @@ export default function TopNav() {
                 onClick={toggleHiddenMode}
                 className="ml-[-8px] inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-chip bg-yt-tonal pl-2.5 pr-1.5 text-xs font-medium leading-4 text-yt-text transition-colors duration-150 hover:bg-yt-tonal-hover"
               >
-                {tk('hiddenMode')}
+                {t('隠しモード')}
                 <CloseIcon size={16} />
               </button>
             </Tooltip>
@@ -177,10 +176,10 @@ export default function TopNav() {
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
           {/* The music layout: a round ホーム button left of the search pill (index.css). */}
           {isMusicLayout && !isMobile && (
-            <Tooltip content={tk('sidebarHome')}>
+            <Tooltip content={t('ホーム')}>
               <Link
                 to={NAV_ITEMS.home.to}
-                aria-label={tk('sidebarHome')}
+                aria-label={t('ホーム')}
                 aria-current={location.pathname === '/' ? 'page' : undefined}
                 className="music-home-button"
                 onClick={event => { if (isPlainLeftClick(event)) resetHomeState(); }}
@@ -211,7 +210,7 @@ export default function TopNav() {
           )}
           {showSelectionToggle && (
             <IconButton
-              label={tk('multiSelect')}
+              label={t('複数選択モード')}
               icon={isSelectionMode ? <SelectMultipleFilledIcon /> : <SelectMultipleIcon />}
               pressed={isSelectionMode}
               className="topnav-action-btn max-sm:size-11!"
@@ -228,7 +227,7 @@ export default function TopNav() {
             </DeferredBoundary>
           )}
           <IconButton
-            label={tk('settings')}
+            label={t('設定')}
             icon={<SettingsIcon />}
             className="topnav-action-btn max-sm:size-11!"
             dot={filtersActive}
@@ -238,7 +237,7 @@ export default function TopNav() {
           />
           {filtersActive && (
             <span id={filterStatusId} className="sr-only">
-              {filterSummary.length > 0 ? `${tk('filtersActive')}: ${filterSummary.join(' / ')}` : tk('filtersActive')}
+              {filterSummary.length > 0 ? `${t('表示フィルター適用中')}: ${filterSummary.join(' / ')}` : t('表示フィルター適用中')}
             </span>
           )}
         </div>

@@ -45,7 +45,7 @@ import {
 import { excludeHiddenSongs, useHiddenSongStore } from '../stores/hiddenSongStore';
 import { getPlaybackOwnership } from '../services/playbackOwnership';
 import { isCurrentWatchSongRequest, watchUrlPlaybackTarget } from '../utils/watchNavigation';
-import { useTranslate, useTranslateSourceText } from '../i18n';
+import { useTranslateSourceText } from '../i18n';
 import { getProgressiveWindow } from '../utils/progressiveWindow';
 import { getProducerNames } from '../utils/songMeta';
 import { watchPath } from '../utils/routes';
@@ -105,7 +105,6 @@ interface WatchPageProps {
 
 export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps = {}) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const language = useLanguageStore(state => state.language);
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
@@ -610,7 +609,7 @@ export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps
       ? { title: t('フィルターに合う曲がありません'), action: { label: t('フィルターを変更'), onClick: () => openSettings('filter') } }
       : activeTab === 'related'
         ? { title: t('関連曲が見つかりません'), action: { label: t('おすすめを見る'), onClick: () => setActiveTab('recommended') } }
-        : { title: tk('noSongsFound') };
+        : { title: t('曲が見つかりませんでした') };
 
   if (loadFailed) {
     return (

@@ -353,7 +353,7 @@ export default function SearchBox({ compact }: { compact: boolean }) {
 
   const kindLabel = (kind: SearchSuggestion['kind']) => {
     if (kind === 'song') return tk('suggestionSong');
-    if (kind === 'producer') return tk('suggestionProducer');
+    if (kind === 'producer') return t('ボカロP');
     return tk('suggestionVocalist');
   };
 
@@ -449,7 +449,7 @@ export default function SearchBox({ compact }: { compact: boolean }) {
       </ul>
       {showClearHistory && (
         <div className="flex justify-end px-3 pt-1">
-          <Button variant="text" size="sm" onClick={clearHistory}>{tk('clear')}</Button>
+          <Button variant="text" size="sm" onClick={clearHistory}>{t('検索履歴をすべて削除')}</Button>
         </div>
       )}
     </div>
@@ -461,12 +461,12 @@ export default function SearchBox({ compact }: { compact: boolean }) {
       type="search"
       name="search_query"
       role="combobox"
-      aria-label={tk('search')}
+      aria-label={t('検索')}
       aria-autocomplete="list"
       aria-expanded={panelVisible}
       aria-controls={panelVisible ? LISTBOX_ID : undefined}
       aria-activedescendant={activeOption ? optionId(activeIndex) : undefined}
-      placeholder={tk('searchPlaceholder')}
+      placeholder={t('ボカロP名や曲名で検索')}
       value={query}
       autoComplete="off"
       autoCorrect="off"
@@ -501,7 +501,7 @@ export default function SearchBox({ compact }: { compact: boolean }) {
 
   const advancedSearchButton = (
     <IconButton
-      label={tk('advancedSearch')}
+      label={t('詳細検索')}
       icon={<TuneIcon />}
       variant={compact ? 'ghost' : 'tonal'}
       pressed={advancedSearchOpen}
@@ -541,10 +541,10 @@ export default function SearchBox({ compact }: { compact: boolean }) {
           {input}
           {clearButton}
         </div>
-        <Tooltip content={tk('search')}>
+        <Tooltip content={t('検索')}>
           <button
             type="submit"
-            aria-label={tk('search')}
+            aria-label={t('検索')}
             className="flex h-10 w-16 shrink-0 cursor-pointer items-center justify-center rounded-r-full border border-yt-field-border bg-yt-raised text-yt-text transition-colors duration-150 hover:bg-yt-tonal-solid-hover"
           >
             <SearchIcon />

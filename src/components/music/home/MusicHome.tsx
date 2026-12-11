@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useTranslate, useTranslateSourceText } from '../../../i18n';
+import { useTranslateSourceText } from '../../../i18n';
 import { FINE_HOVER_MEDIA_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
 import { useFavoriteProducerStore } from '../../../stores/favoriteProducerStore';
 import { useGlobalFilterStore } from '../../../stores/globalFilterStore';
@@ -119,7 +119,6 @@ function PlaylistShelf({ finePointer }: { finePointer: boolean }) {
 
 function NetworkShelves({ finePointer, onShowFeedCategory }: { finePointer: boolean } & MusicHomeProps) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const globalFilterSettings = useGlobalFilterStore(useShallow(state => ({
     enabled: state.enabled,
     minYoutubeViews: state.minYoutubeViews,
@@ -158,8 +157,8 @@ function NetworkShelves({ finePointer, onShowFeedCategory }: { finePointer: bool
   return (
     <>
       <NetworkShelf id="weekly" title={t('週間ランキング')} showRanks {...common} />
-      <NetworkShelf id="surge" title={tk('categoryTrending')} {...common} />
-      <NetworkShelf id="new" title={tk('categoryRecent')} {...common} />
+      <NetworkShelf id="surge" title={t('急上昇')} {...common} />
+      <NetworkShelf id="new" title={t('新着')} {...common} />
       {favoriteProducers.length > 0 && (
         <NetworkShelf id="favoriteProducers" title={t('フォロー中のPの曲')} {...common} />
       )}

@@ -8,7 +8,7 @@ import { useSelectionStore } from '../../stores/selectionStore';
 import { useRecommendationExposureStore, type ExposureSurface } from '../../stores/recommendationExposureStore';
 import { useRecommendationDisplayStore } from '../../stores/recommendationDisplayStore';
 import { useHiddenSongStore } from '../../stores/hiddenSongStore';
-import { useTranslate } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { filterSongsForVisibilityIntent, type SongVisibilityIntent } from '../../utils/songVisibility';
 import { watchPath } from '../../utils/routes';
 import EmptyState from '../ui/EmptyState';
@@ -51,7 +51,7 @@ export default function VideoGrid({
   showRanks = false,
   square = false,
 }: VideoGridProps) {
-  const t = useTranslate();
+  const t = useTranslateSourceText();
   const navigate = useNavigate();
   const setVisibleSongs = useSelectionStore(s => s.setVisibleSongs);
   const recordVisible = useRecommendationExposureStore(s => s.recordVisible);
@@ -96,7 +96,7 @@ export default function VideoGrid({
   }
 
   if (!loading && visibleSongs.length === 0) {
-    return emptyState ?? <EmptyState icon={<MusicNoteIcon />} title={emptyMessage ?? t('noSongsFound')} />;
+    return emptyState ?? <EmptyState icon={<MusicNoteIcon />} title={emptyMessage ?? t('曲が見つかりませんでした')} />;
   }
 
   return (

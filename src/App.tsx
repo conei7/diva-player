@@ -27,18 +27,22 @@ import { isWatchPath, MUSIC_ANALYSIS_PATH } from './utils/routes';
 import { useLanguageStore } from './stores/languageStore';
 import { loadRoute } from './routes/routeLoaders';
 import type { WatchPageDocumentTitleState } from './pages/WatchPage';
-import { useTranslate, useTranslateSourceText, type TranslationKey } from './i18n';
+import { useTranslateSourceText } from './i18n';
+import { useNavLabels } from './components/layout/navHooks';
+import type { NavId } from './components/layout/navItems';
 
-const PAGE_TITLE_KEYS: Readonly<Record<string, TranslationKey>> = {
-  '/history': 'sidebarHistory',
-  '/favorites': 'sidebarRatings',
-  '/favorite-producers': 'sidebarFavoriteProducers',
-  '/playlists': 'navPlaylists',
-  '/reports': 'sidebarReports',
-  '/chorus-highlights': 'sidebarChorus',
-  '/knowledge-map': 'sidebarKnowledgeMap',
-  '/sound-map': 'sidebarSoundMap',
-  [MUSIC_ANALYSIS_PATH]: 'sidebarCharts',
+/** Pages whose tab title is their guide label. */
+const PAGE_TITLE_NAV_IDS: Readonly<Record<string, NavId>> = {
+  '/history': 'history',
+  '/favorites': 'ratings',
+  '/favorite-producers': 'favoriteProducers',
+  '/playlists': 'playlists',
+  '/reports': 'reports',
+  '/chorus-highlights': 'chorus',
+  '/knowledge-map': 'knowledgeMap',
+  '/sound-map': 'soundMap',
+  [MUSIC_ANALYSIS_PATH]: 'charts',
+  '/settings/hidden-songs': 'hiddenSongs',
 };
 
 // Page chunks are shared with the guide's hover preloading (routes/routeLoaders.ts), which also
@@ -64,10 +68,10 @@ const FloatingPlayerHost = lazy(() => import('./components/player/FloatingPlayer
  * Home's URL searches and artist song lists get their own tab title, so the browser history tells
  * them apart (the same name as the results' heading). The feed keeps the default title.
  */
-function homeTitleName(search: string, tk: ReturnType<typeof useTranslate>): string | undefined {
+function homeTitleName(search: string, t: ReturnType<typeof useTranslateSourceText>): string | undefined {
   const params = new URLSearchParams(search);
   const query = params.get('q')?.trim();
-  if (query) return tk('searchResults', { query });
+  if (query) return t('「{query}」の検索結果', { query });
   const artistName = params.get('artistName')?.trim();
   return artistName && /^\d+$/.test(params.get('artistId') ?? '') ? artistName : undefined;
 }
@@ -230,8 +234,8 @@ export function PlayerTracker() {
 }
 
 function AppContent() {
-  const tk = useTranslate();
   const t = useTranslateSourceText();
+  const navLabels = useNavLabels().full;
   const currentSong = usePlayerStore(s => s.currentSong);
   const language = useLanguageStore(s => s.language);
   const location = useLocation();
@@ -262,12 +266,10 @@ function AppContent() {
     }
 
     const path = location.pathname.replace(/\/+$/, '') || '/';
-    const key = PAGE_TITLE_KEYS[path];
-    let name = key ? tk(key) : undefined;
-    if (path === '/settings/hidden-songs') name = t('表示しない曲');
-    else if (path === '/') name = homeTitleName(location.search, tk);
+    const navId = PAGE_TITLE_NAV_IDS[path];
+    const name = navId ? navLabels[navId] : path === '/' ? homeTitleName(location.search, t) : undefined;
     document.title = pageDocumentTitle(name, language);
-  }, [currentSong, isWatchRoute, language, location.pathname, location.search, requestedSongId, t, tk, watchTitleState]);
+  }, [currentSong, isWatchRoute, language, location.pathname, location.search, navLabels, requestedSongId, t, watchTitleState]);
 
   useEffect(() => {
     document.documentElement.lang = language;
