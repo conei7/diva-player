@@ -25,12 +25,10 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
     public void LockName_MatchesThePipeline() =>
         Assert.Equal(PipelineLockName, RecommendationPublicationGuard.AdvisoryLockName);
 
-    [Fact]
+    [LivePostgresFact]
     public async Task Lease_SharesWithOtherReaders_AndHoldsOffPublicationUntilReleased()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
         var observed = new List<string>();
@@ -50,12 +48,10 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
         await UnlockAsync(probe, exclusive: true);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task Lease_ObservesThePublishedGeneration()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
         await ExecuteAsync(probe, @"
@@ -70,12 +66,10 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
         await lease.DisposeAsync();
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task PublicationMarker_TurnsReadersAway_WithoutKeepingTheLock()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
         await ExecuteAsync(probe, @"
@@ -91,12 +85,10 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
         await UnlockAsync(probe, exclusive: true);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task RunningPublication_HoldsNewReaders_UntilItEnds()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
         await using var guard = CreateGuard(connectionString, []);
@@ -113,12 +105,10 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
         Assert.Equal(0, await CountSharedLocksAsync(probe, granted: true));
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task CancelledReader_LeavesNoLockBehind()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
         await using var guard = CreateGuard(connectionString, []);

@@ -19,13 +19,11 @@ public sealed class QdrantLiveCompatibilityTests
         return new Vectors { Vector = vector };
     }
 
-    [Fact]
+    [LiveQdrantFact]
     [Trait("Category", "ExternalIntegration")]
     public async Task MetadataSearch_WorksAcrossSupportedRollingUpgradeBoundary()
     {
-        var endpoint = LiveServices.Setting("DIVA_TEST_QDRANT_GRPC_ENDPOINT");
-        if (endpoint is null)
-            return;
+        var endpoint = LiveQdrantFactAttribute.RequiredEndpoint();
         var useLegacyWireEncoding = string.Equals(
             Environment.GetEnvironmentVariable("DIVA_TEST_QDRANT_LEGACY_WIRE"),
             "true",

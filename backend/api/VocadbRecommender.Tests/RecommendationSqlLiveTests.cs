@@ -22,12 +22,10 @@ public sealed class RecommendationSqlLiveTests : IDisposable
 
     public void Dispose() => _timeout.Dispose();
 
-    [Fact]
+    [LivePostgresFact]
     public async Task SongInfoBatch_ReadsEveryRelationshipInAStableOrder()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
         var db = CreateService(connectionString);
 
@@ -80,12 +78,10 @@ public sealed class RecommendationSqlLiveTests : IDisposable
         Assert.False(missing.HasAudioFeatures);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task MetadataRelationships_RankByScoreThenMatchesThenId_AndKeepOnlyEligibleSongs()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
         var db = CreateService(connectionString);
 
@@ -100,12 +96,10 @@ public sealed class RecommendationSqlLiveTests : IDisposable
         Assert.Equal([900000102, 900000103, 900000107, 900000110, 900000112, 900000105, 900000108], ranked);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task MetadataRelationships_FillTheLimitWithEligibleSongs()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
         var db = CreateService(connectionString);
 
@@ -117,12 +111,10 @@ public sealed class RecommendationSqlLiveTests : IDisposable
         Assert.Equal([900000102, 900000103, 900000107], top);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task VersionRelated_ListsTheOriginalFirst_ThenOtherVersions()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
         var db = CreateService(connectionString);
 
@@ -137,12 +129,10 @@ public sealed class RecommendationSqlLiveTests : IDisposable
         Assert.Equal([900000202, 900000203], fromOriginal);
     }
 
-    [Fact]
+    [LivePostgresFact]
     public async Task DiscoveryEligibility_FailsClosedForSongsWithoutAQualityRow()
     {
-        var connectionString = LiveServices.PostgresConnectionString();
-        if (connectionString is null)
-            return;
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
         var db = CreateService(connectionString);
 
