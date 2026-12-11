@@ -8,7 +8,8 @@
 
 import { create } from 'zustand';
 import type { Song, PV, PVService, PVType, PVPreference } from '../types/vocadb';
-import { getSongById, getSongsByIds } from '../api/vocadb';
+// The VocaDB client is only needed to restore a saved queue: it loads outside the initial JavaScript (DESIGN_SPEC §1-12).
+const loadVocaDbApi = () => import('../api/vocadb');
 import { dedupeQueueBySongId, shuffleQueue } from '../utils/queueUtils';
 import { storage } from '../utils/storage';
 import { useProgressStore } from './progressStore';
@@ -613,6 +614,7 @@ async function restoreStoredPlayerQueue(): Promise<void> {
     const queued = songs.find(song => song.id === persistedRootSeedId);
     if (queued) return queued;
     try {
+      const { getSongById } = await loadVocaDbApi();
       return await getSongById(persistedRootSeedId);
     } catch {
       return null;
@@ -652,7 +654,10 @@ async function restoreStoredPlayerQueue(): Promise<void> {
   if (stored.currentSong) byId.set(stored.currentSong.id, stored.currentSong);
   const currentId = stored.currentSongId ?? songIds[Math.max(0, stored.queueIndex)];
   if (!byId.has(currentId)) {
-    try { byId.set(currentId, await getSongById(currentId)); } catch { /* Keep saved IDs on failure. */ }
+    try {
+      const { getSongById } = await loadVocaDbApi();
+      byId.set(currentId, await getSongById(currentId));
+    } catch { /* Keep saved IDs on failure. */ }
   }
   if (!canCommitRestore()) return;
   const current = byId.get(currentId);
@@ -669,6 +674,7 @@ async function restoreStoredPlayerQueue(): Promise<void> {
   const missing = [...new Set(priority)].filter(id => !byId.has(id));
   for (let offset = 0; offset < missing.length; offset += 100) {
     if (!canCommitRestore()) return;
+    const { getSongsByIds } = await loadVocaDbApi();
     const songs = await getSongsByIds(missing.slice(offset, offset + 100));
     if (!canCommitRestore()) return;
     songs.forEach(song => byId.set(song.id, song));
