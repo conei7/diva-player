@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer';
+import { pinAppLanguage } from './pin-app-language.mjs';
 
 const PAGE_TIMEOUT_MS = 60_000;
 
@@ -79,6 +80,7 @@ async function main() {
   const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
   try {
     const page = await browser.newPage();
+    await pinAppLanguage(page);
     page.setDefaultTimeout(PAGE_TIMEOUT_MS);
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
 
