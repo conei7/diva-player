@@ -8,7 +8,7 @@ set -Eeuo pipefail
 
 DATABASE_NAME="diva_standby"
 ENV_FILE="/etc/diva-player-standby/backend.env"
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 MIGRATION_FILE="$SCRIPT_DIR/../backend/database/migrations/0018_runtime_database_roles.sql"
 
 die() {

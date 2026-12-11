@@ -160,7 +160,7 @@ try {
         owner: localStorage.getItem('diva-playback-owner-v1'),
         gestures: window.__DIVA_GESTURE_EVENTS__,
       }));
-      throw new Error(`Timed out waiting for ${name}: ${JSON.stringify(diagnostic)} (${error.message})`);
+      throw new Error(`Timed out waiting for ${name}: ${JSON.stringify(diagnostic)} (${error.message})`, { cause: error });
     }
   };
   await waitForSong('Second gesture fixture');

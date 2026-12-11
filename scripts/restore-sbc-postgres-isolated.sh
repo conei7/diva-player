@@ -186,7 +186,7 @@ docker run --detach --pull=never \
 write_state 'candidate-started-network-none'
 
 ready=false
-for attempt in $(seq 1 90); do
+for _ in $(seq 1 90); do
     if docker exec "$candidate_container" pg_isready -U "$admin_user" -d "$DATABASE_NAME" >/dev/null 2>&1; then ready=true; break; fi
     sleep 2
 done
@@ -195,7 +195,7 @@ python3 "$script_directory/postgres-restore-resource-monitor.py" \
     --container "$candidate_container" --output "$resource_usage_file" --interval-seconds 10 &
 resource_monitor_pid=$!
 monitor_ready=false
-for attempt in $(seq 1 10); do
+for _ in $(seq 1 10); do
     if python3 - "$resource_usage_file" <<'PY'
 import json, sys
 try:
@@ -300,7 +300,7 @@ docker run --detach --pull=never \
     --env "PGPORT=$db_port" \
     "$POSTGRES_IMAGE" postgres -c listen_addresses=127.0.0.1 -c "port=$db_port" >/dev/null
 ready=false
-for attempt in $(seq 1 90); do
+for _ in $(seq 1 90); do
     if docker exec "$candidate_container" pg_isready -h 127.0.0.1 -p "$db_port" \
         -U "$admin_user" -d "$DATABASE_NAME" >/dev/null 2>&1; then ready=true; break; fi
     sleep 2

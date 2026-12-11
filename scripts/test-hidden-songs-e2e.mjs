@@ -110,7 +110,7 @@ try {
 
   await page.goto(new URL('settings/hidden-songs', baseUrl), { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForFunction(() => document.body.textContent?.includes('Hidden song fixture'));
-  await page.$eval('button', (button) => {
+  await page.$eval('button', () => {
     const target = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '再表示');
     if (!target) throw new Error('Restore button not found');
     target.click();

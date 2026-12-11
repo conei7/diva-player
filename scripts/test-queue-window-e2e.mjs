@@ -162,7 +162,7 @@ try {
       rowCount: document.querySelectorAll('[data-testid="queue-drawer"] li').length,
       drawerText: document.querySelector('[data-testid="queue-drawer"]')?.textContent?.slice(0, 300),
     }));
-    throw new Error(`Background prefill did not reach forty rows: ${JSON.stringify({ diagnostic, apiRequests, pageErrors })} (${error.message})`);
+    throw new Error(`Background prefill did not reach forty rows: ${JSON.stringify({ diagnostic, apiRequests, pageErrors })} (${error.message})`, { cause: error });
   }
 
   const visibleNames = await page.$$eval('[data-testid="queue-drawer"] li', rows => rows.map(row => row.textContent ?? ''));

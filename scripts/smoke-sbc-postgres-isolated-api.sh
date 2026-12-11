@@ -76,12 +76,11 @@ candidate_container="${fields[2]}"
 database_port="${fields[3]}"
 api_role="${fields[4]}"
 pipeline_role="${fields[5]}"
-workflow_started_at="${fields[6]}"
 restore_started_at="${fields[7]}"
 logical_restore_finished_at="${fields[8]}"
 resource_usage_json="$state_directory/${fields[9]}"
 candidate_api_container="${candidate_container}_api"
-for attempt in $(seq 1 30); do
+for _ in $(seq 1 30); do
     docker exec "$candidate_container" pg_isready -h 127.0.0.1 -p "$database_port" >/dev/null 2>&1 && break
     sleep 1
 done
@@ -153,7 +152,7 @@ docker run --detach --pull=never \
 candidate_api_started=true
 
 ready=false
-for attempt in $(seq 1 180); do
+for _ in $(seq 1 180); do
     [[ "$(docker inspect --format '{{.State.Running}}' "$candidate_api_container")" == 'true' ]] \
         || fail 'isolated API exited before becoming ready'
     if curl --silent --show-error --fail --noproxy '*' --max-time 5 \
@@ -168,7 +167,7 @@ printf '[postgres-restore] isolated API ready in %s seconds\n' "$api_ready_secon
 # Operational health probes are cached on a five-minute cadence. Allow the
 # first cold-start probe to refresh after readiness without accepting degradation.
 healthy=false
-for attempt in $(seq 1 180); do
+for _ in $(seq 1 180); do
     if curl --silent --show-error --fail --noproxy '*' --max-time 5 \
         "http://127.0.0.1:$api_port/api/health" >"$state_directory/api-health.json" 2>/dev/null; then
         healthy=true; break
@@ -179,7 +178,7 @@ chmod 0600 "$state_directory/api-health.json"
 [ "$healthy" = true ] || fail 'isolated API operational health did not become healthy'
 mapfile -t api_listeners < <(ss -H -lnt "sport = :$api_port")
 [[ "${#api_listeners[@]}" -eq 1 ]] || fail 'isolated API must expose exactly one listening socket'
-read -r listener_state listener_recv listener_send listener_address listener_peer _ <<<"${api_listeners[0]}"
+read -r listener_state _ _ listener_address _ <<<"${api_listeners[0]}"
 [[ "$listener_state" == 'LISTEN' && "$listener_address" == "127.0.0.1:$api_port" ]] \
     || fail 'isolated API listener is not restricted to IPv4 loopback'
 

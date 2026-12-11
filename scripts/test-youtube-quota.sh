@@ -24,7 +24,7 @@ pids=()
 for purpose in views playlists; do
   role=diva_pipeline_runtime
   [[ "$purpose" != playlists ]] || role=diva_api_runtime
-  for attempt in {1..12}; do
+  for _ in {1..12}; do
     psql -X -v ON_ERROR_STOP=1 -qc "SET SESSION AUTHORIZATION $role; SELECT * FROM public.reserve_youtube_quota('$purpose')" >/dev/null &
     pids+=("$!")
   done

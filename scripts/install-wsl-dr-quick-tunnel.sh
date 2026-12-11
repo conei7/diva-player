@@ -7,7 +7,7 @@ set -Eeuo pipefail
     exit 1
 }
 
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 ENV_FILE="${DIVA_CLOUDFLARE_ENV:-/etc/diva-player-standby/cloudflare.env}"
 INSTALL_DIR="/usr/local/lib/diva-player-standby"
 SERVICE_USER="diva-dr-tunnel"

@@ -87,7 +87,7 @@ class ApiDiagnosticsTests(unittest.TestCase):
                 VERIFY._api_get("http://127.0.0.1","/api/health")
     def test_health_wait_retains_strict_success_and_private_failure_logs(self):
         text=(ROOT/"smoke-sbc-postgres-isolated-api.sh").read_text()
-        self.assertIn("for attempt in $(seq 1 180)",text)
+        self.assertIn("for _ in $(seq 1 180)",text)
         self.assertIn("operational health did not become healthy",text)
         self.assertIn('chmod 0600 "$state_directory/api-failure.log"',text)
 
