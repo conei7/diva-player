@@ -16,15 +16,15 @@ export type RailButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
  */
 export function RailButton({ icon, loading = false, disabled, className, children, type = 'button', ref, onClick, ...rest }: RailButtonProps) {
   // Disabled while loading: focus comes back to the button when the work it started ends.
-  const focusKeeper = useRefocusAfterLoading(loading, ref, onClick);
+  const { ref: buttonRef, onClick: handleClick } = useRefocusAfterLoading(loading, ref, onClick);
   return (
     <button
-      ref={focusKeeper.ref}
+      ref={buttonRef}
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
-      onClick={focusKeeper.onClick}
+      onClick={handleClick}
       className={cx(
         'flex min-h-10 w-full cursor-pointer select-none items-center gap-4 rounded-row px-3 py-2 text-left text-sm leading-5 text-yt-text transition-colors duration-150',
         'hover:bg-yt-tonal disabled:cursor-default disabled:text-yt-text-disabled disabled:hover:bg-transparent',

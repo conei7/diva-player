@@ -4,19 +4,15 @@
  * may be imported anywhere; `useAnchoredPosition` is re-exported from Popover.tsx as the public
  * entry point (DESIGN_SPEC §4.4).
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { Ref, RefCallback, RefObject } from 'react';
+import { useLatest } from '../../hooks/useLatest';
+
+export { useLatest };
 
 /** Joins the truthy class names. */
 export function cx(...names: Array<string | false | null | undefined>): string {
   return names.filter(Boolean).join(' ');
-}
-
-/** A ref that always holds the latest value (for callbacks used by long-lived listeners). */
-export function useLatest<T>(value: T) {
-  const ref = useRef(value);
-  ref.current = value;
-  return ref;
 }
 
 export function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {

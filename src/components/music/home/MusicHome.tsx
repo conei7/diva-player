@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useTranslate, useTranslateSourceText } from '../../../i18n';
 import { FINE_HOVER_MEDIA_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
@@ -83,9 +83,9 @@ function RecentShelf({ finePointer }: { finePointer: boolean }) {
   const hasStoredPlays = useHistoryStore(state => (state.storedPlayCount ?? 0) > 0);
   const cleared = useHistoryStore(state => state.entries.length === 0);
   const hiddenSongs = useHiddenSongStore(state => state.hiddenSongs);
-  const entriesRef = useRef<HistoryEntry[] | null>(null);
-  if (hydrated && entriesRef.current === null) entriesRef.current = useHistoryStore.getState().entries;
-  const entries = entriesRef.current;
+  // The plays when the history loaded: later plays do not reorder the shelf.
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(() => (hydrated ? useHistoryStore.getState().entries : null));
+  if (hydrated && entries === null) setEntries(useHistoryStore.getState().entries);
   const songs = useMemo(
     () => (entries ? selectRecentShelfSongs(entries, hiddenSongs) : []),
     [entries, hiddenSongs],
@@ -137,11 +137,11 @@ function NetworkShelves({ finePointer, onShowFeedCategory }: { finePointer: bool
   // The discovery filter (cooldown, rated songs) uses the plays and ratings from when Home opened:
   // a song played or rated from a shelf stays where it is instead of vanishing under the pointer.
   const [ratings] = useState(() => useRatingStore.getState().ratings);
-  const lastPlayedRef = useRef<ReadonlyMap<number, number> | null>(null);
-  if (historyHydrated && lastPlayedRef.current === null) {
-    lastPlayedRef.current = useHistoryStore.getState().lastPlayedAtBySongId;
-  }
-  const lastPlayedAtBySongId = lastPlayedRef.current ?? NO_PLAYS;
+  const [lastPlayed, setLastPlayed] = useState<ReadonlyMap<number, number> | null>(
+    () => (historyHydrated ? useHistoryStore.getState().lastPlayedAtBySongId : null),
+  );
+  if (historyHydrated && lastPlayed === null) setLastPlayed(useHistoryStore.getState().lastPlayedAtBySongId);
+  const lastPlayedAtBySongId = lastPlayed ?? NO_PLAYS;
   // With a cooldown the shelves wait for the history, so no card disappears once shown.
   const discoveryReady = historyHydrated || globalFilterSettings.cooldownHours <= 0;
 

@@ -3,7 +3,8 @@
  * when the close is not undone, and an undone close goes on as the same play.
  *
  * No DOM here, so the component runs in a minimal one-component hook runner: refs by call order,
- * effects in order after each render when their deps changed, store hooks reading the state.
+ * insertion effects after each render, then effects in order when their deps changed, store hooks
+ * reading the state.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
@@ -13,6 +14,7 @@ const runner = vi.hoisted(() => {
   let slots: unknown[] = [];
   let index = 0;
   let effects: Array<() => void> = [];
+  let insertionEffects: Array<() => void> = [];
   return {
     reset: () => { slots = []; },
     useRef: <T,>(initial: T) => {
@@ -27,10 +29,16 @@ const runner = vi.hoisted(() => {
       slots[i] = deps;
       effects.push(effect);
     },
+    useInsertionEffect: (effect: () => void) => {
+      index++;
+      insertionEffects.push(effect);
+    },
     render: (component: () => unknown) => {
       index = 0;
       effects = [];
+      insertionEffects = [];
       component();
+      insertionEffects.forEach(effect => effect());
       effects.forEach(effect => effect());
     },
     /** A zustand hook usable outside React: same store, selector over the current state. */
@@ -45,6 +53,7 @@ vi.mock('react', async importOriginal => ({
   ...await importOriginal<typeof import('react')>(),
   useRef: runner.useRef,
   useEffect: runner.useEffect,
+  useInsertionEffect: runner.useInsertionEffect,
 }));
 vi.mock('./stores/playerStore', async importOriginal => {
   const actual = await importOriginal<typeof import('./stores/playerStore')>();

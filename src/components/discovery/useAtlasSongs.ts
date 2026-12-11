@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLatest } from '../../hooks/useLatest';
 import type { Song } from '../../types/vocadb';
 import { getSongsByIds } from '../../api/vocadb';
 import { AtlasSongLoader } from '../../utils/atlasSongLoader';
@@ -8,10 +9,8 @@ export function useAtlasSongs(ids: readonly number[], initial: readonly Discover
   const [loader] = useState(() => new AtlasSongLoader(getSongsByIds, initial.map(placeholderSong)));
   const [songs, setSongs] = useState<ReadonlyMap<number, Song>>(() => new Map(loader.songs));
   const published = useRef(songs);
-  const wanted = useRef(ids);
-  wanted.current = ids;
-  const priority = useRef(priorityId);
-  priority.current = priorityId;
+  const wanted = useLatest(ids);
+  const priority = useLatest(priorityId);
   const schedule = useRef(() => {});
   const key = ids.join(',');
   useEffect(() => {
@@ -41,7 +40,7 @@ export function useAtlasSongs(ids: readonly number[], initial: readonly Discover
     schedule.current = () => { if (!frame) frame = requestAnimationFrame(publish); };
     const unsubscribe = loader.subscribe(() => schedule.current());
     return () => { unsubscribe(); cancelAnimationFrame(frame); loader.request([]); };
-  }, [loader, scrollingUntil]);
+  }, [loader, priority, scrollingUntil, wanted]);
   useEffect(() => {
     loader.request(key ? key.split(',').map(Number) : []);
     schedule.current();

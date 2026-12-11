@@ -33,6 +33,7 @@ import {
 } from '../ui/icons';
 import { cx } from '../ui/overlay';
 import { useIsMusicLayout } from '../../hooks/useMusicLayout';
+import { useNow } from '../../hooks/useNow';
 import PlaylistThumbnail from './PlaylistThumbnail';
 import { formatSmartRuleItem, getPlaylistCoverCandidates, getPlaylistSyncInfo } from './playlistDisplay';
 import { usePlaylistText } from './usePlaylistText';
@@ -238,6 +239,7 @@ export default function PlaylistHero({
 }: PlaylistHeroProps) {
   const t = useTranslateSourceText();
   const text = usePlaylistText();
+  const now = useNow();
   const titleId = useId();
   const name = displayPlaylistName(playlist, t);
   const songCount = playlist.songs.length;
@@ -263,7 +265,7 @@ export default function PlaylistHero({
     } else if (smartStatus && typeof smartStatus.matchedCount === 'number') {
       const matched = smartStatus.matchedCount;
       const loaded = smartStatus.loadedCount ?? songCount;
-      const refreshed = text.refreshed(smartStatus.refreshedAt ?? Date.now());
+      const refreshed = text.refreshed(smartStatus.refreshedAt ?? now);
       // Nothing matched: the list below already says so (「条件に合う曲がありません」).
       meta = matched === 0 || loaded === 0 ? [refreshed] : [
         matched === 1 ? t('1曲が一致') : t('{count}曲が一致', { count: text.number(matched) }),

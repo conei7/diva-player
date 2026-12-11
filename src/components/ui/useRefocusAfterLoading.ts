@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { MouseEvent, MouseEventHandler, Ref } from 'react';
+import { useMergedRef } from './overlay';
 
 /**
  * A button is disabled while it is loading, so the browser drops its focus to <body>. When a click
@@ -18,11 +19,7 @@ export function useRefocusAfterLoading(
   // Set when a click on the focused button may start its loading state.
   const armedRef = useRef(false);
 
-  const ref = useCallback((node: HTMLButtonElement | null) => {
-    buttonRef.current = node;
-    if (typeof forwardedRef === 'function') forwardedRef(node);
-    else if (forwardedRef) forwardedRef.current = node;
-  }, [forwardedRef]);
+  const ref = useMergedRef(forwardedRef, buttonRef);
 
   useEffect(() => {
     if (loading || !armedRef.current) return;

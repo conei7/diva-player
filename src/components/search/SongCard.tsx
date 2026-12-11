@@ -19,6 +19,7 @@ import ViewCounts from '../ui/ViewCounts';
 import { hasViewCounts } from '../ui/songMetaParts';
 import { MetaTag, SongArtistLine } from './SongCardBadges';
 import { getSongProducerLinks, useSongTypeTagLabel } from './songCardMeta';
+import { useNow } from '../../hooks/useNow';
 
 interface SongCardProps {
   song: Song;
@@ -66,6 +67,7 @@ export default function SongCard({
 }: SongCardProps) {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const isNowPlaying = usePlayerStore(state => state.currentSong?.id === song.id && state.isPlaying);
   const setQueue = usePlayerStore(state => state.setQueue);
   const isHidden = useHiddenSongStore(state => Boolean(state.hiddenSongs[String(song.id)]));
@@ -185,7 +187,7 @@ export default function SongCard({
     onPointerCancel: clearLongPress,
     onPointerLeave: clearLongPress,
   };
-  const relativeDate = formatSongRelativeDate(song, Date.now(), language);
+  const relativeDate = formatSongRelativeDate(song, now, language);
   const reasonLabel = recommendationReason ? t(shortRecommendationReason(recommendationReason)) : null;
   const producerHref = producer
     ? producer.id ? artistPath({ id: producer.id, name: producer.name }) : searchPath(producer.name, 'producer')

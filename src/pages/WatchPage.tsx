@@ -168,8 +168,11 @@ export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps
   const fetchedForRef = useRef<number | null>(null);
   const songRequestGenerationRef = useRef(0);
   const songRequestAbortRef = useRef<AbortController | null>(null);
-  const randomOffsetRef = useRef(Math.floor(Math.random() * 20));
-  const rankingSeedRef = useRef(createRankingSeed());
+  // Drawn when the page mounts; a new song draws them again.
+  const [initialRandomOffset] = useState(() => Math.floor(Math.random() * 20));
+  const [initialRankingSeed] = useState(createRankingSeed);
+  const randomOffsetRef = useRef(initialRandomOffset);
+  const rankingSeedRef = useRef(initialRankingSeed);
   // URLからのロード中はナビゲーションエフェクトをブロックするフラグ
   const loadingFromUrlRef = useRef(false);
   // A song without a playable video is shown without touching the queue. Until the playing
@@ -501,6 +504,7 @@ export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps
     const tab = tabs[activeTab];
     if (tab.loading || tab.items.length > 0 || !tab.hasMore) return;
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the tab shows loading while this effect fetches its next page
     setTabs(previous => ({
       ...previous,
       [activeTab]: { ...previous[activeTab], loading: true },

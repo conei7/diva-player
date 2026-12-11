@@ -16,6 +16,7 @@ import SortMenu from '../components/ui/SortMenu';
 import { CheckIcon, PersonStarFilledIcon, PersonStarIcon } from '../components/ui/icons';
 import { Chip, ChipBar } from '../components/ui/Chip';
 import FollowedReleases from '../components/library/FollowedReleases';
+import { useNow } from '../hooks/useNow';
 
 type ProducerSortMode = 'added' | 'name';
 
@@ -29,6 +30,7 @@ export default function FavoriteProducersPage() {
   const t = useTranslateSourceText();
   const tk = useTranslate();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const producers = useFavoriteProducerStore(state => state.producers);
   const [sortMode, setSortMode] = useState<ProducerSortMode>('added');
@@ -59,7 +61,6 @@ export default function FavoriteProducersPage() {
     });
   };
 
-  const now = Date.now();
   const count = producers.length;
   // 「ボカロP · 3分前に登録」 (「たった今登録」, not 「たった今に登録」)
   const addedText = (producer: FavoriteProducer) => {

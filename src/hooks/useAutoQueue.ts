@@ -233,9 +233,13 @@ export function useAutoQueue({
   const [backgroundPrefillSequence, setBackgroundPrefillSequence] = useState<number | null>(null);
   const { autoCompletedCount, autoSkippedCount, consecutiveSkips } = adaptation;
 
-  useEffect(() => {
+  // Each play waits for its own background prefill.
+  const prefillPlay = `${currentSong?.id ?? ''}:${playbackSequence}`;
+  const [prefillResetFor, setPrefillResetFor] = useState(prefillPlay);
+  if (prefillResetFor !== prefillPlay) {
+    setPrefillResetFor(prefillPlay);
     setBackgroundPrefillSequence(null);
-  }, [currentSong?.id, playbackSequence]);
+  }
 
   useEffect(() => {
     if (
@@ -255,6 +259,7 @@ export function useAutoQueue({
 
   useEffect(() => {
     if (!currentSong || !hasHydratedHistory) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the status follows the queue request this effect starts or skips
       setStatus('idle');
       return;
     }

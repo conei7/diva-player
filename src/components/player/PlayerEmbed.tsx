@@ -1,6 +1,6 @@
 import { loadYouTubeAPI } from '../../services/youtubeIframeApi';
 /// <reference types="@types/youtube" />
-import { Component, lazy, Suspense, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useCallback, useLayoutEffect, useState } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useProgressStore } from '../../stores/progressStore';
@@ -107,14 +107,14 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
   const clearSeekTarget = usePlayerStore(s => s.clearSeekTarget);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const iframeReadyRef = useRef(false);
-  const initialAutoplayRef = useRef(isPlaying);
-  const playerIdRef = useRef(`diva-player-${pvId}-${Date.now().toString(36)}`);
+  // Fixed for the life of the embed: its URL and every message carry it.
+  const [playerId] = useState(() => `diva-player-${pvId}-${Date.now().toString(36)}`);
   const requestedPlayingRef = useRef(isPlaying);
-  const autoplayMutedRef = useRef(initialAutoplayRef.current && !navigator.userActivation?.hasBeenActive);
+  const autoplayMutedRef = useRef(isPlaying && !navigator.userActivation?.hasBeenActive);
   const startedRef = useRef(false);
   const confirmedPlayingRef = useRef(false);
   const pauseRequestedAtRef = useRef<number | null>(null);
-  const embedUrl = buildNicoEmbedUrl(pvId, playerIdRef.current);
+  const embedUrl = buildNicoEmbedUrl(pvId, playerId);
   const NICO_ORIGIN = 'https://embed.nicovideo.jp';
 
   const timerRef = useRef<number | null>(null);
@@ -142,35 +142,35 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
   const applySeek = useCallback((target: number) => {
     if (!iframeReadyRef.current || !iframeRef.current?.contentWindow) return false;
     iframeRef.current.contentWindow.postMessage(
-      createNicoSeekMessage(playerIdRef.current, target),
+      createNicoSeekMessage(playerId, target),
       NICO_ORIGIN,
     );
     trackerRef.current.confirm(target);
     setProgress(target);
     clearSeekTarget();
     return true;
-  }, [clearSeekTarget, setProgress]);
+  }, [clearSeekTarget, playerId, setProgress]);
 
   const sendVolume = useCallback(() => {
     iframeRef.current?.contentWindow?.postMessage(
-      createNicoVolumeMessage(playerIdRef.current, volume),
+      createNicoVolumeMessage(playerId, volume),
       NICO_ORIGIN,
     );
-  }, [volume]);
+  }, [playerId, volume]);
 
   const sendPlaybackState = useCallback((playing: boolean) => {
     iframeRef.current?.contentWindow?.postMessage(
-      createNicoPlaybackMessage(playerIdRef.current, playing),
+      createNicoPlaybackMessage(playerId, playing),
       NICO_ORIGIN,
     );
-  }, []);
+  }, [playerId]);
 
   const sendMuted = useCallback((muted: boolean) => {
     iframeRef.current?.contentWindow?.postMessage(
-      createNicoMuteMessage(playerIdRef.current, muted),
+      createNicoMuteMessage(playerId, muted),
       NICO_ORIGIN,
     );
-  }, []);
+  }, [playerId]);
 
   const prepareAndSendPlaybackState = useCallback((playing: boolean) => {
     if (playing && wantsPlayback()) {

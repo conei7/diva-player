@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, RefObject } from 'react';
+import { useLatest } from '../../hooks/useLatest';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { usePlayerStore } from '../../stores/playerStore';
@@ -71,8 +72,7 @@ function useIframesOutOfTabOrder(root: RefObject<HTMLElement | null>, active: bo
  * switched to another video, skipped to the next song (［戻る］) or stopped (［再試行］).
  */
 function usePlaybackFailureToasts(isWatchPage: boolean) {
-  const onWatchPageRef = useRef(isWatchPage);
-  onWatchPageRef.current = isWatchPage;
+  const onWatchPageRef = useLatest(isWatchPage);
 
   useEffect(() => {
     const announce = (notice: PlaybackNotice) => {
@@ -126,7 +126,7 @@ function usePlaybackFailureToasts(isWatchPage: boolean) {
       unsubscribe();
       tracker.dispose();
     };
-  }, []);
+  }, [onWatchPageRef]);
 }
 
 /**
@@ -176,20 +176,11 @@ export default function GlobalPlayer() {
 
   const isWatchPage = isWatchPath(location.pathname);
   const [isLeavingWatchPage, setIsLeavingWatchPage] = useState(false);
-  const lastWatchPlayerRectRef = useRef<DOMRect | null>(null);
 
   usePlaybackFailureToasts(isWatchPage);
 
   useEffect(() => {
-    if (isWatchPage && playerRect) lastWatchPlayerRectRef.current = playerRect;
-  }, [isWatchPage, playerRect]);
-
-  useEffect(() => {
-    if (!isWatchPage) {
-      setIsLeavingWatchPage(false);
-      lastWatchPlayerRectRef.current = null;
-      return;
-    }
+    if (!isWatchPage) return;
 
     const handleInternalNavigation = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -214,12 +205,14 @@ export default function GlobalPlayer() {
     };
   }, [isWatchPage]);
 
+  // Leaving the watch page ends the move to PiP.
+  if (!isWatchPage && isLeavingWatchPage) setIsLeavingWatchPage(false);
   // Watch-to-Watch song changes briefly unmount the placeholder while the new
   // song details load. Keep the last full-player rectangle through that gap;
   // never reinterpret a missing rectangle on /watch as a request for PiP.
-  const watchPlayerRect = isWatchPage
-    ? playerRect ?? lastWatchPlayerRectRef.current
-    : null;
+  const [lastWatchPlayerRect, setLastWatchPlayerRect] = useState<DOMRect | null>(null);
+  const watchPlayerRect = isWatchPage ? playerRect ?? lastWatchPlayerRect : null;
+  if (watchPlayerRect !== lastWatchPlayerRect) setLastWatchPlayerRect(watchPlayerRect);
   const renderAsWatchPage = isWatchPage && !isLeavingWatchPage && !!watchPlayerRect;
   // WatchPage 以外では、別タブが再生を取得したと確定した場合だけ隠す。
   // `none` は初期化・SPA遷移・page lifecycleの短い中間状態でも現れるため、

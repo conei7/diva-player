@@ -542,11 +542,9 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
     return () => controller.abort();
   }, []);
 
+  if (!vocalistQuery.trim() && vocalistSuggestions.length > 0) setVocalistSuggestions([]);
   useEffect(() => {
-    if (!vocalistQuery.trim()) {
-      setVocalistSuggestions([]);
-      return;
-    }
+    if (!vocalistQuery.trim()) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void searchVocalistsByName(vocalistQuery).then(results => {
@@ -561,11 +559,9 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
     };
   }, [vocalistQuery]);
 
+  if (!tagQuery.trim() && tagSuggestions.length > 0) setTagSuggestions([]);
   useEffect(() => {
-    if (!tagQuery.trim()) {
-      setTagSuggestions([]);
-      return;
-    }
+    if (!tagQuery.trim()) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void searchTagFacets(tagQuery, controller.signal).then(setTagSuggestions).catch(() => setTagSuggestions([]));
@@ -576,11 +572,9 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
     };
   }, [tagQuery]);
 
+  if (!creditQuery.trim() && creditSuggestions.length > 0) setCreditSuggestions([]);
   useEffect(() => {
-    if (!creditQuery.trim()) {
-      setCreditSuggestions([]);
-      return;
-    }
+    if (!creditQuery.trim()) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void searchCreditArtistsByName(creditQuery).then(results => {
