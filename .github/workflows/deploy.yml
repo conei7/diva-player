@@ -303,7 +303,7 @@ jobs:
         run: |
           set -euo pipefail
           npm run test -- --coverage
-          node scripts/write-coverage-summary.mjs --vitest coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+          node scripts/write-coverage-summary.mjs --vitest coverage/coverage-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Restore locked API dependencies
         run: dotnet restore diva-player.sln --locked-mode
       - name: Build API
@@ -349,7 +349,7 @@ jobs:
             --collect "Code Coverage;Format=cobertura" --results-directory "$results"
           report=$(find "$results" -name '*.cobertura.xml' -print -quit)
           test -n "$report"
-          node scripts/write-coverage-summary.mjs --cobertura "$report" --package VocadbRecommender >> "$GITHUB_STEP_SUMMARY"
+          node scripts/write-coverage-summary.mjs --cobertura "$report" --package VocadbRecommender | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Every test script runs in CI or is a listed manual tool
         run: node scripts/test-ci-runs-every-test-script.mjs
       - name: Public health notification contract
