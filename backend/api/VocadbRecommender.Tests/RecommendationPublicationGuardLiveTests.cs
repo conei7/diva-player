@@ -111,7 +111,12 @@ public sealed class RecommendationPublicationGuardLiveTests : IDisposable
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await using var probe = await OpenProbeAsync(connectionString);
         await ResetStateAsync(probe);
-        await using var guard = CreateGuard(connectionString, []);
+        // Npgsql 8 drops a cancellation that arrives before it has read the
+        // reply to the reset (DISCARD ALL) it sends ahead of the first command
+        // on a reused pooled connection, and the probe can see the lock wait
+        // before that. An unpooled connection sends no reset.
+        var unpooled = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+        await using var guard = CreateGuard(unpooled.ConnectionString, []);
 
         Assert.True(await TryLockAsync(probe, exclusive: true));
         using var cancellation = new CancellationTokenSource();
