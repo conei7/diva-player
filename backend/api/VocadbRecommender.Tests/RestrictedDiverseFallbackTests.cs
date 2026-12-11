@@ -558,28 +558,22 @@ public sealed class RestrictedDiverseFallbackTests
     [Fact]
     public void RestrictedQuery_ReusesExactFallbackSqlWithoutSharingGlobalCache()
     {
-        var source = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs");
-        var globalMethod = ExtractBetween(
+        var source = DbServiceSource.Read();
+        var globalMethod = DbServiceSource.Member(
             source,
-            "public async Task<int[]> GetDiverseFallbackCandidateIdsAsync(",
+            "public async Task<int[]> GetDiverseFallbackCandidateIdsAsync(");
+        var restrictedMethod = DbServiceSource.Member(
+            source,
             "public async Task<int[]> GetRestrictedDiverseFallbackCandidateIdsAsync(");
-        var restrictedMethod = ExtractBetween(
+        var qualityMethod = DbServiceSource.Member(
             source,
-            "public async Task<int[]> GetRestrictedDiverseFallbackCandidateIdsAsync(",
             "public async Task<int[]> GetQualityDiverseFallbackCandidateIdsAsync(");
-        var qualityMethod = ExtractBetween(
+        var qualitySourceQuery = DbServiceSource.Member(
             source,
-            "public async Task<int[]> GetQualityDiverseFallbackCandidateIdsAsync(",
-            "internal static string QualityDiverseFallbackSourceCacheKey(");
-        var qualitySourceQuery = ExtractBetween(
+            "private async Task<int[]> QueryQualityDiverseFallbackSourceCandidateIdsAsync(");
+        var queryCore = DbServiceSource.Member(
             source,
-            "private async Task<int[]> QueryQualityDiverseFallbackSourceCandidateIdsAsync(",
-            "internal static int[] NormalizeRestrictedDiverseFallbackCandidateIds(");
-        var queryCore = ExtractBetween(
-            source,
-            "private async Task<int[]> QueryDiverseFallbackCandidateIdsAsync(",
-            "public async Task<List<object>> GetViewHistoryAsync(");
+            "private async Task<int[]> QueryDiverseFallbackCandidateIdsAsync(");
 
         Assert.Contains("QueryDiverseFallbackCandidateIdsAsync(", globalMethod);
         Assert.Contains("QueryDiverseFallbackCandidateIdsAsync(", restrictedMethod);

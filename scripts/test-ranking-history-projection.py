@@ -7,11 +7,34 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = 'backend/api/VocadbRecommender/Services/DbService.cs'
+# The ranking query moved to DbService.Trending.cs when DbService was split
+# into partial files; older refs still have it in DbService.cs.
+SOURCES = (
+    'backend/api/VocadbRecommender/Services/DbService.Trending.cs',
+    'backend/api/VocadbRecommender/Services/DbService.cs',
+)
+RANKING_METHOD = 'private async Task<string> ExecuteTrendingSongsJsonAsync('
+
+
+def source_at(ref):
+    for path in SOURCES:
+        result = subprocess.run(['git', '-C', str(ROOT), 'show', f'{ref}:{path}'],
+                                text=True, capture_output=True)
+        if result.returncode == 0 and RANKING_METHOD in result.stdout:
+            return result.stdout
+    raise RuntimeError(f'{ref} has no ranking query in {SOURCES}')
+
+
+def working_source():
+    for path in SOURCES:
+        file = ROOT / path
+        if file.exists() and RANKING_METHOD in (text := file.read_text()):
+            return text
+    raise RuntimeError(f'no ranking query in {SOURCES}')
 
 
 def history_prefix(source):
-    method = source.index('private async Task<string> ExecuteTrendingSongsJsonAsync(')
+    method = source.index(RANKING_METHOD)
     start = source.index('WITH latest_watermark AS (', method)
     end = source.index('            latest AS (', start)
     return source[start:end].rstrip().removesuffix(',')
@@ -43,8 +66,8 @@ def main():
     parser.add_argument('--benchmark', action='store_true')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    original = subprocess.check_output(['git', '-C', str(ROOT), 'show', args.baseline_ref + ':' + SOURCE], text=True)
-    candidate = (ROOT / SOURCE).read_text()
+    original = source_at(args.baseline_ref)
+    candidate = working_source()
     old, new = history_prefix(original), history_prefix(candidate)
     assert 'history_observation_groups AS MATERIALIZED' in old
     assert 'history_observation_groups AS NOT MATERIALIZED' in new
