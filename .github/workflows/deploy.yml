@@ -334,10 +334,12 @@ jobs:
           PGPASSWORD: diva-ci-password
         run: |
           set -euo pipefail
-          # A database of its own on the CI PostgreSQL above, and the upstream
-          # image backend/qdrant/Dockerfile builds from, reachable only here.
-          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U vocadb -d vocadb_recommender \
-            -c 'CREATE DATABASE diva_test_api_live'
+          # A copy of the migrated CI database above, so the API tests run their
+          # SQL against the real schema without touching the database the
+          # contracts below check. Qdrant is the upstream image
+          # backend/qdrant/Dockerfile builds from, reachable only here.
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U vocadb -d postgres \
+            -c 'CREATE DATABASE diva_test_api_live TEMPLATE vocadb_recommender'
           qdrant_container="diva-player-ci-live-qdrant-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           docker run --detach --name "$qdrant_container" \
             --publish 127.0.0.1:56333:6333 --publish 127.0.0.1:56334:6334 \

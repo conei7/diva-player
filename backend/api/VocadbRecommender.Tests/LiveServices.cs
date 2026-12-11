@@ -41,3 +41,12 @@ internal static class LiveServices
         return builder.ConnectionString;
     }
 }
+
+/// <summary>
+/// The live PostgreSQL tests share one database, so they run one class at a time.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class LivePostgresCollection
+{
+    public const string Name = "Live PostgreSQL";
+}

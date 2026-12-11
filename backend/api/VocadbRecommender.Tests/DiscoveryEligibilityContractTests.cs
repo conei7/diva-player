@@ -35,16 +35,12 @@ public sealed class DiscoveryEligibilityContractTests
     }
 
     [Fact]
-    public void DatabaseLookup_IsBoundedAuthoritativeAndFailClosed()
+    public void Endpoint_IsBoundedAndUncached()
     {
-        var dbSource = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Services", "DbService.cs");
+        // RecommendationSqlLiveTests runs the database lookup itself.
         var endpointSource = ReadRepositoryFile(
             "backend", "api", "VocadbRecommender", "Endpoints", "SongReadEndpoints.cs");
 
-        Assert.Contains(".Take(500)", dbSource);
-        Assert.Contains("COALESCE(quality.discovery_eligible, FALSE)", dbSource);
-        Assert.Contains("LEFT JOIN song_discovery_quality quality", dbSource);
         Assert.Contains("rawIds.Length > 500", endpointSource);
         Assert.Contains("Headers.CacheControl = \"no-store\"", endpointSource);
     }

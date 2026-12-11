@@ -9,6 +9,7 @@ namespace VocadbRecommender.Tests;
 /// publishes; diva-data-pipeline's test_live_locks_and_aliases.py tests that
 /// half. The probe session below plays the pipeline.
 /// </summary>
+[Collection(LivePostgresCollection.Name)]
 [Trait("Category", "ExternalIntegration")]
 public sealed class RecommendationPublicationGuardLiveTests : IDisposable
 {
