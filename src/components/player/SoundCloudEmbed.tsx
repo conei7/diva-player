@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PV } from '../../types/vocadb';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useProgressStore } from '../../stores/progressStore';
@@ -85,7 +85,8 @@ export default function SoundCloudEmbed({ pv, isPlaying }: SoundCloudEmbedProps)
   // The widget drops setter calls (seekTo) made before READY.
   const widgetReadyRef = useRef(false);
   const requestedPlayingRef = useRef(isPlaying);
-  const initialAutoplayRef = useRef(isPlaying);
+  // The URL keeps the autoplay of the first render: a new URL would reload the player.
+  const [initialAutoplay] = useState(isPlaying);
   const playbackSyncIdRef = useRef(0);
   const pendingPlaybackTargetRef = useRef<boolean | null>(null);
   const pauseConfirmationTimerRef = useRef<number | null>(null);
@@ -101,8 +102,8 @@ export default function SoundCloudEmbed({ pv, isPlaying }: SoundCloudEmbedProps)
   const setProgress = useProgressStore(state => state.setProgress);
   const setDuration = useProgressStore(state => state.setDuration);
   const embedUrl = useMemo(
-    () => buildSoundCloudEmbedUrl(pv, initialAutoplayRef.current),
-    [pv],
+    () => buildSoundCloudEmbedUrl(pv, initialAutoplay),
+    [initialAutoplay, pv],
   );
 
   const clearPauseConfirmation = useCallback(() => {

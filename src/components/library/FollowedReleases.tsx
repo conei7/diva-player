@@ -7,6 +7,7 @@ import { excludeHiddenSongs, useHiddenSongStore } from '../../stores/hiddenSongS
 import { usePlayerStore } from '../../stores/playerStore';
 import { useLanguageStore } from '../../stores/languageStore';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
+import { useNow } from '../../hooks/useNow';
 import { formatArtistLine } from '../../utils/songMeta';
 import { formatSongRelativeDate } from '../../utils/relativeDate';
 import { matchesGlobalSongFilter } from '../../utils/globalFilters';
@@ -36,6 +37,7 @@ function ReleaseFeed({ producers, settings }: { producers: FavoriteProducer[]; s
   const navigate = useNavigate();
   const mobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const rowSize = mobile ? 'sm' : 'md';
   const hiddenSongs = useHiddenSongStore(state => state.hiddenSongs);
   const playingId = usePlayerStore(state => state.currentSong?.id);
@@ -83,8 +85,8 @@ function ReleaseFeed({ producers, settings }: { producers: FavoriteProducer[]; s
 
   const visible = useMemo(() => excludeHiddenSongs(songs, hiddenSongs)
     .filter(song => matchesGlobalSongFilter(song, settings)
-      && isPublishedFollowedRelease(song, producers, Date.now())), [songs, hiddenSongs, settings, producers]);
-  const unchecked = visible.filter(song => isUncheckedRelease(song, producers, Date.now()));
+      && isPublishedFollowedRelease(song, producers, now)), [songs, hiddenSongs, settings, producers, now]);
+  const unchecked = visible.filter(song => isUncheckedRelease(song, producers, now));
   const loadMore = () => { setLoading(true); setFailed(false); setStart(nextStart); };
 
   return (
@@ -99,9 +101,9 @@ function ReleaseFeed({ producers, settings }: { producers: FavoriteProducer[]; s
       </div>
       {visible.map(song => (
         <SongListRow key={song.id} song={song} size={rowSize} data-testid="followed-release-row"
-          meta={mobile ? [formatArtistLine(song), formatSongRelativeDate(song, Date.now(), language)] : undefined}
+          meta={mobile ? [formatArtistLine(song), formatSongRelativeDate(song, now, language)] : undefined}
           active={song.id === playingId} onActivate={() => navigate(watchPath(song.id))}
-          badges={isUncheckedRelease(song, producers, Date.now()) ? <RowBadge>{t('未確認')}</RowBadge> : undefined}
+          badges={isUncheckedRelease(song, producers, now) ? <RowBadge>{t('未確認')}</RowBadge> : undefined}
           trailing={<SongActionsMenu song={song} />} />
       ))}
       {loading && Array.from({ length: 3 }, (_, index) => <SkeletonListRow key={index} size={rowSize} />)}

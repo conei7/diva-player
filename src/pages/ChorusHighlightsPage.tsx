@@ -78,6 +78,7 @@ export default function ChorusHighlightsPage() {
     }
   }, []);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- loadCandidates marks the list loading as it starts the request
   useEffect(() => { void loadCandidates(); }, [loadCandidates]);
 
   const candidateIds = useMemo(() => new Set(candidates.map(song => song.id)), [candidates]);

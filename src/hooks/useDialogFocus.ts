@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, type RefObject } from 'react';
+import { useLatest } from './useLatest';
 
 export interface DialogFocusOptions {
   /**
@@ -27,8 +28,7 @@ export function useDialogFocus(
   onClose: () => void,
   { includeToast = false }: DialogFocusOptions = {},
 ) {
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const closeRef = useLatest(onClose);
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement;
@@ -78,5 +78,5 @@ export function useDialogFocus(
       document.body.style.overflow = overflow;
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [includeToast, open, ref]);
+  }, [closeRef, includeToast, open, ref]);
 }

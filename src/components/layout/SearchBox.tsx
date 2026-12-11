@@ -131,17 +131,19 @@ export default function SearchBox({ compact }: { compact: boolean }) {
 
   // The URL is the source of truth: show the searched words on a results page, empty the box
   // when Home is opened without a search (logo, guide, back button).
-  useEffect(() => {
-    if (location.pathname !== '/') return;
-    if (urlQuery !== null) setQuery(urlQuery);
-    else if (!urlHasArtist) setQuery('');
-  }, [location.key, location.pathname, urlHasArtist, urlQuery]);
-
-  useEffect(() => {
-    if (trimmed.length < 2) {
-      setSuggestions([]);
-      return undefined;
+  const [syncedUrl, setSyncedUrl] = useState({ key: location.key, pathname: location.pathname, urlHasArtist, urlQuery });
+  if (syncedUrl.key !== location.key || syncedUrl.pathname !== location.pathname
+    || syncedUrl.urlHasArtist !== urlHasArtist || syncedUrl.urlQuery !== urlQuery) {
+    setSyncedUrl({ key: location.key, pathname: location.pathname, urlHasArtist, urlQuery });
+    if (location.pathname === '/') {
+      if (urlQuery !== null) setQuery(urlQuery);
+      else if (!urlHasArtist) setQuery('');
     }
+  }
+
+  if (trimmed.length < 2 && suggestions.length > 0) setSuggestions([]);
+  useEffect(() => {
+    if (trimmed.length < 2) return undefined;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       getSearchSuggestions(trimmed)

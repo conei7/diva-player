@@ -89,6 +89,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     let current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the report shows loading while this effect fetches it
     setLoading(true);
     setFailed(false);
     getHistoryReport(range.period, range.key, DEFAULT_TIME_ZONE, language)
@@ -101,9 +102,11 @@ export default function ReportsPage() {
     return () => { current = false; };
   }, [range, reloadToken, language]);
 
-  useEffect(() => {
+  const [topSongsRange, setTopSongsRange] = useState(range);
+  if (topSongsRange !== range) {
+    setTopSongsRange(range);
     setShowAllTopSongs(false);
-  }, [range]);
+  }
 
   // A report of another period stays on screen only while the same period reloads.
   const currentReport = report && report.period === range.period && report.key === range.key ? report : null;

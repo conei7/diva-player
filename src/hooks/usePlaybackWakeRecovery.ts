@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { useLatest } from './useLatest';
 import {
   createPlaybackWakeDetector,
   type PlaybackWakeSignal,
@@ -11,8 +12,7 @@ export function usePlaybackWakeRecovery(
   onWake: (signal: PlaybackWakeSignal) => void,
   enabled = true,
 ): void {
-  const onWakeRef = useRef(onWake);
-  onWakeRef.current = onWake;
+  const onWakeRef = useLatest(onWake);
 
   useEffect(() => {
     if (!enabled) return;
@@ -44,5 +44,5 @@ export function usePlaybackWakeRecovery(
       window.removeEventListener('online', onOnline);
       document.removeEventListener('resume', onResume);
     };
-  }, [enabled]);
+  }, [enabled, onWakeRef]);
 }

@@ -1,6 +1,7 @@
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useLatest } from '../../hooks/useLatest';
 import {
   closestCenter,
   DndContext,
@@ -73,12 +74,6 @@ interface PlaylistDetailProps {
 interface Entry extends PlaylistEntry {
   /** Stable while songs move: song id + which copy of that song it is. */
   key: string;
-}
-
-function useLatestRef<T>(value: T) {
-  const ref = useRef(value);
-  useLayoutEffect(() => { ref.current = value; });
-  return ref;
 }
 
 type RestoreOptions = { allowDuplicateIds?: boolean };
@@ -236,12 +231,16 @@ export default function PlaylistDetail({
   // A refreshed / synced / reordered song list makes old positions meaningless. Re-reading the
   // same songs from storage (a new array with the same ids) keeps the selection.
   const songIdsKey = useMemo(() => playlist.songs.map(song => song.id).join(','), [playlist.songs]);
-  useEffect(() => { setSelected(new Set()); }, [songIdsKey]);
+  const [selectionSongIdsKey, setSelectionSongIdsKey] = useState(songIdsKey);
+  if (selectionSongIdsKey !== songIdsKey) {
+    setSelectionSongIdsKey(songIdsKey);
+    setSelected(new Set());
+  }
 
   const exitSelection = useCallback(() => {
     setSelectionMode(false);
     setSelected(new Set());
-  }, []);
+  }, [setSelected]);
 
   useEffect(() => {
     if (!selectionMode) return undefined;
@@ -260,7 +259,7 @@ export default function PlaylistDetail({
   };
 
   // Row callbacks stay the same object so memoized rows only re-render when their own props change.
-  const latest = useLatestRef({ playlist, displayedSongs, name });
+  const latest = useLatest({ playlist, displayedSongs, name });
   const rowActions = useMemo<PlaylistRowActions>(() => ({
     play: position => {
       const { playlist: current, displayedSongs: songs } = latest.current;
@@ -298,7 +297,7 @@ export default function PlaylistDetail({
         coverArtUrl: song.thumbUrl ?? getWideSongThumbnailCandidates(song)[0],
       }));
     },
-  }), [latest, t]);
+  }), [latest, setSelected, t]);
 
   const playAll = () => {
     if (displayedSongs.length === 0) return;
@@ -356,7 +355,7 @@ export default function PlaylistDetail({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // Screen readers hear the song and its position, in the UI language (not dnd-kit's English and ids).
-  const latestEntries = useLatestRef(entries);
+  const latestEntries = useLatest(entries);
   const lastDragOverRef = useRef<UniqueIdentifier | null>(null);
   const dragAccessibility = useMemo(() => {
     const describe = (id: UniqueIdentifier) => {

@@ -48,6 +48,7 @@ import {
   type HistoryRowItem,
 } from '../components/library/historyGroups';
 import { getHistoryLayout } from '../components/library/historyLayout';
+import { useNow } from '../hooks/useNow';
 
 type HistorySortMode = 'recent' | 'name' | 'artist';
 
@@ -94,6 +95,7 @@ const HistoryContent = memo(function HistoryContent({ isWide, rowSize }: History
   const t = useTranslateSourceText();
   const tk = useTranslate();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const navigate = useNavigate();
 
   const entries = useHistoryStore(state => state.entries);
@@ -124,14 +126,16 @@ const HistoryContent = memo(function HistoryContent({ isWide, rowSize }: History
   const hasHistory = totalPlays > 0 || entries.length > 0;
 
   // The search covers the complete IndexedDB history, not only the loaded pages.
+  const searchFor = query && hasHydrated ? query : null;
+  const [searchedFor, setSearchedFor] = useState(searchFor);
+  if (searchedFor !== searchFor) {
+    setSearchedFor(searchFor);
+    setSearchedEntries(null);
+  }
   useEffect(() => {
-    if (!query || !hasHydrated) {
-      setSearchedEntries(null);
-      return;
-    }
+    if (!query || !hasHydrated) return;
 
     let cancelled = false;
-    setSearchedEntries(null);
     const timer = window.setTimeout(() => {
       void searchHistoryEntries(query).then(result => {
         if (!cancelled) setSearchedEntries(result);
@@ -285,7 +289,6 @@ const HistoryContent = memo(function HistoryContent({ isWide, rowSize }: History
   ];
   const sortLabel = sortOptions.find(option => option.value === sortMode)?.label ?? '';
 
-  const now = Date.now();
   const renderRow = (row: HistoryRowItem) => {
     const playedText = sortMode === 'recent'
       ? formatHistoryTime(row.playedAt, DEFAULT_TIME_ZONE, language)

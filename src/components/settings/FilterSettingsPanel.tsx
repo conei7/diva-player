@@ -225,16 +225,21 @@ function VocalistCombobox({ draft, updateDraft }: { draft: GlobalFilterSettings;
   const requestRef = useRef(0);
   const popupRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const trimmed = query.trim();
-    const requestId = ++requestRef.current;
-    if (trimmed.length < 2) {
+  const [requestedQuery, setRequestedQuery] = useState(query);
+  if (requestedQuery !== query) {
+    setRequestedQuery(query);
+    if (query.trim().length < 2) {
       setSuggestions([]);
       setLoading(false);
       setActiveIndex(-1);
-      return;
+    } else {
+      setLoading(true);
     }
-    setLoading(true);
+  }
+  useEffect(() => {
+    const trimmed = query.trim();
+    const requestId = ++requestRef.current;
+    if (trimmed.length < 2) return;
     const timer = window.setTimeout(() => {
       void searchVocalistsByName(trimmed, 20)
         .then(items => {

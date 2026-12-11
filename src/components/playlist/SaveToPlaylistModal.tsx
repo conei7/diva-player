@@ -4,7 +4,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
  * Shown while uiStore.saveToPlaylistSongs is set (mounted by Layout). Checking a playlist saves
  * at once and unchecking removes; the result is a toast, not text inside the dialog.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Playlist, Song } from '../../types/vocadb';
 import { useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
@@ -71,14 +71,22 @@ export function SaveToPlaylistModal() {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
 
+  // Each opening starts from a clean form.
+  const [openedFor, setOpenedFor] = useState({ songs, source: context.source, queueIndex: context.queueIndex });
+  if (openedFor.songs !== songs || openedFor.source !== context.source || openedFor.queueIndex !== context.queueIndex) {
+    setOpenedFor({ songs, source: context.source, queueIndex: context.queueIndex });
+    if (songs && songs.length > 0) {
+      setQueueScope('currentAndRemaining');
+      setCreating(false);
+      setNewName('');
+    }
+  }
+
   useEffect(() => {
     if (!songs || songs.length === 0) return;
     // Only when nothing is loaded yet: re-reading would replace every playlist object (an open
     // playlist page would then drop its selection).
     if (usePlaylistStore.getState().playlists.length === 0) void loadPlaylists().catch(() => undefined);
-    setQueueScope('currentAndRemaining');
-    setCreating(false);
-    setNewName('');
   }, [songs, loadPlaylists, context.source, context.queueIndex]);
 
   const fromQueue = context.source === 'queue';
@@ -88,10 +96,10 @@ export function SaveToPlaylistModal() {
   }, [context.queueIndex, fromQueue, queueScope, songs]);
 
   // Rows keep the order they had when the dialog opened (see extendOrder). Reset on close.
-  const orderRef = useRef<{ songs: Song[] | null; ids: string[] }>({ songs: null, ids: [] });
-  if (orderRef.current.songs !== songs) orderRef.current = { songs, ids: [] };
-  if (songs) orderRef.current.ids = extendOrder(orderRef.current.ids, playlists);
-  const order = orderRef.current.ids;
+  const [savedOrder, setSavedOrder] = useState<{ songs: Song[] | null; ids: string[] }>({ songs: null, ids: [] });
+  const keptOrder = savedOrder.songs === songs ? savedOrder.ids : [];
+  const order = songs ? extendOrder(keptOrder, playlists) : keptOrder;
+  if (savedOrder.songs !== songs || order !== savedOrder.ids) setSavedOrder({ songs, ids: order });
 
   const rows = useMemo(() => {
     const rank = new Map(order.map((id, index) => [id, index]));

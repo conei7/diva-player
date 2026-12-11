@@ -57,6 +57,7 @@ export default function KnowledgeMapPage() {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the map shows loading while this effect fetches it
     setLoading(true);
     setFailed(false);
     getPlayedSongIds()
@@ -93,6 +94,7 @@ export default function KnowledgeMapPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the atlas shows loading while this effect fetches it
     setAtlas(previous => previous?.platform === platform ? previous : null);
     setAtlasLoading(true);
     setAtlasFailed(false);

@@ -119,9 +119,8 @@ export default function Layout() {
     setDebugEnabled(requested === '1' || (requested !== '0' && sessionStorage.getItem(RECOMMENDATION_DEBUG_STORAGE_KEY) === '1'));
   }, [location.search, setDebugEnabled]);
 
-  useEffect(() => {
-    if (queueDrawerOpen) setQueueDrawerMounted(true);
-  }, [queueDrawerOpen]);
+  // Mounted on first open, then kept so it can animate closed.
+  if (queueDrawerOpen && !queueDrawerMounted) setQueueDrawerMounted(true);
 
   return (
     <div className={cx('flex min-h-dvh flex-col text-yt-text', musicShell ? 'music-frame' : 'bg-yt-bg')}>

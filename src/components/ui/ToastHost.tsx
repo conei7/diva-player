@@ -32,20 +32,22 @@ export default function ToastHost() {
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
   // Let the outgoing toast slide away before the next one comes in.
-  useEffect(() => {
-    if ((current?.id ?? null) === (shown?.id ?? null)) return undefined;
-    if (!shown || prefersReducedMotion()) {
-      setShown(current);
-      setLeaving(false);
-      return undefined;
-    }
+  const replacing = (current?.id ?? null) !== (shown?.id ?? null);
+  const slideAway = replacing && Boolean(shown) && !prefersReducedMotion();
+  if (replacing && !slideAway) {
+    setShown(current);
+    setLeaving(false);
+  } else if (slideAway && !leaving) {
     setLeaving(true);
+  }
+  useEffect(() => {
+    if (!slideAway) return undefined;
     const timer = window.setTimeout(() => {
       setShown(useToastStore.getState().toasts[0]);
       setLeaving(false);
     }, LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [current, shown]);
+  }, [current, shown, slideAway]);
 
   // Fetch the behavior chunk once the page is idle, so it is there before the first toast.
   useEffect(() => {

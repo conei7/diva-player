@@ -21,6 +21,7 @@ import { CheckBoxIcon, CheckBoxOutlineIcon, PauseIcon, PlayIcon, VolumeBarsIcon 
 import { cx } from '../../ui/overlay';
 import { joinMetaParts } from '../../ui/songMetaParts';
 import SquareArt from '../SquareArt';
+import { useNow } from '../../../hooks/useNow';
 import {
   formatTrackDuration,
   getTrackProducerLinks,
@@ -91,11 +92,12 @@ function TrackRow({
 }: TrackRowProps) {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const rating = useRatingStore(state => state.ratings[String(song.id)] ?? 0);
 
   const artistLine = joinMetaParts([formatArtistLine(song, { withVocalists: true }), rating > 0 ? `★${rating}` : null]);
   const producers = getTrackProducerLinks(song);
-  const dateText = formatSongRelativeDate(song, Date.now(), language);
+  const dateText = formatSongRelativeDate(song, now, language);
   const duration = formatTrackDuration(song);
   const lead = selectionMode ? 'select' : dragHandle ? 'handle' : 'number';
 

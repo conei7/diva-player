@@ -35,6 +35,7 @@ import SearchResultsToolbar from './SearchResultsToolbar';
 import { MetaTag, SongArtistLine } from './SongCardBadges';
 import { getSongProducerLinks, useSongTypeTagLabel } from './songCardMeta';
 import { useAppliedFilterItems } from './appliedFilters';
+import { useNow } from '../../hooks/useNow';
 
 export interface UrlArtist {
   id: number;
@@ -256,6 +257,7 @@ function SearchResultList({ songs, loading, size, emptyState }: {
 function SearchResultRow({ song, size }: { song: Song; size: SongRowSize }) {
   const ts = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const navigate = useNavigate();
   const isNowPlaying = usePlayerStore(state => state.currentSong?.id === song.id && state.isPlaying);
   const isHidden = useHiddenSongStore(state => Boolean(state.hiddenSongs[String(song.id)]));
@@ -303,7 +305,7 @@ function SearchResultRow({ song, size }: { song: Song; size: SongRowSize }) {
 
   const firstLine = joinMetaParts([
     hasViewCounts(song) ? <ViewCounts key="views" song={song} /> : null,
-    formatSongRelativeDate(song, Date.now(), language),
+    formatSongRelativeDate(song, now, language),
   ]);
 
   return (

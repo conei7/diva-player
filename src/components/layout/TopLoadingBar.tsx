@@ -20,10 +20,10 @@ export default function TopLoadingBar() {
   const [phase, setPhase] = useState<Phase>('idle');
   const startedAtRef = useRef(0);
 
+  if (pendingNavigation && phase !== 'running') setPhase('running');
   useEffect(() => {
     if (pendingNavigation) {
       if (startedAtRef.current === 0) startedAtRef.current = performance.now();
-      setPhase('running');
       const stuckTimer = window.setTimeout(finishNavigation, STUCK_TIMEOUT_MS);
       return () => window.clearTimeout(stuckTimer);
     }

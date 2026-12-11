@@ -17,6 +17,7 @@ import { MenuItem } from '../ui/Menu';
 import SongActionsMenu, { type SongActionKey } from '../ui/SongActionsMenu';
 import SongListRow from '../ui/SongListRow';
 import { ImageIcon, MoveToBottomIcon, MoveToTopIcon, StarIcon, TrashIcon, VolumeBarsIcon } from '../ui/icons';
+import { useNow } from '../../hooks/useNow';
 
 /** Above this many songs the list is window-virtualized (and drag reordering is off). */
 export const VIRTUAL_THRESHOLD = 200;
@@ -139,12 +140,13 @@ function PlaylistSongRow({
   actions,
 }: PlaylistSongRowProps) {
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const rating = useRatingStore(state => state.ratings[String(song.id)] ?? 0);
 
   const metaLine = joinMetaParts([
     formatArtistLine(song),
     hasViewCounts(song) ? <ViewCounts key="views" song={song} /> : null,
-    formatSongRelativeDate(song, Date.now(), language),
+    formatSongRelativeDate(song, now, language),
     rating > 0 ? `★${rating}` : null,
   ]);
 
