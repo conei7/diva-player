@@ -1,5 +1,4 @@
 import puppeteer from 'puppeteer';
-import { pinAppLanguage } from './pin-app-language.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:5173/diva-player/');
 const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
@@ -28,7 +27,12 @@ async function readAboutPopover(page, label) {
 
 try {
   const page = await browser.newPage();
-  await pinAppLanguage(page);
+  // Japanese whatever the runner's locale, until the test switches to English below:
+  // pinAppLanguage would set Japanese again on that reload.
+  await page.evaluateOnNewDocument(() => {
+    if (window !== window.top || localStorage.getItem('diva_uiLanguage') !== null) return;
+    localStorage.setItem('diva_uiLanguage', JSON.stringify('ja'));
+  });
   page.setDefaultTimeout(30_000);
   await page.setViewport({ width: 1580, height: 720 });
   // Demo mode exists only on the Vite dev server, which compiles each module on
