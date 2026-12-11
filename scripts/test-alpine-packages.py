@@ -231,9 +231,7 @@ class RepositoryLockTest(unittest.TestCase):
 
     def test_rendered_block_installs_only_checked_vendored_files(self):
         block = ap.render_block(ROOT, ap.load_lock(ROOT)["images"]["web"])
-        self.assertIn("RUN --mount=type=bind,source=vendor/alpine/v3.24,target=/tmp/diva-apk-vendor", block)
-        # The APKs are mounted, not copied, so no image layer keeps them.
-        self.assertNotIn("COPY", block)
+        self.assertIn("COPY vendor/alpine/v3.24/ /tmp/diva-apk/", block)
         self.assertIn('echo "$sha256  $apk_file" | sha256sum -c -;', block)
         self.assertIn("apk add --no-network /tmp/diva-apk/install/*.apk;", block)
         self.assertNotIn("wget", block)

@@ -227,12 +227,29 @@ for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
   assert.match(dockerfile, /echo "\$sha256  \$apk_file" \| sha256sum -c -; \\\n[^\n]*done < \/tmp\/diva-apk\/selected; \\\n\s+apk add --no-network \/tmp\/diva-apk\/install\/\*\.apk;/u);
   assert.doesNotMatch(dockerfile, /apk (?:upgrade|update)|apk add --no-cache|--allow-untrusted|--force-broken-world|--repository|\/edge\//u);
 }
-// The vendored APKs are mounted for the install step only, so no layer keeps them.
-assert.match(webDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
-assert.match(apiDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
-assert.match(gatewayDockerfile, /RUN --mount=type=bind,source=vendor,target=\/tmp\/diva-apk-vendor \\\n/u);
-for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
-  assert.doesNotMatch(dockerfile, /COPY [^\n]*vendor/u);
+assert.match(webDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
+assert.match(apiDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
+assert.match(gatewayDockerfile, /COPY vendor\/ \/tmp\/diva-apk\//u);
+// The SBC builds these images with the classic builder: Compose there has no buildx
+// plugin, and the running images carry com.docker.compose.image.builder=classic. CI
+// builds with BuildKit, so BuildKit-only syntax passes CI and then fails the rolling
+// on the SBC. Keep to what the classic builder reads.
+for (const [name, dockerfile] of Object.entries({
+  'Dockerfile.web': webDockerfile,
+  'backend/api/Dockerfile': apiDockerfile,
+  'backend/api-gateway/Dockerfile': gatewayDockerfile,
+  'backend/database/Dockerfile.pgvector': postgresDockerfile,
+  'backend/database/Dockerfile.migrate': postgresMigrateDockerfile,
+  'backend/qdrant/Dockerfile': qdrantDockerfile,
+})) {
+  assert.doesNotMatch(dockerfile, /^#\s*(?:syntax|check)\s*=/imu, `${name} sets a BuildKit frontend directive`);
+  assert.doesNotMatch(dockerfile, /^\s*RUN\s+(?:\\\s+)?--/imu, `${name} uses a RUN flag that only BuildKit reads`);
+  assert.doesNotMatch(
+    dockerfile,
+    /^\s*(?:COPY|ADD)\s+(?:--(?:from|chown)=\S+\s+)*--(?!from=|chown=)/imu,
+    `${name} uses a COPY or ADD flag that only BuildKit reads`,
+  );
+  assert.doesNotMatch(dockerfile, /^\s*(?:RUN|COPY|ADD)\b[^\n]*<<-?\s*['"]?\w/imu, `${name} uses a heredoc`);
 }
 for (const hash of [
   'd49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727',
