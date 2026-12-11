@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { Song } from '../../types/vocadb';
 import { getSongById } from '../../api/vocadb';
-import { useTranslate } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { watchPath } from '../../utils/routes';
 
 /**
@@ -10,7 +10,7 @@ import { watchPath } from '../../utils/routes';
  * `prefix` is drawn before it only when there is an original to show (e.g. ' · ').
  */
 export default function OriginalVersionLink({ song, prefix }: { song: Song; prefix?: string }) {
-  const t = useTranslate();
+  const t = useTranslateSourceText();
   const originalId = song.songType === 'Original' || song.songType === 'Unspecified' ? undefined : song.originalVersionId;
   // Tagged with its id, so another song never shows the previous song's original.
   const [loaded, setLoaded] = useState<{ id: number; song: Song } | null>(null);
@@ -29,7 +29,7 @@ export default function OriginalVersionLink({ song, prefix }: { song: Song; pref
   return (
     <span className="min-w-0">
       {prefix}
-      {t('originalSong')}:{' '}
+      {t('原曲')}:{' '}
       <Link
         to={watchPath(original.id)}
         className="text-yt-link no-underline hover:underline"

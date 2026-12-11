@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { translate, translateSourceText } from '../i18n';
+import { translateSourceText } from '../i18n';
 import { ensureEnglishTranslations, restoreLanguage, resolveAppLanguage, useLanguageStore } from './languageStore';
 
 describe('language preference', () => {
@@ -57,8 +57,8 @@ describe('language preference', () => {
 
   it('formats translated labels with dynamic values', async () => {
     await ensureEnglishTranslations();
-    expect(translate('en', 'discoveryPlaying', { count: 24 })).toBe('Playing 24 songs');
-    expect(translate('ja', 'discoveryPlaying', { count: 24 })).toBe('24曲を再生中');
+    expect(translateSourceText('en', '{count}曲を再生中', { count: 24 })).toBe('Playing 24 songs');
+    expect(translateSourceText('ja', '{count}曲を再生中', { count: 24 })).toBe('24曲を再生中');
   });
 
   it('translates source copy while keeping Japanese fallback and interpolated values', async () => {

@@ -1,7 +1,7 @@
 import type { Song } from '../../types/vocadb';
 import { usePlayerStore } from '../../stores/playerStore';
 import { isPlayablePV } from '../../utils/playablePV';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import { ChevronDownIcon, PlayIcon } from '../ui/icons';
 import { cx } from '../ui/overlay';
@@ -32,7 +32,6 @@ function pvKey(pv: PlayablePV): string {
  * PV が 2 つ以上あり、この曲を再生中の時だけ出す。
  */
 export default function PVSourceSelector({ song, compact = false, iconOnly = false }: PVSourceSelectorProps) {
-  const tk = useTranslate();
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const currentSong = usePlayerStore(state => state.currentSong);
@@ -58,7 +57,7 @@ export default function PVSourceSelector({ song, compact = false, iconOnly = fal
         const next = playablePVs.find(pv => pvKey(pv) === event.target.value);
         if (next) selectPV(next);
       }}
-      aria-label={tk('pvSelectorAria')}
+      aria-label={t('再生PVを選択')}
     >
       {playablePVs.map(pv => (
         <option

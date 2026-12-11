@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import type { MouseEvent } from 'react';
-import { useTranslate } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useUiStore } from '../../stores/uiStore';
 import { whenIdle } from '../../routes/routeLoaders';
@@ -29,7 +29,7 @@ const GUIDE_ASIDE_CLASS =
  * (Esc, focus trap, scroll lock and focus return through useDialogFocus).
  */
 function GuideDrawer({ open, onClose, isMobile }: { open: boolean; onClose: () => void; isMobile: boolean }) {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   const drawerRef = useRef<HTMLElement>(null);
   useDialogFocus(drawerRef, open, onClose);
 
@@ -65,7 +65,7 @@ function GuideDrawer({ open, onClose, isMobile }: { open: boolean; onClose: () =
         ref={drawerRef}
         role={open ? 'dialog' : undefined}
         aria-modal={open ? true : undefined}
-        aria-label={tk('menu')}
+        aria-label={t('メニュー')}
         aria-hidden={open ? undefined : true}
         inert={!open}
         tabIndex={-1}
@@ -75,7 +75,7 @@ function GuideDrawer({ open, onClose, isMobile }: { open: boolean; onClose: () =
         )}
       >
         <div className="flex h-14 shrink-0 items-center gap-4 pl-4 pr-3 max-sm:h-12 max-sm:pl-3">
-          <IconButton label={tk('menuClose')} icon={<MenuIcon />} onClick={onClose} />
+          <IconButton label={t('メニューを閉じる')} icon={<MenuIcon />} onClick={onClose} />
           <BrandLogo onClick={onLogoClick} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">

@@ -1,4 +1,4 @@
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { SLEEP_TIMER_OPTIONS, useSleepTimerStore } from '../../stores/sleepTimerStore';
 import { MenuItemRadio, MenuLabel } from '../ui/Menu';
 import { formatRemainingClock, getSleepTimerChoice } from './playerUi';
@@ -12,7 +12,6 @@ import { useSleepTimerRemaining } from './useSleepTimerRemaining';
  */
 export default function SleepTimerMenuItems() {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const until = useSleepTimerStore(state => state.until);
   const start = useSleepTimerStore(state => state.start);
   const clear = useSleepTimerStore(state => state.clear);
@@ -29,7 +28,7 @@ export default function SleepTimerMenuItems() {
       <MenuItemRadio checked={!active} onSelect={clear}>{t('オフ')}</MenuItemRadio>
       {SLEEP_TIMER_OPTIONS.map(minutes => (
         <MenuItemRadio key={minutes} checked={chosen === minutes} onSelect={() => start(minutes)}>
-          {tk('minutes', { count: minutes })}
+          {t('{count}分', { count: minutes })}
         </MenuItemRadio>
       ))}
     </>

@@ -19,25 +19,25 @@ export function useNavLabels(): { full: Record<NavId, string>; short: Partial<Re
   const t = useTranslateSourceText();
   return useMemo(() => ({
     full: {
-      home: tk('sidebarHome'),
+      home: t('ホーム'),
       chorus: tk('sidebarChorus'),
-      favoriteProducers: tk('sidebarFavoriteProducers'),
-      history: tk('sidebarHistory'),
+      favoriteProducers: t('フォロー中'),
+      history: t('履歴'),
       playlists: tk('navPlaylists'),
       watchLater: t('後で聴く'),
-      ratings: tk('sidebarRatings'),
-      reports: tk('sidebarReports'),
-      soundMap: tk('sidebarSoundMap'),
-      charts: tk('sidebarCharts'),
-      knowledgeMap: tk('sidebarKnowledgeMap'),
+      ratings: t('評価した曲'),
+      reports: t('レポート'),
+      soundMap: t('曲調マップ'),
+      charts: t('コード・メロディ'),
+      knowledgeMap: t('網羅率'),
       hiddenSongs: t('表示しない曲'),
     },
     short: {
-      home: tk('sidebarHomeShort'),
+      home: t('ホーム'),
       chorus: tk('sidebarChorusShort'),
-      favoriteProducers: tk('sidebarFavoriteProducersShort'),
+      favoriteProducers: t('フォロー中'),
       playlists: tk('sidebarPlaylistsShort'),
-      history: tk('sidebarHistoryShort'),
+      history: t('履歴'),
     },
   }), [t, tk]);
 }

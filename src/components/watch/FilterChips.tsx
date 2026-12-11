@@ -30,9 +30,9 @@ export default function FilterChips({ activeTab, onTabChange, producerName, stic
     { key: 'recommended', label: tk('filterRecommended') },
     {
       key: 'producer',
-      label: producerName ? t('{producer}の曲', { producer: shortProducerName(producerName) }) : tk('filterProducer'),
+      label: producerName ? t('{producer}の曲', { producer: shortProducerName(producerName) }) : t('同じPの曲'),
     },
-    { key: 'related', label: tk('filterRelated') },
+    { key: 'related', label: t('関連曲') },
     { key: 'deep', label: t('曲調が近い') },
   ];
 

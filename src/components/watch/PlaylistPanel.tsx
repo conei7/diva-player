@@ -5,7 +5,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useQueueRecommendationStore } from '../../stores/queueRecommendationStore';
 import { useRecommendationDisplayStore } from '../../stores/recommendationDisplayStore';
 import { useAutoQueueStatusStore } from '../../stores/autoQueueStatusStore';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { displayQueueTitle } from '../../utils/displayNames';
 import IconButton from '../ui/IconButton';
 import Menu, { MenuItem } from '../ui/Menu';
@@ -32,9 +32,9 @@ import { useQueueView } from './useQueueView';
 
 /** 「4 / 28」, or 「自動再生」 while an autoplay song plays. */
 function usePositionLabel(view: QueueView): string {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   if (view.position) return `${view.position.current} / ${view.position.total}`;
-  return view.currentIsAuto ? tk('watchAutoplayDivider') : '';
+  return view.currentIsAuto ? t('自動再生') : '';
 }
 
 /* ─── ⋮ ─────────────────────────────────────────────────────────────────── */
@@ -160,7 +160,6 @@ interface QueueListProps {
 /** Rows (window of ten played songs + the rest), a 「自動再生」 divider before autoplay songs, and the refill state. */
 export function QueueList({ view, scroll = true, revealKey, onJumped, className }: QueueListProps) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const queueIndex = usePlayerStore(state => state.queueIndex);
   const jumpToIndex = usePlayerStore(state => state.jumpToIndex);
   const recommendations = useQueueRecommendationStore(state => state.recommendations);
@@ -203,7 +202,7 @@ export function QueueList({ view, scroll = true, revealKey, onJumped, className 
         <Fragment key={`${segment.auto ? 'auto' : 'own'}-${segment.entries[0]?.index ?? 0}`}>
           {segment.auto && (
             <div className="px-4 pb-1 pt-3 text-xs font-medium leading-4 text-yt-text-secondary">
-              {tk('watchAutoplayDivider')}
+              {t('自動再生')}
             </div>
           )}
           <ul className="px-1">

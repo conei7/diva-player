@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import type { Song } from '../../types/vocadb';
-import { useTranslate } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import { getSongProducerEntries } from '../../utils/songArtists';
 import { cx } from '../ui/overlay';
@@ -19,7 +19,7 @@ const TOGGLE_BUTTON =
  * hit area (padding inside the clipped line, so the layout does not move).
  */
 export default function OwnerRow({ song }: { song: Song }) {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const [showAllProducers, setShowAllProducers] = useState(false);
 
@@ -48,7 +48,7 @@ export default function OwnerRow({ song }: { song: Song }) {
                   <Link
                     to={producer.href}
                     className={cx('text-yt-text no-underline hover:underline', !showAllProducers && 'max-sm:py-3')}
-                    aria-label={tk('showProducerSongs', { producer: producer.name })}
+                    aria-label={t('{producer}の曲を表示', { producer: producer.name })}
                   >
                     {producer.name}
                   </Link>
@@ -70,9 +70,9 @@ export default function OwnerRow({ song }: { song: Song }) {
               onClick={() => setShowAllProducers(true)}
               aria-expanded="false"
               aria-controls="watch-producer-list"
-              aria-label={tk('producerShow', { count: hiddenCount })}
+              aria-label={t('他{count}名のPを表示', { count: hiddenCount })}
             >
-              {tk('producerShowShort', { count: hiddenCount })}
+              {t('他{count}名', { count: hiddenCount })}
             </button>
           )}
           {showAllProducers && producers.length > PRODUCER_COLLAPSE_THRESHOLD && (
@@ -82,9 +82,9 @@ export default function OwnerRow({ song }: { song: Song }) {
               onClick={() => setShowAllProducers(false)}
               aria-expanded="true"
               aria-controls="watch-producer-list"
-              aria-label={tk('producerCollapse')}
+              aria-label={t('P一覧を折りたたむ')}
             >
-              {tk('collapse')}
+              {t('折りたたむ')}
             </button>
           )}
         </div>

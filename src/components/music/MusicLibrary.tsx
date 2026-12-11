@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { MOBILE_MEDIA_QUERY, MUSIC_LIBRARY_FULL_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useUiStore } from '../../stores/uiStore';
 import { NAV_ITEMS } from '../layout/navItems';
@@ -24,7 +24,7 @@ function LibraryFooter({
   activeId: NavId | null;
   linkProps: (item: NavItem) => NavLinkHandlers;
 }) {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   const { full } = useNavLabels();
   const openSettings = useUiStore(state => state.openSettings);
   const hiddenSongs = NAV_ITEMS.hiddenSongs;
@@ -46,7 +46,7 @@ function LibraryFooter({
           {!rail && <span className="min-w-0 flex-1 truncate">{full.hiddenSongs}</span>}
         </Link>
       </RailTooltip>
-      <RailTooltip rail={rail} label={tk('settings')}>
+      <RailTooltip rail={rail} label={t('設定')}>
         {/*
           No aria-label (also in the rail, where the text is visually hidden): the top bar's ⚙ is the one
           button[aria-label="設定"] that tests and screen readers find.
@@ -57,7 +57,7 @@ function LibraryFooter({
           onClick={() => openSettings()}
         >
           <SettingsIcon size={20} />
-          <span className={rail ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{tk('settings')}</span>
+          <span className={rail ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{t('設定')}</span>
         </button>
       </RailTooltip>
     </div>

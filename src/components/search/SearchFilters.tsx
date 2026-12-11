@@ -19,7 +19,7 @@ import { searchCreditArtistsByName, searchVocalistsByName, selectVocalistVariant
 import { searchTagFacets, type SearchTagFacet } from '../../api/searchFacets';
 import { VOICE_SYNTH_ARTIST_TYPES, VOICE_SYNTH_TYPE_LABELS, type VoiceSynthArtistType } from '../../config/voiceSynthTypes';
 import { AUDIO_INSTRUMENT_LABELS, AUDIO_INSTRUMENT_OPTIONS } from '../../config/audioInstruments';
-import { useTranslate, useTranslateSourceText, type TranslationKey } from '../../i18n';
+import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore, type AppLanguage } from '../../stores/languageStore';
 import { useUiStore } from '../../stores/uiStore';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
@@ -729,11 +729,11 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
   };
   const shortOnly = filters.lengthMinSeconds === '' && filters.lengthMaxSeconds === '180';
   const longOnly = filters.lengthMinSeconds === '360' && filters.lengthMaxSeconds === '';
-  const sortOptions: { value: ExtendedSortRule; labelKey: TranslationKey }[] = [
-    { value: 'FavoritedTimes', labelKey: 'sortPopular' },
-    { value: 'TotalViews', labelKey: 'sortTotalViews' },
-    { value: 'PublishDate', labelKey: 'sortPublishDate' },
-    { value: 'Random', labelKey: 'sortRandom' },
+  const sortOptions: { value: ExtendedSortRule; label: string }[] = [
+    { value: 'FavoritedTimes', label: t('人気順') },
+    { value: 'TotalViews', label: t('再生数順') },
+    { value: 'PublishDate', label: t('公開日順') },
+    { value: 'Random', label: t('ランダム') },
   ];
 
   /* ---------- 見出し横の要約 ---------- */
@@ -814,7 +814,7 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
     <Dialog
       open
       onClose={close}
-      title={tk('advancedSearch')}
+      title={t('詳細検索')}
       size="xl"
       mobile="fullscreen"
       panelClassName="sm:max-h-[80vh]!"
@@ -864,7 +864,7 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
           {sortOptions.map(option => (
             <QuickOption
               key={option.value}
-              label={tk(option.labelKey)}
+              label={option.label}
               selected={draft.sort === option.value}
               removable={false}
               onSelect={() => setDraft(previous => ({ ...previous, sort: option.value }))}
@@ -923,7 +923,7 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
           </div>
         )}
         <Button variant="text" size="sm" className="-ml-3 mt-2" onClick={() => setShowAllVocalists(value => !value)}>
-          {showAllVocalists ? tk('showLess') : t('すべて表示')}
+          {showAllVocalists ? t('一部を表示') : t('すべて表示')}
         </Button>
         {visibleVocalists.length >= 2 && (
           <div className="mt-3">
@@ -932,9 +932,9 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
               label={t('一致モード')}
               value={draft.vocalistMatchMode}
               options={[
-                { value: 'Any', label: tk('settingsMatchAny') },
+                { value: 'Any', label: t('いずれかを含む') },
                 { value: 'All', label: tk('settingsMatchAll') },
-                { value: 'Exact', label: tk('settingsMatchExact') },
+                { value: 'Exact', label: t('このボーカルだけ') },
               ]}
               onChange={mode => setDraft(previous => ({ ...previous, vocalistMatchMode: mode }))}
             />
@@ -1049,7 +1049,7 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
             <MatchModeChips
               label={t('一致モード')}
               value={filters.tagMatchMode}
-              options={[{ value: 'any', label: tk('settingsMatchAny') }, { value: 'all', label: tk('settingsMatchAll') }]}
+              options={[{ value: 'any', label: t('いずれかを含む') }, { value: 'all', label: tk('settingsMatchAll') }]}
               onChange={mode => updateFilters({ tagMatchMode: mode })}
             />
           </div>
@@ -1125,14 +1125,14 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
               ))}
             </div>
             <Button variant="text" size="sm" className="-ml-3 mt-2" onClick={() => setShowAllInstruments(value => !value)}>
-              {showAllInstruments ? tk('showLess') : t('すべて表示')}
+              {showAllInstruments ? t('一部を表示') : t('すべて表示')}
             </Button>
             {filters.instrumentKeys.length >= 2 && (
               <div className="mt-3">
                 <MatchModeChips
                   label={t('一致モード')}
                   value={filters.instrumentMatchMode}
-                  options={[{ value: 'any', label: tk('settingsMatchAny') }, { value: 'all', label: tk('settingsMatchAll') }]}
+                  options={[{ value: 'any', label: t('いずれかを含む') }, { value: 'all', label: tk('settingsMatchAll') }]}
                   onChange={mode => updateFilters({ instrumentMatchMode: mode })}
                 />
               </div>

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useFavoriteProducerStore, type FavoriteProducer } from '../stores/favoriteProducerStore';
 import { useLanguageStore } from '../stores/languageStore';
 import { showToast } from '../stores/toastStore';
-import { useTranslate, useTranslateSourceText } from '../i18n';
+import { useTranslateSourceText } from '../i18n';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { artistPath } from '../utils/routes';
 import { artistTypeLabel } from '../utils/songMeta';
@@ -28,7 +28,6 @@ const JUST_NOW_MS = 60 * 1000;
  */
 export default function FavoriteProducersPage() {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
@@ -74,7 +73,7 @@ export default function FavoriteProducersPage() {
     <PageShell>
       <PageHeader
         title={t('フォロー中')}
-        meta={count > 0 ? (count === 1 ? tk('libraryProducerCountOne') : tk('libraryProducerCount', { count: count.toLocaleString() })) : undefined}
+        meta={count > 0 ? (count === 1 ? t('1人') : t('{count}人', { count: count.toLocaleString() })) : undefined}
         actions={showProducers && count > 1 ? (
           <SortMenu
             value={sortMode}
@@ -96,7 +95,7 @@ export default function FavoriteProducersPage() {
       </div>}
 
       {count === 0 ? (
-        <EmptyState icon={<PersonStarIcon />} title={tk('libraryNoFavoriteProducers')} action={{ label: t('曲を探す'), to: '/' }} />
+        <EmptyState icon={<PersonStarIcon />} title={t('フォロー中のPはまだいません')} action={{ label: t('曲を探す'), to: '/' }} />
       ) : !showProducers ? <FollowedReleases producers={producers} /> : (
         <ul className="m-0 -mx-2 list-none p-0">
           {sorted.map(producer => {
@@ -134,7 +133,7 @@ export default function FavoriteProducersPage() {
                       icon={<CheckIcon />}
                       onClick={() => remove(producer)}
                     >
-                      {tk('libraryFavoriteProducerPill')}
+                      {t('フォロー中')}
                     </Button>
                   )}
                 </div>

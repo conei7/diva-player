@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { translateSourceText, useTranslate } from '../../i18n';
+import { translateSourceText, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import { showToast } from '../../stores/toastStore';
 import { SparkleIcon } from '../ui/iconsChrome';
@@ -30,7 +30,7 @@ export default function DiscoveryMixButton({
   inDrawer?: boolean;
   onStarted?: () => void;
 }) {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const [status, setStatus] = useState<GenerationStatus>({ state: 'idle' });
   const resetTimerRef = useRef<number | undefined>(undefined);
@@ -55,7 +55,7 @@ export default function DiscoveryMixButton({
       onStarted?.();
     } catch {
       setStatus({ state: 'idle' });
-      showToast(tk('discoveryError'), {
+      showToast(t('ミックスを作成できませんでした'), {
         action: { label: translateSourceText(language, '再試行'), onAction: () => void generate() },
       });
     } finally {
@@ -65,10 +65,10 @@ export default function DiscoveryMixButton({
 
   const loading = status.state === 'loading';
   const label = loading
-    ? tk('discoveryLoading')
+    ? t('発掘中…')
     : status.state === 'success'
-      ? (status.count === 1 ? tk('discoveryPlayingOne') : tk('discoveryPlaying', { count: status.count }))
-      : tk('discoveryMix');
+      ? (status.count === 1 ? t('1曲を再生中') : t('{count}曲を再生中', { count: status.count }))
+      : t('発掘ミックス');
 
   return (
     <button
@@ -77,7 +77,7 @@ export default function DiscoveryMixButton({
       // Warm the mix builder before the press, like the guide's page preloading.
       onPointerEnter={preloadDiscoveryMix}
       onFocus={preloadDiscoveryMix}
-      aria-label={tk('discoveryAria')}
+      aria-label={t('発掘ミックスを再生')}
       aria-busy={loading || undefined}
       className={cx(GUIDE_ROW_CLASS, guideRowStateClass(false), loading ? 'cursor-progress' : 'cursor-pointer')}
     >

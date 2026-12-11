@@ -1,39 +1,38 @@
 import { useSearchStore, type ExtendedSortRule } from '../../stores/searchStore';
-import { useTranslate, type TranslationKey } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import IconButton from '../ui/IconButton';
 import { ArrowDownwardIcon, ArrowUpwardIcon, ChevronDownIcon, RefreshIcon, SortIcon } from '../ui/icons';
 import { cx } from '../ui/overlay';
-
-const SORT_OPTIONS: { value: ExtendedSortRule; labelKey: TranslationKey }[] = [
-  { value: 'FavoritedTimes', labelKey: 'sortPopular' },
-  { value: 'RatingScore', labelKey: 'sortRating' },
-  { value: 'TotalViews', labelKey: 'sortTotalViews' },
-  { value: 'YoutubeViews', labelKey: 'sortYoutubeViews' },
-  { value: 'NicoViews', labelKey: 'sortNicoViews' },
-  { value: 'PublishDate', labelKey: 'sortPublishDate' },
-  { value: 'AdditionDate', labelKey: 'sortAddedDate' },
-  { value: 'Name', labelKey: 'sortName' },
-  { value: 'Random', labelKey: 'sortRandom' },
-];
 
 /**
  * Sort order of the search results: a native select styled as a tonal pill (#sort-select) and the
  * ascending / descending toggle (#sort-order-toggle; "reshuffle" for the random order).
  */
 export default function SearchSortControls({ compact = false }: { compact?: boolean }) {
-  const t = useTranslate();
+  const t = useTranslateSourceText();
   const sort = useSearchStore(state => state.sort);
   const sortOrder = useSearchStore(state => state.sortOrder);
   const setSort = useSearchStore(state => state.setSort);
   const setSortOrder = useSearchStore(state => state.setSortOrder);
   const search = useSearchStore(state => state.search);
   const orderLabel = sort === 'Random'
-    ? t('randomizeSort')
-    : sortOrder === 'desc' ? t('switchAsc') : t('switchDesc');
+    ? t('並べ直す')
+    : sortOrder === 'desc' ? t('昇順にする') : t('降順にする');
+  const sortOptions: { value: ExtendedSortRule; label: string }[] = [
+    { value: 'FavoritedTimes', label: t('人気順') },
+    { value: 'RatingScore', label: t('評価順') },
+    { value: 'TotalViews', label: t('再生数順') },
+    { value: 'YoutubeViews', label: t('YouTube再生数順') },
+    { value: 'NicoViews', label: t('ニコニコ再生数順') },
+    { value: 'PublishDate', label: t('公開日順') },
+    { value: 'AdditionDate', label: t('VocaDB登録日順') },
+    { value: 'Name', label: t('曲名順') },
+    { value: 'Random', label: t('ランダム') },
+  ];
 
   return (
     <div className={cx('flex items-center gap-1', compact ? 'min-w-0 flex-1' : 'shrink-0')}>
-      <label htmlFor="sort-select" className="sr-only">{t('sortBy')}</label>
+      <label htmlFor="sort-select" className="sr-only">{t('並べ替え')}</label>
       <div
         className={cx(
           'relative flex h-9 items-center rounded-full bg-yt-tonal text-yt-text transition-colors duration-150 hover:bg-yt-tonal-hover focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-yt-focus max-sm:h-10',
@@ -57,8 +56,8 @@ export default function SearchSortControls({ compact = false }: { compact?: bool
             compact ? 'w-full min-w-0 truncate pl-4' : 'pl-10',
           )}
         >
-          {SORT_OPTIONS.map(option => (
-            <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+          {sortOptions.map(option => (
+            <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
         <span aria-hidden="true" className="pointer-events-none absolute right-3 flex text-yt-text">

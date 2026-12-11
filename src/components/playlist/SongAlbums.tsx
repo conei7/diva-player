@@ -5,7 +5,7 @@ import { getAlbumTracks, getAlbumsForSong } from '../../api/vocadb';
 import { usePlaylistStore } from '../../stores/playlistStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { showToast } from '../../stores/toastStore';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { playlistPath } from '../../utils/routes';
 import Button from '../ui/Button';
 import { AlbumIcon, PlaylistAddIcon } from '../ui/icons';
@@ -44,7 +44,6 @@ function AlbumCover({ album }: { album: AlbumSummary }) {
  */
 export default function SongAlbums({ songId }: { songId: number }) {
   const t = useTranslateSourceText();
-  const tk = useTranslate();
   const navigate = useNavigate();
   const [albums, setAlbums] = useState<AlbumSummary[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -96,8 +95,8 @@ export default function SongAlbums({ songId }: { songId: number }) {
   const visibleAlbums = showAll || albums.length <= COLLAPSED_ALBUM_COUNT ? albums : albums.slice(0, COLLAPSED_ALBUM_COUNT);
 
   return (
-    <section data-testid="song-albums" className="min-w-0" aria-label={tk('albumsLabel')}>
-      <h3 className="text-base font-bold leading-[22px] text-yt-text">{tk('albumsLabel')}</h3>
+    <section data-testid="song-albums" className="min-w-0" aria-label={t('アルバム')}>
+      <h3 className="text-base font-bold leading-[22px] text-yt-text">{t('アルバム')}</h3>
       {albums.length > 0 && (
         <ul className="mt-2 space-y-2">
           {visibleAlbums.map(album => (

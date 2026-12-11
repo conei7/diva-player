@@ -27,7 +27,7 @@ import {
 import { getPlaybackRecoveryCheckDelayMs, hasReachedPlaybackEnd } from '../../services/playbackEndRecovery';
 import { getSafeWakePosition, PLAYBACK_WAKE_GAP_MS, shouldRecoverYouTubePause,
   type PlaybackWakeSignal } from '../../services/playbackWakeRecovery';
-import { useTranslate } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { isVolumeHeldByMute } from './playerMute';
 
 /**
@@ -481,7 +481,7 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
 
 
 export default function PlayerEmbed() {
-  const t = useTranslate();
+  const t = useTranslateSourceText();
   const { currentSong, currentPV, playbackSequence, isPlaying, volume, seekTarget, clearSeekTarget, setIsPlaying, setError, setVolume, tryNextPV, markPVHealthy } = usePlayerStore();
   const setProgress = useProgressStore(s => s.setProgress);
   const setDuration = useProgressStore(s => s.setDuration);
@@ -738,7 +738,7 @@ export default function PlayerEmbed() {
           desired.attempt = startAttempt();
           return;
         }
-        failCurrentYouTubeAttempt(t('youtubePrepareTimeout'));
+        failCurrentYouTubeAttempt(t('YouTube動画の準備がタイムアウトしました'));
       });
       return token;
     };
@@ -773,7 +773,7 @@ export default function PlayerEmbed() {
         }
       }
     } catch {
-      failCurrentYouTubeAttempt(t('youtubePrepareError'));
+      failCurrentYouTubeAttempt(t('YouTube動画の準備に失敗しました'));
     }
   }, [armYouTubePlaybackAttempt, failCurrentYouTubeAttempt, isActiveYouTubePlayer, scheduleEndRecovery, startProgressTimer, t]);
 
@@ -932,13 +932,13 @@ export default function PlayerEmbed() {
               } catch {
                 // Generation checks still reject old timeout callbacks.
               }
-              failCurrentYouTubeAttempt(t('youtubePlaybackError'));
+              failCurrentYouTubeAttempt(t('YouTube動画の再生中にエラーが発生しました'));
             },
           },
         });
         ytPlayerRef.current = player;
       } catch {
-        if (!disposed) failCurrentYouTubeAttempt(t('youtubePrepareError'));
+        if (!disposed) failCurrentYouTubeAttempt(t('YouTube動画の準備に失敗しました'));
       }
     };
 

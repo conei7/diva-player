@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { useNavigate } from 'react-router';
 import type { ArtistType, Song } from '../../types/vocadb';
-import { useTranslate, useTranslateSourceText } from '../../i18n';
+import { useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import { useFavoriteProducerStore } from '../../stores/favoriteProducerStore';
 import type { ResolvedSearchArtist } from '../../stores/searchStore';
@@ -38,7 +38,7 @@ interface ProducerHeaderProps {
  * フォロー中 pill. It has no /watch link on purpose (the first result link must be the first song).
  */
 export default function ProducerHeader({ artist, role, songCount, loading, songs }: ProducerHeaderProps) {
-  const tk = useTranslate();
+  const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const navigate = useNavigate();
   const titleId = useId();
@@ -53,7 +53,7 @@ export default function ProducerHeader({ artist, role, songCount, loading, songs
   ].filter(Boolean).join(' · ');
 
   // The same pill as on the song page and the フォロー中 page (フォロー / フォロー中).
-  const favoriteLabel = isFavorite ? tk('watchFollowingProducer') : tk('watchFavoriteProducer');
+  const favoriteLabel = isFavorite ? t('フォロー中') : t('フォロー');
 
   const toggleFavorite = () => {
     const favoriteType = artistType === 'Circle' || artistType === 'Band' ? artistType : 'Producer';

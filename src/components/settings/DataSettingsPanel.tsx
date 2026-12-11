@@ -63,10 +63,10 @@ export default function DataSettingsPanel({ onLinkClick }: DataSettingsPanelProp
       const payload = await createFullBackup();
       downloadFullBackup(payload);
       setCounts(getCurrentBackupCounts(payload));
-      showToast(tk('settingsBackupSaved'));
+      showToast(t('バックアップを保存しました'));
     } catch (error) {
       console.error('[FullBackup] Export failed', error);
-      showToast(tk('settingsBackupSaveFailed'), {
+      showToast(t('バックアップを保存できませんでした'), {
         action: { label: t('再試行'), onAction: () => void saveBackup() },
       });
     } finally {
@@ -111,7 +111,7 @@ export default function DataSettingsPanel({ onLinkClick }: DataSettingsPanelProp
             className="max-sm:w-full"
             onClick={() => void saveBackup()}
           >
-            {saving ? tk('settingsSavingBackup') : tk('settingsSaveBackup')}
+            {saving ? t('保存中…') : tk('settingsSaveBackup')}
           </Button>
           <Button
             ref={restoreButtonRef}

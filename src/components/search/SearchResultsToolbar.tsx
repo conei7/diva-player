@@ -1,4 +1,4 @@
-import { useTranslate, useTranslateSourceText, type TranslationKey } from '../../i18n';
+import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import { useUiStore } from '../../stores/uiStore';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
@@ -11,12 +11,7 @@ import { TuneIcon } from '../ui/icons';
 import { cx } from '../ui/overlay';
 import SearchSortControls from './SearchSortControls';
 
-const SEARCH_TYPE_CHIPS: { type: SearchType; labelKey: TranslationKey }[] = [
-  { type: 'all', labelKey: 'autoSearch' },
-  { type: 'song', labelKey: 'songSearch' },
-  { type: 'producer', labelKey: 'producerSearch' },
-  { type: 'vocalist', labelKey: 'vocalistSearch' },
-];
+const SEARCH_TYPES: readonly SearchType[] = ['all', 'song', 'producer', 'vocalist'];
 
 interface SearchResultsToolbarProps {
   /** The text query; without one the type chips are not shown (advanced-only and artist searches). */
@@ -40,12 +35,19 @@ export default function SearchResultsToolbar({ query, type, onTypeChange, totalC
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const setAdvancedSearchOpen = useUiStore(state => state.setAdvancedSearchOpen);
   const countText = totalCount === null ? '' : formatCount(totalCount, 'song', language);
+  // 曲名 and ボーカル are keys: the same Japanese is translated differently elsewhere.
+  const typeLabels: Record<SearchType, string> = {
+    all: ts('すべて'),
+    song: t('songSearch'),
+    producer: ts('ボカロP'),
+    vocalist: t('vocalistSearch'),
+  };
 
   const typeChips = query ? (
     <ChipBar label={ts('検索の種類')} className="min-w-0 flex-1">
-      {SEARCH_TYPE_CHIPS.map(chip => (
-        <Chip key={chip.type} selected={chip.type === type} onClick={() => onTypeChange(chip.type)}>
-          {t(chip.labelKey)}
+      {SEARCH_TYPES.map(chipType => (
+        <Chip key={chipType} selected={chipType === type} onClick={() => onTypeChange(chipType)}>
+          {typeLabels[chipType]}
         </Chip>
       ))}
     </ChipBar>
@@ -53,14 +55,14 @@ export default function SearchResultsToolbar({ query, type, onTypeChange, totalC
 
   const advancedButton = isMobile ? (
     <IconButton
-      label={t('advancedSearch')}
+      label={ts('詳細検索')}
       icon={<TuneIcon />}
       badge={appliedCount}
       onClick={() => setAdvancedSearchOpen(true)}
     />
   ) : (
     <Button icon={<TuneIcon />} onClick={() => setAdvancedSearchOpen(true)}>
-      {t('advancedSearch')}
+      {ts('詳細検索')}
       {appliedCount > 0 && (
         <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-yt-inverse px-1.5 align-middle text-xs leading-4 font-medium text-yt-on-inverse tabular-nums">
           {appliedCount}
