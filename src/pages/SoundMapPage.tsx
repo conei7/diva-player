@@ -235,11 +235,9 @@ function SingleSoundMapPage() {
   }, [currentSong?.id]);
 
   // Starting song: the URL, else the song in the player, else history → ratings → playlists.
+  if (seedId && noSeed) setNoSeed(false);
   useEffect(() => {
-    if (seedId) {
-      setNoSeed(false);
-      return undefined;
-    }
+    if (seedId) return undefined;
     if (currentSong?.id) {
       const params = new URLSearchParams(latest.current.searchParams);
       params.set('seedSongId', String(currentSong.id));

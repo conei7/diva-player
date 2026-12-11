@@ -60,9 +60,9 @@ export default function Tooltip({ content, placement = 'bottom', delay = 500, ch
   const childProps = (isValidElement(children) ? children.props : {}) as TriggerProps;
   const mergedRef = useMergedRef<HTMLElement>(childProps.ref, triggerRef);
 
-  const hide = useCallback(() => {
+  const hide = useCallback(function hideTooltip() {
     window.clearTimeout(timerRef.current);
-    if (hideCurrent === hide) hideCurrent = null;
+    if (hideCurrent === hideTooltip) hideCurrent = null;
     if (!openRef.current) return;
     openRef.current = false;
     lastHiddenAt = Date.now();

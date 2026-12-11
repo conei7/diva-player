@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useLatest } from './hooks/useLatest';
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router';
 import Layout from './components/layout/Layout';
 import KeyboardShortcuts from './components/player/KeyboardShortcuts';
@@ -106,10 +107,8 @@ export function PlayerTracker() {
     playbackSequence: number;
   } | null>(null);
   const finalizedPlaybackSequenceRef = useRef<number | null>(null);
-  const progressRef  = useRef(progress);
-  const durationRef  = useRef(duration);
-  progressRef.current = progress;
-  durationRef.current = duration;
+  const progressRef = useLatest(progress);
+  const durationRef = useLatest(duration);
 
   const finalizePreviousPlayback = (previous: NonNullable<typeof prevSongRef.current>) => {
     if (finalizedPlaybackSequenceRef.current === previous.playbackSequence) return;

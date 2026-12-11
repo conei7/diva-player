@@ -17,6 +17,7 @@ import SearchField from '../components/ui/SearchField';
 import SongListRow from '../components/ui/SongListRow';
 import SortMenu from '../components/ui/SortMenu';
 import { EyeIcon, EyeOffIcon, MoreVertIcon } from '../components/ui/icons';
+import { useNow } from '../hooks/useNow';
 
 type SortMode = 'recent' | 'name';
 
@@ -29,6 +30,7 @@ const JUST_NOW_MS = 60 * 1000;
 export default function HiddenSongsPage() {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const hiddenSongs = useHiddenSongStore(state => state.hiddenSongs);
   const [query, setQuery] = useState('');
@@ -82,7 +84,6 @@ export default function HiddenSongsPage() {
   };
 
   const count = allRecords.length;
-  const now = Date.now();
   // 「3分前に非表示」 (「たった今非表示」, not 「たった今に非表示」)
   const hiddenText = (hiddenAt: number) => (now - hiddenAt < JUST_NOW_MS
     ? t('たった今非表示')

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PV } from '../../types/vocadb';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useProgressStore } from '../../stores/progressStore';
@@ -13,13 +13,14 @@ interface BilibiliEmbedProps {
 
 export default function BilibiliEmbed({ pv, isPlaying, duration }: BilibiliEmbedProps) {
   const t = useTranslateSourceText();
-  const initialAutoplayRef = useRef(isPlaying);
+  // The URL keeps the autoplay of the first render: a new URL would reload the player.
+  const [initialAutoplay] = useState(isPlaying);
   const embedUrl = useMemo(
     // The official cross-origin iframe has no parent API for setting an exact
     // 0-100 volume. Keep it unmuted and let its own native player retain and
     // apply the user's Bilibili-side volume instead of forcing mute on every PV.
-    () => buildBilibiliEmbedUrl(pv, initialAutoplayRef.current, false),
-    [pv],
+    () => buildBilibiliEmbedUrl(pv, initialAutoplay, false),
+    [initialAutoplay, pv],
   );
   const markPVHealthy = usePlayerStore(state => state.markPVHealthy);
   const setError = usePlayerStore(state => state.setError);

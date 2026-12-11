@@ -84,16 +84,16 @@ export default function Button({
   const iconSize = size === 'lg' ? '[&>svg]:size-6' : '[&>svg]:size-5';
   const leading = loading ? <SpinnerIcon /> : icon;
   // Focus returns to the button when the loading it started ends (it is disabled meanwhile).
-  const focusKeeper = useRefocusAfterLoading(loading, ref, onClick);
+  const { ref: buttonRef, onClick: handleClick } = useRefocusAfterLoading(loading, ref, onClick);
 
   return (
     <button
-      ref={focusKeeper.ref}
+      ref={buttonRef}
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}
-      onClick={focusKeeper.onClick}
+      onClick={handleClick}
       className={cx(buttonClassName({ variant, size, fullWidth }), leading ? ICON_PADDING[size] : null, className)}
     >
       {leading && <span aria-hidden="true" className={cx('flex shrink-0 items-center', iconSize)}>{leading}</span>}

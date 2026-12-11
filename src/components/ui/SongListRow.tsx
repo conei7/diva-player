@@ -13,6 +13,7 @@ import { CheckBoxIcon, CheckBoxOutlineIcon } from './icons';
 import { SONG_ROW_LAYOUT } from './listLayout';
 import { cx } from './overlay';
 import type { SongRowSize } from './listLayout';
+import { useNow } from '../../hooks/useNow';
 
 export type { SongRowSize } from './listLayout';
 
@@ -91,6 +92,7 @@ export default function SongListRow({
 }: SongListRowProps) {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const layout = SONG_ROW_LAYOUT[size];
   const to = href ?? watchPath(song.id, { autoplay: false });
   const highlighted = active || (selectionMode && selected);
@@ -101,7 +103,7 @@ export default function SongListRow({
   } else {
     const artistLine = formatArtistLine(song);
     if (layout.large || size === 'md') {
-      const dateText = formatSongRelativeDate(song, Date.now(), language);
+      const dateText = formatSongRelativeDate(song, now, language);
       metaLines = [artistLine, joinMetaParts([hasViewCounts(song) ? <ViewCounts key="views" song={song} /> : null, dateText])];
     } else {
       metaLines = [artistLine];

@@ -503,10 +503,7 @@ function HomeFeed({ ref, belowShelves, intro }: HomeFeedProps) {
     };
   }, [activeCategory, globalFilterSettings, hiddenSongs, ratings]);
 
-  useEffect(() => {
-    if (activeCategory === 'recommended') return;
-    setStartupSongs([]);
-  }, [activeCategory]);
+  if (activeCategory !== 'recommended' && startupSongs.length > 0) setStartupSongs([]);
 
   const fetchRecommendedHomeSongs = useCallback(async (pageNum: number) => {
     const { start, count } = getProgressiveWindow(pageNum, FIRST_HOME_PAGE_SIZE, APPEND_HOME_PAGE_SIZE);

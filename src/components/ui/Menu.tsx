@@ -199,6 +199,8 @@ export default function Menu({
     }
   };
 
+  // These props are the trigger's event handlers: the refs are read when they run, not in render.
+  // eslint-disable-next-line react-hooks/refs -- the compiler cannot tell cloneElement props from calls
   const triggerElement = cloneElement(trigger as ReactElement<TriggerProps & Record<string, unknown>>, {
     ref: mergedTriggerRef,
     'aria-haspopup': 'menu',

@@ -12,15 +12,16 @@ import { watchPath } from '../../utils/routes';
 export default function OriginalVersionLink({ song, prefix }: { song: Song; prefix?: string }) {
   const t = useTranslate();
   const originalId = song.songType === 'Original' || song.songType === 'Unspecified' ? undefined : song.originalVersionId;
-  const [original, setOriginal] = useState<Song | null>(null);
+  // Tagged with its id, so another song never shows the previous song's original.
+  const [loaded, setLoaded] = useState<{ id: number; song: Song } | null>(null);
+  const original = loaded && loaded.id === originalId ? loaded.song : null;
 
   useEffect(() => {
     let active = true;
-    setOriginal(null);
     if (!originalId || originalId === song.id) return () => { active = false; };
     getSongById(originalId)
-      .then(next => { if (active) setOriginal(next); })
-      .catch(() => { if (active) setOriginal(null); });
+      .then(next => { if (active) setLoaded({ id: originalId, song: next }); })
+      .catch(() => { if (active) setLoaded(null); });
     return () => { active = false; };
   }, [originalId, song.id]);
 

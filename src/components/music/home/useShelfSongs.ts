@@ -31,13 +31,11 @@ export function useShelfSongs(shelfId: string, key: string, load: () => Promise<
 
   useEffect(() => {
     if (settled) return undefined;
-    const cached = peekShelfSongs(shelfId, key);
-    if (cached) {
-      setState({ key, songs: cached });
-      return undefined;
-    }
     let cancelled = false;
-    const request = pendingShelfSongs(key) ?? trackShelfSongs(shelfId, key, startLoad());
+    const cached = peekShelfSongs(shelfId, key);
+    const request = cached
+      ? Promise.resolve(cached)
+      : pendingShelfSongs(key) ?? trackShelfSongs(shelfId, key, startLoad());
     request.then(
       songs => {
         if (!cancelled) setState({ key, songs });

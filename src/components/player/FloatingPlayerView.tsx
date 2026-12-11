@@ -147,13 +147,18 @@ function SongText({ song }: { song: Song }) {
  * accent colour. Space plays or pauses anywhere but on a control. Plain buttons with `title`: the
  * page's tooltips and menus would open in the page, not in this window.
  */
+/** The 小窓プレイヤー window is a DOM the page owns, so its title is set like the page's own. */
+function setWindowTitle(target: Window, title: string) {
+  target.document.title = title;
+}
+
 export default function FloatingPlayerView({ ownerWindow }: { ownerWindow: Window }) {
   const t = useTranslateSourceText();
   const song = usePlayerStore(state => state.currentSong);
   const shape = useWindowShape(ownerWindow);
 
   useEffect(() => {
-    ownerWindow.document.title = song ? `${song.name} - DIVA Player` : 'DIVA Player';
+    setWindowTitle(ownerWindow, song ? `${song.name} - DIVA Player` : 'DIVA Player');
   }, [ownerWindow, song]);
 
   useEffect(() => {

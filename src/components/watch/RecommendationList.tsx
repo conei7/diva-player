@@ -22,6 +22,7 @@ import { SkeletonListRow, SkeletonTile } from '../ui/Skeleton';
 import { MusicNoteIcon } from '../ui/icons';
 import RelatedSongCard from './RelatedSongCard';
 import { useExposureObserver } from './useExposureObserver';
+import { useNow } from '../../hooks/useNow';
 
 export interface RecommendationListEmpty {
   title: string;
@@ -62,6 +63,7 @@ function RelatedItem({
 }) {
   const navigate = useNavigate();
   const language = useLanguageStore(state => state.language);
+  const now = useNow();
   const recordVisible = useRecommendationExposureStore(state => state.recordVisible);
   const recordClicked = useRecommendationExposureStore(state => state.recordClicked);
   const isSelectionMode = useSelectionStore(state => state.isSelectionMode);
@@ -79,7 +81,7 @@ function RelatedItem({
   };
 
   const viewBadges = hasViewCounts(song) ? <ViewCounts key="views" song={song} /> : null;
-  const dateText = formatSongRelativeDate(song, Date.now(), language);
+  const dateText = formatSongRelativeDate(song, now, language);
   const typeText = song.songType !== 'Original' && song.songType !== 'Unspecified'
     ? songTypeLabel(song.songType, language)
     : null;

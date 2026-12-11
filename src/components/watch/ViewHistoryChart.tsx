@@ -69,6 +69,26 @@ const formatChartValue = (value: number, language: 'ja' | 'en'): string => {
   return value < 0 ? `-${formatted}` : formatted;
 };
 
+/** A chart point: a tap (a touch that lifts within 8px of where it started) calls `onTap`. */
+function TouchTapDiv({ onTap, ...props }: React.HTMLAttributes<HTMLDivElement> & { onTap: () => void }) {
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  return (
+    <div
+      {...props}
+      onPointerDown={(event) => {
+        if (event.pointerType === 'touch') touchStart.current = { x: event.clientX, y: event.clientY };
+      }}
+      onPointerUp={(event) => {
+        if (event.pointerType !== 'touch') return;
+        const start = touchStart.current;
+        touchStart.current = null;
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 8) onTap();
+      }}
+      onPointerCancel={() => { touchStart.current = null; }}
+    />
+  );
+}
+
 export default function ViewHistoryChart({ songId }: { songId: number }) {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
@@ -92,8 +112,6 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
   const [metric, setMetric] = useState<ViewHistoryMetric>('cumulative');
   const [visibleSeries, setVisibleSeries] = useState({ youtube: true, nico: true });
   const [retryToken, setRetryToken] = useState(0);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const plotRef = useRef<HTMLDivElement>(null);
   // Each series is one Tab stop (← → Home End move inside it), on its last point until another one
   // gets focus. Another song, range or metric starts over at the last point.
   const tabStopKey = `${songId}:${range}:${metric}`;
@@ -147,8 +165,8 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
     const target = pointIndexForKey(event.key, index, count);
     if (target !== null) {
       event.preventDefault();
-      // Focusing the neighbour makes it the Tab stop and shows its value (onFocus).
-      plotRef.current?.querySelector<HTMLElement>(`[data-series="${series}"][data-index="${target}"]`)?.focus();
+      // Focusing the neighbour (a sibling in the plot) makes it the Tab stop and shows its value (onFocus).
+      event.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-series="${series}"][data-index="${target}"]`)?.focus();
       return;
     }
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -156,24 +174,10 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
     toggleTouchPoint({ ...point, label, color });
   };
 
-  const handlePointPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'touch') {
-      touchStart.current = { x: event.clientX, y: event.clientY };
-    }
-  };
-
-  const handlePointPointerUp = (event: React.PointerEvent<HTMLDivElement>, point: ChartPoint, label: string, color: string) => {
-    if (event.pointerType !== 'touch') return;
-    const start = touchStart.current;
-    touchStart.current = null;
-    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 8) {
-      toggleTouchPoint({ ...point, label, color });
-    }
-  };
-
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the chart shows loading while this effect fetches its history
     setChartState({ songId, data: [], status: 'loading' });
 
     // Fetch daily snapshots once so cumulative mode can show every measurement.
@@ -331,8 +335,9 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
     return points.map((point, index) => {
       const highlighted = hoveredPoint?.date === point.date && hoveredPoint.label === label;
       return (
-        <div
+        <TouchTapDiv
           key={`${series}-${point.date}`}
+          onTap={() => toggleTouchPoint({ ...point, label, color })}
           className="view-history-point absolute flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full"
           role="button"
           tabIndex={index === tabStop ? 0 : -1}
@@ -348,9 +353,6 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
           }}
           onBlur={() => setHoveredPoint(null)}
           onKeyDown={(event) => handlePointKeyDown(event, series, index, points.length, point, label, color)}
-          onPointerDown={handlePointPointerDown}
-          onPointerUp={(event) => handlePointPointerUp(event, point, label, color)}
-          onPointerCancel={() => { touchStart.current = null; }}
         >
           {showsPointDot(index, points.length, highlighted) && (
             <span
@@ -362,7 +364,7 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
               style={{ background: color }}
             />
           )}
-        </div>
+        </TouchTapDiv>
       );
     });
   };
@@ -436,7 +438,7 @@ export default function ViewHistoryChart({ songId }: { songId: number }) {
               : t('まだ変化はありません')}
         </div>
       ) : (
-      <div ref={plotRef} className="relative mb-7 ml-16 mt-4 h-[200px]">
+      <div className="relative mb-7 ml-16 mt-4 h-[200px]">
         {chart.yTicks.map((tick) => (
           <div
             key={tick.value}
