@@ -1,4 +1,5 @@
-const baseUrl = process.argv[2] || 'http://192.168.40.79:5000';
+const baseUrl = process.argv[2] || process.env.SBC_API_URL;
+if (!baseUrl) throw new Error('Set SBC_API_URL or pass the API URL, for example http://<SBC>:5000.');
 const durationMs = Number(process.argv[3] || 120_000);
 const intervalMs = Number(process.argv[4] || 500);
 const endpoint = new URL('/api/ready', baseUrl);

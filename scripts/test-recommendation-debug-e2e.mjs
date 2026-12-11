@@ -5,7 +5,7 @@ const TIMEOUT_MS = 60_000;
 function getBaseUrl() {
   const argumentIndex = process.argv.indexOf('--base-url');
   const provided = argumentIndex >= 0 ? process.argv[argumentIndex + 1] : process.env.SBC_WEB_URL;
-  if (!provided) throw new Error('Set SBC_WEB_URL or pass --base-url http://192.168.40.79:8080/diva-player/.');
+  if (!provided) throw new Error('Set SBC_WEB_URL or pass --base-url http://<SBC>:8080/diva-player/.');
   const url = new URL(provided);
   if (!url.pathname.endsWith('/')) url.pathname += '/';
   return url;
