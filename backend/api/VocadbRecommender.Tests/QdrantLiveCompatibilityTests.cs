@@ -23,8 +23,8 @@ public sealed class QdrantLiveCompatibilityTests
     [Trait("Category", "ExternalIntegration")]
     public async Task MetadataSearch_WorksAcrossSupportedRollingUpgradeBoundary()
     {
-        var endpoint = Environment.GetEnvironmentVariable("DIVA_TEST_QDRANT_GRPC_ENDPOINT");
-        if (string.IsNullOrWhiteSpace(endpoint))
+        var endpoint = LiveServices.Setting("DIVA_TEST_QDRANT_GRPC_ENDPOINT");
+        if (endpoint is null)
             return;
         var useLegacyWireEncoding = string.Equals(
             Environment.GetEnvironmentVariable("DIVA_TEST_QDRANT_LEGACY_WIRE"),

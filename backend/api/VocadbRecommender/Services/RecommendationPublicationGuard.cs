@@ -154,7 +154,8 @@ public sealed class RecommendationPublicationGuard : IAsyncDisposable
         }
     }
 
-    private static async Task<IRecommendationPublicationSession>
+    // Internal for RecommendationPublicationGuardLiveTests.
+    internal static async Task<IRecommendationPublicationSession>
         OpenPostgresSessionAsync(
             string connectionString,
             CancellationToken cancellationToken)

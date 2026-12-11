@@ -328,8 +328,45 @@ jobs:
           if grep -q "has the following vulnerable packages" "$report"; then
             exit 1
           fi
+      - name: Start disposable services for the live API tests
+        shell: bash
+        env:
+          PGPASSWORD: diva-ci-password
+        run: |
+          set -euo pipefail
+          # A database of its own on the CI PostgreSQL above, and the upstream
+          # image backend/qdrant/Dockerfile builds from, reachable only here.
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U vocadb -d vocadb_recommender \
+            -c 'CREATE DATABASE diva_test_api_live'
+          qdrant_container="diva-player-ci-live-qdrant-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker run --detach --name "$qdrant_container" \
+            --publish 127.0.0.1:56333:6333 --publish 127.0.0.1:56334:6334 \
+            qdrant/qdrant:v1.19.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e
+          for _ in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:56333/readyz >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$qdrant_container" || true
+          echo "::error::The disposable Qdrant did not become ready."
+          exit 1
       - name: Test API
+        env:
+          DIVA_TEST_POSTGRES_CONNECTION: Host=127.0.0.1;Port=5432;Database=diva_test_api_live;Username=vocadb;Password=diva-ci-password
+          DIVA_TEST_QDRANT_GRPC_ENDPOINT: http://127.0.0.1:56334
+          DIVA_REQUIRE_LIVE_SERVICES: '1'
         run: dotnet test backend/api/VocadbRecommender.Tests/VocadbRecommender.Tests.csproj --configuration Release --no-restore
+      - name: Remove the live API test services
+        if: ${{ always() }}
+        shell: bash
+        env:
+          PGPASSWORD: diva-ci-password
+        run: |
+          # The database contracts below see only the databases they expect.
+          psql -h 127.0.0.1 -U vocadb -d vocadb_recommender \
+            -c 'DROP DATABASE IF EXISTS diva_test_api_live WITH (FORCE)' || true
+          docker rm --force "diva-player-ci-live-qdrant-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >/dev/null 2>&1 || true
       - name: Backup payload attester trustee policy
         run: python -B scripts/test-attest-disaster-backup-payloads.py
       - name: Deployment topology contract
