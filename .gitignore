@@ -67,3 +67,6 @@ docs/
 tmp-sbc-*.sh
 .npm-cache/
 .claude/settings.local.json
+
+# Test coverage reports
+coverage/
