@@ -28,7 +28,6 @@ coverage
 test-results
 playwright-report
 scripts/.*-test-*
-scripts/.wsl-dr-deploy-test-*
 scripts/.rolling-deployment-test-*
 scripts/.quick-tunnel-sync-test-*
 scripts/.cloudflare-release-test-*

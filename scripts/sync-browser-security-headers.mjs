@@ -58,7 +58,7 @@ export const TARGETS = [
       }, text);
     },
   },
-  ...['nginx.conf', 'nginx.dr-standby.conf'].map(path => ({
+  ...['nginx.conf'].map(path => ({
     path,
     render(text, headers) {
       return Object.entries(headers).reduce((current, [name, value]) => replaceEach(

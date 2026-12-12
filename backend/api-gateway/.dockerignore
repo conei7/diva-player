@@ -1,7 +1,6 @@
 *
 !Dockerfile
 !haproxy.cfg
-!haproxy.dr-standby.cfg
 # Every file under vendor/ is pinned in alpine-packages.lock.json;
 # scripts/alpine-packages.py check fails on any other file there.
 !vendor/

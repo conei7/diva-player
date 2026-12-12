@@ -57,14 +57,6 @@ wait_slot_up() {
     return 1
 }
 
-rollback_tag_for_slot() {
-    case "$1" in
-        api_a) printf '%s\n' "$API_A_ROLLBACK_IMAGE" ;;
-        api_b) printf '%s\n' "$API_B_ROLLBACK_IMAGE" ;;
-        *) return 1 ;;
-    esac
-}
-
 old_image_for_slot() {
     case "$1" in
         api_a) printf '%s\n' "$OLD_API_A_IMAGE" ;;
