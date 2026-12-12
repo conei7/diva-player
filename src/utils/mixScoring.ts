@@ -6,6 +6,71 @@ import {
 } from './recommendationReranking';
 import { getProducerIds, type HistoryLikeEntry, type QueueScoringOptions } from './recommendationScoring';
 
+/** A liked song the taste profile offers as a seed (see services/userTasteProfile). */
+export interface MixTasteSeed {
+  song: Song;
+  weight: number;
+  kind: string;
+}
+
+export interface MixSeed {
+  songId: number;
+  weight: number;
+}
+
+/**
+ * The songs whose neighbours the mix asks the server for: the song it started from, the song
+ * playing now, and liked songs only when they share the root's producer. Liked songs by other
+ * producers brought in candidates far from the root.
+ */
+export function buildMixSeeds(currentSong: Song, rootSeed: Song | null, tasteSeeds: MixTasteSeed[]): MixSeed[] {
+  const root = rootSeed ?? currentSong;
+  const rootProducerIds = new Set(getProducerIds(root));
+  const byId = new Map<number, number>();
+  const add = (songId: number, weight: number) => {
+    byId.set(songId, Math.max(weight, byId.get(songId) ?? 0));
+  };
+  add(root.id, 1);
+  add(currentSong.id, 0.68);
+  for (const seed of tasteSeeds) {
+    if (!getProducerIds(seed.song).some(id => rootProducerIds.has(id))) continue;
+    add(seed.song.id, seed.weight * (seed.kind === 'shortTerm' ? 0.46 : 0.36));
+  }
+  return [...byId.entries()]
+    .map(([songId, weight]) => ({ songId, weight }))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 4);
+}
+
+/** A song skipped or taken out of the queue during this mix. */
+export interface MixRejection {
+  songId: number;
+  producerIds: number[];
+}
+
+/** Each song skipped in this mix lowers the other songs by its producer this much. */
+export const MIX_REJECTED_PRODUCER_PENALTY = 0.15;
+export const MIX_REJECTED_PRODUCER_PENALTY_MAX = 0.3;
+
+/**
+ * Songs by the producer of a song skipped in this mix are lowered a little for the rest of the
+ * mix: 0.15 for each such skip, at most 0.3.
+ */
+export function buildRejectedProducerPenalties(candidates: Song[], rejections: MixRejection[]): Map<number, number> {
+  const penalties = new Map<number, number>();
+  if (rejections.length === 0) return penalties;
+  for (const song of candidates) {
+    if (penalties.has(song.id)) continue;
+    const producerIds = new Set(getProducerIds(song));
+    const count = rejections.filter(rejection =>
+      rejection.songId !== song.id && rejection.producerIds.some(id => producerIds.has(id))).length;
+    if (count > 0) {
+      penalties.set(song.id, Math.min(MIX_REJECTED_PRODUCER_PENALTY_MAX, count * MIX_REJECTED_PRODUCER_PENALTY));
+    }
+  }
+  return penalties;
+}
+
 /** Liking a song adds at most this much, below one rank step of closeness to the root. */
 export const MIX_PREFERENCE_CAP = 0.3;
 
@@ -75,26 +140,36 @@ export interface MixCandidatePools {
   rootProducer: Song[];
 }
 
-/** The continuous mix's ranking: closeness to the root first, liking second, recent plays rest. */
+/**
+ * The continuous mix's ranking: closeness to the root first, liking second, recent plays rest.
+ * Songs skipped or removed in this mix stay out of it whatever their stars, and their producers
+ * are lowered a little.
+ */
 export function rerankMixCandidates(
   pools: MixCandidatePools,
-  options: RecommendationRerankOptions & { rootSeed: Song },
+  { rejections = [], ...options }: RecommendationRerankOptions & { rootSeed: Song; rejections?: MixRejection[] },
   now = Date.now(),
 ): DetailedRerankResult {
   const nearKnown = selectKnownSongsNearRoot(pools.known, options.rootSeed, [
     ...pools.rootVector,
     ...pools.rootProducer,
   ]);
+  const known = [...nearKnown, ...(pools.rediscovery ? [pools.rediscovery] : [])];
   return rerankRecommendationCandidatesDetailed({
-    known: [...nearKnown, ...(pools.rediscovery ? [pools.rediscovery] : [])],
+    known,
     hybrid: pools.hybrid,
     rootVector: pools.rootVector,
     rootProducer: pools.rootProducer,
   }, {
     ...options,
+    excludeIds: new Set([...(options.excludeIds ?? []), ...rejections.map(rejection => rejection.songId)]),
     preferenceCap: MIX_PREFERENCE_CAP,
     scoring: MIX_SCORING,
     sourceWeights: MIX_SOURCE_WEIGHTS,
     fatiguePenalties: buildListeningFatiguePenalties(options.historyEntries, now),
+    rejectedProducerPenalties: buildRejectedProducerPenalties(
+      [...known, ...pools.hybrid, ...pools.rootVector, ...pools.rootProducer],
+      rejections,
+    ),
   });
 }

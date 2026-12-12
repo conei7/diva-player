@@ -10,36 +10,40 @@ import {
 import type { ReactNode, Ref } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Link, useLocation, useNavigationType } from 'react-router';
-import CategoryChips, { type CategoryChip } from './CategoryChips';
+import CategoryChips from './CategoryChips';
 import { revealChipInRow } from './chipRow';
 import VideoGrid from './VideoGrid';
-import { PREFETCH_OBSERVER_OPTIONS } from './infiniteScroll';
-import { fetchRecommendationWindow, RECOMMENDATION_WINDOW } from '../../utils/recommendationWindow';
 import {
-  attachExternalViews,
-  filterDiscoveryEligibleSongs,
-  getAudioSimilarSongs,
-  getHomeFeed,
-  getRecommendedSongs,
-  getTrendingSongs,
-} from '../../api/vocadb';
+  APPEND_HOME_PAGE_SIZE,
+  asHomeCategoryId,
+  CATEGORIES,
+  DISCOVERY_MIN_COUNT,
+  FIRST_HOME_PAGE_SIZE,
+  HOME_CATEGORY_PREFETCH_DELAY_MS,
+  type HomeCategoryId,
+  isCurrentHistoryEntry,
+  MAX_AUTOFILL_PAGES,
+  MAX_FAVORITE_PRODUCER_REQUESTS,
+  newFeedVariation,
+  persistStartupRecommendations,
+  type PrefetchableHomeCategoryId,
+  RANKED_CATEGORIES,
+  STARTUP_POOL_SIZE,
+} from './homeFeedModel';
+import { fetchCategoryHomePage, fetchRecommendedHomePage } from './homeFeedSources';
+import { PREFETCH_OBSERVER_OPTIONS } from './infiniteScroll';
+import { attachExternalViews } from '../../api/vocadb';
 import { useHistoryStore } from '../../stores/historyStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useRatingStore } from '../../stores/ratingStore';
-import { searchSongsBackend } from '../../stores/searchStore';
 import { usePlaylistStore } from '../../stores/playlistStore';
 import { useImplicitFeedbackStore } from '../../stores/implicitFeedbackStore';
 import { useGlobalFilterStore } from '../../stores/globalFilterStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { Song } from '../../types/vocadb';
-import { getPlaylistSongs, rankKnownSongs, uniqueSongsById } from '../../utils/recommendationScoring';
+import { uniqueSongsById } from '../../utils/recommendationScoring';
 import { filterVoiceSynthSongs } from '../../utils/voiceSynthSongs';
-import { useRecommendationDebugStore } from '../../stores/recommendationDebugStore';
-import { createRankingSeed, type RankingSeed } from '../../utils/rankingRandomization';
-import {
-  rerankDisplayedSongs,
-  useRecommendationExposureStore,
-} from '../../stores/recommendationExposureStore';
+import { rerankDisplayedSongs } from '../../stores/recommendationExposureStore';
 import {
   applyDiscoveryFilter,
   applyDiscoveryFilterWithRelaxation,
@@ -54,26 +58,19 @@ import {
   recordPerformanceMetric,
   type PerformanceSegment,
 } from '../../utils/performanceMetrics';
-import { selectRotatingWindow } from '../../utils/pageWindow';
-import { interleaveUniqueSongs, selectRecentProducerIds } from '../../utils/recentProducers';
+import { selectRecentProducerIds } from '../../utils/recentProducers';
 import { isDeterministicHomeRankingCategory } from '../../utils/homeRanking';
 import { formatTrendingReason } from '../../utils/trendingReason';
 import { formatWeeklyRankingReason } from '../../utils/weeklyRankingReason';
 import { excludeHiddenSongs, useHiddenSongStore } from '../../stores/hiddenSongStore';
 import { selectStartupSongs } from '../../utils/startupRecommendations';
-import { deferRecentlyShown, selectRecentlyShown } from '../../utils/recentlyShownSongs';
+import { deferRecentlyShown } from '../../utils/recentlyShownSongs';
 import { getProgressiveWindow } from '../../utils/progressiveWindow';
-import {
-  homeRecommendationPools,
-  rerankHomeRecommendationsPreferringUnseen,
-} from '../../utils/homeRecommendationPools';
 import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
 import {
   loadRecentPlayedAtBySongId,
   loadStartupRecommendationSnapshot,
-  saveStartupRecommendationSnapshot,
-  type StartupRecommendationSnapshot,
 } from '../../services/historyDatabase';
 import {
   clearHomeFeedSnapshot,
@@ -87,142 +84,7 @@ import { InfoTip } from '../ui/InfoTip';
 import { InlineNotice } from '../ui/InlineNotice';
 import { ErrorIcon, MusicNoteIcon, PersonStarIcon, SpinnerIcon } from '../ui/icons';
 
-export type HomeCategoryId =
-  | 'recommended'
-  | 'ranking'
-  | 'popular'
-  | 'pace'
-  | 'trending'
-  | 'recent'
-  | 'deep'
-  | 'history_based'
-  | 'favorite_producers';
-
-type PrefetchableHomeCategoryId = Exclude<HomeCategoryId, 'recommended'>;
-
-const CATEGORIES: CategoryChip[] = [
-  { id: 'recommended', label: 'おすすめ' },
-  { id: 'recent', label: '新着' },
-  { id: 'ranking', label: 'ランキング' },
-  { id: 'popular', label: '人気' },
-  { id: 'pace', label: '伸びている曲' },
-  { id: 'trending', label: '急上昇' },
-  { id: 'deep', label: '隠れた名曲' },
-  { id: 'history_based', label: '最近聴いたP' },
-  { id: 'favorite_producers', label: 'フォロー中' },
-];
-
-/** Feeds shown as rankings: their thumbnails carry the position. */
-const RANKED_CATEGORIES = new Set<HomeCategoryId>(['ranking', 'popular', 'pace', 'trending']);
-
-const PAGE_SIZE = 24;
-// The first page fills about two screens of tiles; public/startup.js requests the same first page.
-const FIRST_HOME_PAGE_SIZE = 24;
-const APPEND_HOME_PAGE_SIZE = 36;
-/**
- * Below this many songs after the filters, the feed relaxes them (once the source is exhausted) and
- * leaves loading more to the bounded auto-fill instead of infinite scroll. Independent of the page size.
- */
-const DISCOVERY_MIN_COUNT = 12;
-const STARTUP_POOL_SIZE = PAGE_SIZE * 2;
-const MAX_FAVORITE_PRODUCER_REQUESTS = 4;
-const MAX_AUTOFILL_PAGES = 2;
-const HOME_CATEGORY_PREFETCH_DELAY_MS = 500;
-
-function asHomeCategoryId(id: string): HomeCategoryId {
-  return CATEGORIES.some(category => category.id === id)
-    ? (id as HomeCategoryId)
-    : 'recommended';
-}
-
-/**
- * A cold recommendation can take the SBC many seconds. The page does not wait longer than this:
- * it shows the other sources now, and the request keeps running to fill the cache, so the next
- * page (or the next visit) gets the recommendations.
- */
-const HOME_RECOMMENDATION_WAIT_MS = 4_000;
-
-function settleWithin(promise: Promise<Song[]>, waitMs = HOME_RECOMMENDATION_WAIT_MS): Promise<Song[]> {
-  return new Promise(resolve => {
-    const timer = setTimeout(() => resolve([]), waitMs);
-    promise.then(
-      songs => { clearTimeout(timer); resolve(songs); },
-      () => { clearTimeout(timer); resolve([]); },
-    );
-  });
-}
-
-/**
- * Home's seed choice: favourite-like known songs first (rated 3+, finished twice, or saved),
- * then the latest plays. The playing song is never a seed.
- */
-function selectHomeSeedIds(
-  rankedKnown: readonly { song: Song }[],
-  entries: readonly { song: Song }[],
-  currentSong: Song | null,
-  ratings: Record<string, number>,
-  implicitFeedback: Record<string, { manualCompleteCount?: number } | undefined>,
-  playlistSongIds: ReadonlySet<number>,
-  limits: { preference: number; recentWindow: number; recent: number },
-): number[] {
-  const preference = rankedKnown
-    .filter(item => {
-      const rating = ratings[String(item.song.id)] ?? 0;
-      const manualCompletes = implicitFeedback[String(item.song.id)]?.manualCompleteCount ?? 0;
-      return rating >= 3 || manualCompletes >= 2 || playlistSongIds.has(item.song.id);
-    })
-    .slice(0, limits.preference)
-    .map(item => item.song.id);
-  const recent = uniqueSongsById(entries.slice(0, limits.recentWindow).map(entry => entry.song))
-    .filter(song => song.id !== currentSong?.id)
-    .slice(0, limits.recent)
-    .map(song => song.id);
-  return [...new Set([...preference, ...recent])];
-}
-
-function persistStartupRecommendations(songs: Song[]): void {
-  const snapshot: StartupRecommendationSnapshot = {
-    version: 3,
-    savedAt: Date.now(),
-    songs: songs.slice(0, STARTUP_POOL_SIZE),
-  };
-  void saveStartupRecommendationSnapshot(snapshot).catch(() => {
-    // Private browsing retains the normal fresh recommendation path.
-  });
-}
-
-interface FeedVariation {
-  /** The history entry (location.key) it was made for. */
-  entryKey: string;
-  seed: RankingSeed;
-  /** Songs on screen in the five minutes before the entry opened (selectRecentlyShown). */
-  recentlyShown: ReadonlyMap<number, number>;
-}
-
-/**
- * Each new Home entry (reload, the logo, ホーム) gets its own seed and the songs shown in the last
- * five minutes, so its feeds open with other songs. Chips and later pages keep them while the feed
- * stays open, and the songs it shows meanwhile do not move it. Back restores the list it showed as
- * it was; the remounted feed makes a new variation for what it loads next.
- */
-function newFeedVariation(entryKey: string): FeedVariation {
-  return {
-    entryKey,
-    seed: createRankingSeed(),
-    recentlyShown: selectRecentlyShown(useRecommendationExposureStore.getState().entries, Date.now()),
-  };
-}
-
-/**
- * True while the browser's current history entry is still the one with this router key. A
- * navigation changes the entry (pushState / popstate) before the old page unmounts.
- */
-function isCurrentHistoryEntry(locationKey: string): boolean {
-  const state: unknown = window.history.state;
-  const key = state && typeof state === 'object' ? (state as Record<string, unknown>).key : undefined;
-  // The router calls the first entry of a tab 'default' (its history.state has no key).
-  return (typeof key === 'string' && key ? key : 'default') === locationKey;
-}
+export type { HomeCategoryId } from './homeFeedModel';
 
 export interface HomeFeedHandle {
   /**
@@ -384,240 +246,29 @@ export default function HomeFeed({ ref, belowShelves, intro }: HomeFeedProps) {
 
   if (activeCategory !== 'recommended' && startupSongs.length > 0) setStartupSongs([]);
 
-  const fetchRecommendedHomeSongs = useCallback(async (pageNum: number) => {
-    const { start, count } = getProgressiveWindow(pageNum, FIRST_HOME_PAGE_SIZE, APPEND_HOME_PAGE_SIZE);
-    const excludeIds = new Set<number>();
-    if (currentSong?.id) excludeIds.add(currentSong.id);
-    sourceSongIdsRef.current.forEach(id => excludeIds.add(id));
+  const fetchRecommendedHomeSongs = useCallback((pageNum: number) => fetchRecommendedHomePage({
+    pageNum,
+    currentSong,
+    entries,
+    favoriteProducers,
+    playlists,
+    ratings,
+    implicitFeedback,
+    sourceSongIds: sourceSongIdsRef.current,
+    variation: () => feedVariationRef.current,
+    recentSongs: songs.slice(-12),
+  }), [currentSong, entries, favoriteProducers, playlists, ratings, implicitFeedback, songs]);
 
-    const favoriteProducerWindow = selectRotatingWindow(
-      favoriteProducers,
-      pageNum,
-      2,
-    );
-    // Popular and favourite-producer pages depend on nothing personal: they start right away,
-    // alongside the eligibility check and the recommendations below.
-    const favoritePromise = Promise.all(favoriteProducerWindow.map(producer =>
-      searchSongsBackend({
-        artistIds: [producer.id],
-        sort: 'FavoritedTimes',
-        sortOrder: 'desc',
-        start,
-        maxResults: count,
-        discoveryOnly: true,
-        compactCards: true,
-      })
-        .then(result => result.items)
-        .catch(() => [] as Song[]),
-    ));
-    const popularPromise = searchSongsBackend({
-      sort: 'FavoritedTimes',
-      sortOrder: 'desc',
-      maxResults: count,
-      start,
-      discoveryOnly: true,
-      compactCards: true,
-    });
-
-    const localPlaylistSongs = getPlaylistSongs(playlists);
-    const knownCandidates = uniqueSongsById([
-      ...entries.map(entry => entry.song),
-      ...localPlaylistSongs,
-    ]);
-    // The first page asks the server for eligibility, seeds and their recommendation windows in
-    // one round trip; it primes the caches the calls below read. Seeds are proposed in the same
-    // order as the selection below, so the server's first eligible ones are the same songs.
-    const homeFeed = pageNum === 0
-      ? await getHomeFeed({
-          knownIds: knownCandidates.map(song => song.id),
-          seedCandidates: selectHomeSeedIds(
-            rankKnownSongs(entries, localPlaylistSongs, ratings, new Set(currentSong ? [currentSong.id] : []), implicitFeedback),
-            entries,
-            currentSong,
-            ratings,
-            implicitFeedback,
-            new Set(localPlaylistSongs.map(song => song.id)),
-            { preference: 6, recentWindow: 8, recent: 4 },
-          ),
-          window: RECOMMENDATION_WINDOW,
-        })
-      : null;
-    const eligibleKnownSongs = await filterDiscoveryEligibleSongs(knownCandidates);
-    const eligibleKnownIds = new Set(eligibleKnownSongs.map(song => song.id));
-    const eligibleEntries = entries.filter(entry => eligibleKnownIds.has(entry.song.id));
-    const eligiblePlaylists = playlists.map(playlist => ({
-      ...playlist,
-      songs: playlist.songs.filter(song => eligibleKnownIds.has(song.id)),
-    }));
-    const playlistSongs = getPlaylistSongs(eligiblePlaylists);
-    const playlistSongIds = new Set(playlistSongs.map(song => song.id));
-    const rankedKnown = rankKnownSongs(
-      eligibleEntries,
-      playlistSongs,
-      ratings,
-      new Set(currentSong ? [currentSong.id] : []),
-      implicitFeedback,
-    );
-    const knownSongs = rankedKnown.map(item => item.song).filter(song => !excludeIds.has(song.id));
-
-    const seedIds = selectHomeSeedIds([], eligibleEntries, currentSong, ratings, implicitFeedback, playlistSongIds, { preference: 0, recentWindow: 5, recent: 2 });
-    const preferenceSeedIds = selectHomeSeedIds(rankedKnown, [], null, ratings, implicitFeedback, playlistSongIds, { preference: 3, recentWindow: 0, recent: 0 });
-
-    const discoverySeedIds = homeFeed?.seeds ?? [...new Set([...preferenceSeedIds, ...seedIds])].slice(0, 2);
-    const audioSeedIds = discoverySeedIds.slice(0, 1);
-
-    // Use personal discovery on the first page as well. Each source advances
-    // by the same window it actually requests, rather than skipping 24/36 hits
-    // after fetching only eight.
-    const optionalSources = Promise.all([
-          Promise.all(discoverySeedIds.map(seedId =>
-            settleWithin(fetchRecommendationWindow(window => getRecommendedSongs(seedId, window.count, 0.0, ratings, window.start), start, count))
-          )),
-          Promise.all(audioSeedIds.map(seedId =>
-            settleWithin(fetchRecommendationWindow(window => getAudioSimilarSongs(seedId, window.count, window.start), start, count))
-          )),
-          favoritePromise,
-        ]);
-    const [popularOutcome, optionalResults] = await Promise.all([
-      popularPromise.then(result => ({ result, error: null as unknown }), error => ({ result: null, error })),
-      optionalSources,
-    ]);
-    const popularSongs = popularOutcome.result?.items ?? [];
-    const [seedResults, audioResults, favoriteResults] = optionalResults;
-    const hybridCandidates = uniqueSongsById([
-      ...favoriteResults.flat(),
-      ...seedResults.flat(),
-    ]);
-    const audioCandidates = uniqueSongsById(audioResults.flat());
-    const eligibleDiscoverySongs = await filterDiscoveryEligibleSongs(uniqueSongsById([
-      ...hybridCandidates,
-      ...audioCandidates,
-    ]));
-    const eligibleDiscoveryIds = new Set(eligibleDiscoverySongs.map(song => song.id));
-
-    if (popularOutcome.error && eligibleDiscoverySongs.length === 0) throw popularOutcome.error;
-    // Ratings are seeds and supporting evidence, not an entire page of saved
-    // five-star songs. Keep room for unheard candidates throughout the feed.
-    const knownIds = new Set([
-      ...entries.map(entry => entry.song.id), ...playlistSongIds,
-      ...Object.keys(ratings).map(Number), ...Object.keys(implicitFeedback).map(Number),
-    ]);
-    const detailed = rerankHomeRecommendationsPreferringUnseen(homeRecommendationPools(
-      knownSongs,
-      hybridCandidates.filter(song => eligibleDiscoveryIds.has(song.id)),
-      audioCandidates.filter(song => eligibleDiscoveryIds.has(song.id)),
-      popularSongs, knownIds, count,
-    ), {
-      total: count,
-      historyEntries: eligibleEntries,
-      playlists: eligiblePlaylists,
-      ratings,
-      implicitFeedback,
-      excludeIds,
-      rankingSeed: feedVariationRef.current.seed,
-      explorationStrength: 0.055,
-      exposureEntries: useRecommendationExposureStore.getState().entries,
-      favoriteProducerIds: new Set(favoriteProducers.map(producer => producer.id)),
-      recentSongs: songs.slice(-12),
-    }, feedVariationRef.current.recentlyShown);
-    const mixed = detailed.ranked;
-    const result = mixed.map(item => item.song);
-    useRecommendationDebugStore.getState().recordSnapshot({
-      id: `${Date.now()}-home-${pageNum}`,
-      surface: 'home',
-      generatedAt: Date.now(),
-      rankingSeed: feedVariationRef.current.seed,
-      seedSongIds: [...seedIds, ...preferenceSeedIds],
-      familiarityBias: 0,
-      candidateCount: detailed.trace.length,
-      selectedCount: detailed.ranked.length,
-      trace: detailed.trace,
-    });
-    return {
-      items: result,
-      reasons: Object.fromEntries(mixed.map(item => [item.song.id, item.reason])),
-      hasMore: popularSongs.length >= count
-        || optionalResults.some(results => results.some(items => items.length >= count))
-        || knownSongs.length > Math.max(1, Math.floor(count / 2)),
-    };
-  }, [currentSong, entries, favoriteProducers, playlists, ratings, implicitFeedback, songs]);
-
-  const fetchPrefetchableHomeSongs = useCallback(async (
+  const fetchPrefetchableHomeSongs = useCallback((
     category: PrefetchableHomeCategoryId,
     pageNum: number,
     priority: 'foreground' | 'background' = 'foreground',
-  ): Promise<Song[]> => {
-    const { start, count } = getProgressiveWindow(pageNum, FIRST_HOME_PAGE_SIZE, APPEND_HOME_PAGE_SIZE);
-    switch (category) {
-      case 'ranking':
-        return getTrendingSongs(7, count, start, 'weekly', 0, globalFilterSettings, priority);
-      case 'popular':
-        return getTrendingSongs(30, count, start, 'alltime', 0, globalFilterSettings, priority);
-      case 'pace':
-        return getTrendingSongs(30, count, start, 'pace', 0, globalFilterSettings, priority);
-      case 'trending':
-        return getTrendingSongs(7, count, start, 'surge', 0, globalFilterSettings, priority);
-      case 'recent':
-        return getTrendingSongs(30, count, start, 'recent', 0, globalFilterSettings, priority);
-      case 'deep':
-        // The API's canonical seed-0 pool is kept hot with the other Home
-        // feeds. Client-side exposure reranking below still varies its order
-        // per page view, without making a new SQL/cache variant block the tab.
-        return getTrendingSongs(30, count, start, 'deep', 0, globalFilterSettings, priority);
-      case 'history_based': {
-        const recentSongIds = new Set(entries.slice(0, 50).map(entry => entry.song.id));
-        if (recentProducerIds.length > 0) {
-          const producerWindow = selectRotatingWindow(recentProducerIds, pageNum, 4);
-          const producerResults = await Promise.all(producerWindow.map(producerId =>
-            searchSongsBackend({
-              anyArtistIds: [producerId],
-              sort: 'FavoritedTimes',
-              sortOrder: 'desc',
-              maxResults: Math.min(12, count),
-              start,
-              discoveryOnly: true,
-              compactCards: true,
-              priority,
-            }).then(searchResult => searchResult.items).catch(() => [] as Song[]),
-          ));
-          const interleaved = interleaveUniqueSongs(producerResults, recentSongIds, PAGE_SIZE);
-          if (interleaved.length > 0) return interleaved;
-        }
-
-        const fallback = await searchSongsBackend({
-          sort: 'FavoritedTimes',
-          sortOrder: 'desc',
-          maxResults: count,
-          start,
-          discoveryOnly: true,
-          compactCards: true,
-          priority,
-        });
-        return fallback.items;
-      }
-      case 'favorite_producers': {
-        if (favoriteProducers.length === 0) return [];
-        const favoriteProducerWindow = selectRotatingWindow(
-          favoriteProducers,
-          pageNum,
-          MAX_FAVORITE_PRODUCER_REQUESTS,
-        );
-        const producerResults = await Promise.all(favoriteProducerWindow.map(producer =>
-          searchSongsBackend({
-            artistIds: [producer.id],
-            sort: 'FavoritedTimes',
-            sortOrder: 'desc',
-            start,
-            maxResults: Math.min(12, count),
-            discoveryOnly: true,
-            compactCards: true,
-            priority,
-          }).then(result => result.items).catch(() => [] as Song[]),
-        ));
-        return uniqueSongsById(producerResults.flat()).slice(0, count);
-      }
-    }
-  }, [entries, favoriteProducers, globalFilterSettings, recentProducerIds]);
+  ): Promise<Song[]> => fetchCategoryHomePage(category, pageNum, priority, {
+    entries,
+    favoriteProducers,
+    globalFilterSettings,
+    recentProducerIds,
+  }), [entries, favoriteProducers, globalFilterSettings, recentProducerIds]);
 
   const loadPrefetchableHomeSongs = useCallback((
     category: PrefetchableHomeCategoryId,
