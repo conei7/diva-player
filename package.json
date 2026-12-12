@@ -25,7 +25,6 @@
     "test:browser-security-headers": "node scripts/test-browser-security-headers.mjs",
     "package:cloudflare-release": "node scripts/cloudflare-release-artifact.mjs package",
     "verify:cloudflare-release": "node scripts/cloudflare-release-artifact.mjs verify",
-    "test:runtime-health": "node scripts/test-runtime-health-collector.mjs",
     "test:runtime-health:python": "python -B scripts/test-runtime-health-collector.py",
     "test:public-health-notifications": "node --test scripts/test-notify-public-health.mjs",
     "test:rate-limit-contract": "node scripts/test-rate-limit-contract.mjs",

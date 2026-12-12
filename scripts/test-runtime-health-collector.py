@@ -9,7 +9,6 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import threading
 import types
@@ -973,7 +972,7 @@ class RuntimeHealthCollectorContractTests(unittest.TestCase):
             )
             self.assertEqual(history, [latest])
 
-    def test_key_json_shapes_match_javascript_reference(self) -> None:
+    def test_key_json_shapes_match_recorded_reference(self) -> None:
         fixture = {
             "dockerStats": "\n".join(
                 [
@@ -1009,37 +1008,13 @@ class RuntimeHealthCollectorContractTests(unittest.TestCase):
             ),
             "snapshot": self.base_snapshot,
         }
-        module_url = COLLECTOR_PATH.with_suffix(".mjs").resolve().as_uri()
-        javascript = f"""
-import {{
-  evaluateRuntimeSnapshot,
-  parseContainerHealth,
-  parseDockerStats,
-  parseHaProxyStats,
-  parseHostMemory,
-  parsePostgresActivity,
-}} from {json.dumps(module_url)};
-let input = '';
-for await (const chunk of process.stdin) input += chunk;
-const fixture = JSON.parse(input);
-process.stdout.write(JSON.stringify({{
-  dockerStats: parseDockerStats(fixture.dockerStats),
-  containerHealth: parseContainerHealth(fixture.containerHealth),
-  postgres: parsePostgresActivity(fixture.postgres),
-  haproxy: parseHaProxyStats(fixture.haproxy),
-  hostMemory: parseHostMemory(fixture.meminfo, fixture.vmstat, fixture.pressure),
-  evaluated: evaluateRuntimeSnapshot(fixture.snapshot),
-}}));
-"""
-        reference_process = subprocess.run(
-            ["node", "--input-type=module", "--eval", javascript],
-            input=json.dumps(fixture),
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=True,
+        # The retired JavaScript collector produced these values from this
+        # fixture. The Python collector keeps the same JSON shapes.
+        reference = json.loads(
+            Path(__file__).with_name("runtime-health-collector-reference.json").read_text(
+                encoding="utf-8"
+            )
         )
-        reference = json.loads(reference_process.stdout)
         python_result = {
             "dockerStats": COLLECTOR.parse_docker_stats(fixture["dockerStats"]),
             "containerHealth": COLLECTOR.parse_container_health(
