@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { readOperatorSource } from './sbc-operator-source.mjs';
 
 const normalizeNewlines = text => text.replaceAll('\r\n', '\n');
 
@@ -82,7 +84,7 @@ const [
   readFile(new URL('../backend/docker-compose.yml', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api-gateway/haproxy.cfg', import.meta.url), 'utf8'),
   readFile(new URL('../nginx.conf', import.meta.url), 'utf8'),
-  readFile(new URL('./deploy-sbc-api-rolling.sh', import.meta.url), 'utf8'),
+  readOperatorSource(fileURLToPath(new URL('./deploy-sbc-api-rolling.sh', import.meta.url))),
   readFile(new URL('../backend/api/VocadbRecommender/Program.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/QdrantBridgeProbeTokenStore.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/RecommendationPublicationMiddleware.cs', import.meta.url), 'utf8'),
@@ -129,7 +131,7 @@ const [
   readFile(new URL('../functions/[[path]].js', import.meta.url), 'utf8'),
   readFile(new URL('./start-dev-sbc.ps1', import.meta.url), 'utf8'),
   readFile(new URL('./probe-api-bulkhead.mjs', import.meta.url), 'utf8'),
-  readFile(new URL('./harden-sbc-stateful-services.sh', import.meta.url), 'utf8'),
+  readOperatorSource(fileURLToPath(new URL('./harden-sbc-stateful-services.sh', import.meta.url))),
   readFile(new URL('./attest-disaster-backup-payloads.py', import.meta.url), 'utf8'),
   readFile(new URL('../backend/qdrant/Dockerfile', import.meta.url), 'utf8'),
 ])).map(normalizeNewlines);

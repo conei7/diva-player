@@ -433,6 +433,11 @@ verify_release_sources_unchanged() {
         backend/database/.dockerignore backend/database/Dockerfile.pgvector \
         backend/database/Dockerfile.migrate backend/database/schema.sql \
         scripts/harden-sbc-stateful-services.sh scripts/attest-disaster-backup-payloads.py \
+        scripts/sbc-hardening/state-and-pipeline-runtime.sh scripts/sbc-hardening/image-scan.sh \
+        scripts/sbc-hardening/commands-and-git.sh scripts/sbc-hardening/containers.sh \
+        scripts/sbc-hardening/backup-and-bridge.sh scripts/sbc-hardening/pipeline-writers.sh \
+        scripts/sbc-hardening/stateful-runtime.sh scripts/sbc-hardening/qdrant-controller.sh \
+        scripts/sbc-hardening/promotion.sh \
         scripts/sbc-qdrant-storage-upgrade.py scripts/wsl-dr-api-bridge-receipt.py \
         scripts/sbc-api-bridge-consumption.py \
         scripts/validate-container-image-scan.py \
@@ -443,6 +448,11 @@ verify_release_sources_unchanged() {
         backend/database/Dockerfile.migrate backend/database/schema.sql \
         backend/docker-compose.yml \
         scripts/harden-sbc-stateful-services.sh scripts/attest-disaster-backup-payloads.py \
+        scripts/sbc-hardening/state-and-pipeline-runtime.sh scripts/sbc-hardening/image-scan.sh \
+        scripts/sbc-hardening/commands-and-git.sh scripts/sbc-hardening/containers.sh \
+        scripts/sbc-hardening/backup-and-bridge.sh scripts/sbc-hardening/pipeline-writers.sh \
+        scripts/sbc-hardening/stateful-runtime.sh scripts/sbc-hardening/qdrant-controller.sh \
+        scripts/sbc-hardening/promotion.sh \
         scripts/sbc-qdrant-storage-upgrade.py scripts/wsl-dr-api-bridge-receipt.py \
         scripts/sbc-api-bridge-consumption.py \
         scripts/validate-container-image-scan.py; do

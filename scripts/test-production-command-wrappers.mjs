@@ -4,11 +4,11 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readOperatorSource } from './sbc-operator-source.mjs';
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
-const deploymentSource = await readFile(
+const deploymentSource = await readOperatorSource(
   join(scriptsDirectory, 'deploy-sbc-api-rolling.sh'),
-  'utf8',
 );
 const creatorStartMarker = [
   '        /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin \\\n',

@@ -397,6 +397,9 @@ PIPELINE_GITHUB_SSH_IDENTITY=""
 GITHUB_HOST_KEY_FILE_IDENTITY=""
 GITHUB_HOST_KEY_FILE_OWNED=false
 
+# The functions are kept in scripts/sbc-hardening/. Each file is sourced where
+# its functions used to be, so the shell defines them in the same order as
+# when this was one file. The files only define functions.
 . "$ROOT_DIR/scripts/sbc-hardening/state-and-pipeline-runtime.sh"
 
 . "$ROOT_DIR/scripts/sbc-hardening/image-scan.sh"

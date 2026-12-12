@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from sbc_operator_source import read_operator_source
+
 
 def module(name, filename):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
@@ -115,7 +117,7 @@ class CacheRetentionTests(unittest.TestCase):
             self.assertEqual(rows[0]['protectedReason'], 'latest-terminal-cache')
 
     def test_failure_retention_hook_requires_successful_recovery(self):
-        source = Path(__file__).with_name('deploy-sbc-api-rolling.sh').read_text()
+        source = read_operator_source(Path(__file__).with_name('deploy-sbc-api-rolling.sh'))
         hook = source[source.index('    if [ "$TEST_MODE" != "1" ] && [ "$recovery_result" -eq 0 ]'):]
         hook = hook[:hook.index('    exit "$original_exit_code"')]
         self.assertIn('"$SOURCE_SNAPSHOT_CAPTURED" = "true"', hook)
@@ -153,7 +155,7 @@ class CapacityMonitoringTests(unittest.TestCase):
         for invalid in [-1, 0, None, True]:
             with self.assertRaises(RuntimeError):
                 cache.build_capacity_budget(invalid, 50 * gib, [])
-        source = Path(__file__).with_name('deploy-sbc-api-rolling.sh').read_text()
+        source = read_operator_source(Path(__file__).with_name('deploy-sbc-api-rolling.sh'))
         self.assertIn('--check-build-capacity --parent-lock', source)
         self.assertIn('fail "Build capacity preflight failed;', source)
 

@@ -549,6 +549,9 @@ if ! prepare_deployment_state_root; then
 fi
 STATE_ROOT_ID=$(stat -c '%d:%i' "$STATE_ROOT") || exit 1
 
+# The functions are kept in scripts/sbc-rolling/. Each file is sourced where
+# its functions used to be, so the shell defines them in the same order as
+# when this was one file. The files only define functions.
 . "$ROOT_DIR/scripts/sbc-rolling/state.sh"
 
 . "$ROOT_DIR/scripts/sbc-rolling/cleanup.sh"

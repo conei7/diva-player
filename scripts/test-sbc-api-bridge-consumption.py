@@ -14,6 +14,8 @@ import tempfile
 from contextlib import redirect_stdout
 from pathlib import Path
 
+from sbc_operator_source import read_operator_source
+
 
 HELPER = Path(__file__).with_name("sbc-api-bridge-consumption.py")
 HARDENER = Path(__file__).with_name("harden-sbc-stateful-services.sh")
@@ -561,7 +563,7 @@ def exercise_completed_boundary(module) -> None:
 
 
 def exercise_calibration_status_contract(module) -> None:
-    hardener = HARDENER.read_text(encoding="utf-8")
+    hardener = read_operator_source(HARDENER)
     assert (
         "record_state image_scan.status "
         + module.CURRENT_CALIBRATION_IMAGE_SCAN_STATUS
