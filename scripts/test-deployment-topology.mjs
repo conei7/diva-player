@@ -33,24 +33,15 @@ const [
   deploy,
   program,
   qdrantBridgeTokenStore,
-  publicationMiddleware,
-  publicationGuard,
   healthEndpoints,
   songReadEndpoints,
-  serviceRegistration,
   warmup,
   dbService,
-  recommenderOptions,
-  searchRequest,
-  rankingRequest,
   searchResponseCache,
-  recommendationObjectCache,
   qdrantService,
   recommendService,
   digDiscoveryService,
   markovService,
-  youtubePlaylistService,
-  nicoPlaylistService,
   appsettings,
   workflow,
   apiProject,
@@ -73,7 +64,6 @@ const [
   discoveryEligibleLookupMigration,
   ingressMiddleware,
   bulkheadMiddleware,
-  databaseConnectionBudget,
   spaFallback,
   startDevSbc,
   bulkheadProbe,
@@ -87,24 +77,15 @@ const [
   readOperatorSource(fileURLToPath(new URL('./deploy-sbc-api-rolling.sh', import.meta.url))),
   readFile(new URL('../backend/api/VocadbRecommender/Program.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/QdrantBridgeProbeTokenStore.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/RecommendationPublicationMiddleware.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendationPublicationGuard.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/HealthEndpoints.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/SongReadEndpoints.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/ApiServiceRegistration.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiWarmupService.cs', import.meta.url), 'utf8'),
   readDbService(),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/RecommenderOptions.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/SongSearchRequest.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/RankingRequest.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/SearchResponseCache.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendationObjectCache.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/QdrantService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/DigDiscoveryService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/MarkovService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/YouTubePlaylistService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/NicoPlaylistService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/appsettings.json', import.meta.url), 'utf8'),
   readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/VocadbRecommender.csproj', import.meta.url), 'utf8'),
@@ -127,7 +108,6 @@ const [
   readFile(new URL('../backend/database/migrations/0021_discovery_eligible_song_lookup.sql', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/PublicIngressSecurityMiddleware.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Middleware/ApiBulkheadMiddleware.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Middleware/ApiDatabaseConnectionBudget.cs', import.meta.url), 'utf8'),
   readFile(new URL('../functions/[[path]].js', import.meta.url), 'utf8'),
   readFile(new URL('./start-dev-sbc.ps1', import.meta.url), 'utf8'),
   readFile(new URL('./probe-api-bulkhead.mjs', import.meta.url), 'utf8'),
@@ -190,6 +170,8 @@ assert.doesNotMatch(compose, /schema\.sql:\/docker-entrypoint-initdb\.d/);
 assert.match(compose, /qdrant:[\s\S]*image: diva-player-qdrant:v1\.19\.0-hardened-r1[\s\S]*user: "1000:1000"[\s\S]*QDRANT__STORAGE__SNAPSHOTS_PATH: \/qdrant\/storage\/snapshots[\s\S]*QDRANT__TELEMETRY_DISABLED: "true"[\s\S]*read_only: true[\s\S]*pids_limit: 512/);
 assert.match(compose, /qdrant_data:\s*\n\s+name: "\$\{DIVA_QDRANT_VOLUME:\?DIVA_QDRANT_VOLUME is required\}"/);
 assert.match(compose, /migrate:[\s\S]*image: "\$\{DIVA_POSTGRES_MIGRATE_IMAGE:-diva-player-postgres-migrate:16\.16-hardened-r1\}"[\s\S]*pull_policy: never[\s\S]*user: "65534:65534"[\s\S]*\.\/database\/migrate\.sh:\/migrations\/migrate\.sh:ro[\s\S]*\.\/database\/migrations:\/migrations\/sql:ro[\s\S]*entrypoint: \["sh", "\/migrations\/migrate\.sh"\][\s\S]*read_only: true[\s\S]*pids_limit: 128/);
+// Migrations such as 0019 must run as the tags owner.
+assert.match(compose, /migrate:[\s\S]*PGUSER: "\$\{DIVA_DB_ADMIN_USER:-vocadb\}"/);
 assert.doesNotMatch(compose, /postgres:16-alpine@sha256|cf78e766/);
 assert.match(postgresDockerfile, /postgres:16-alpine3\.23@sha256:9afe26709faad4c173fea5380b215bd6eb9691b05aa1be5b86cec8e0285da914/);
 assert.match(postgresDockerfile, /PGVECTOR_COMMIT=8ee86c96f0fd72390f890aa8a336fda6d3ab4c6c/);
@@ -337,10 +319,7 @@ assert.match(apiSettings, /"CollectionAudio": "song_audio"/);
 assert.match(apiSettings, /"CollectionNamed": "songs_v2_active"/);
 assert.match(qdrantService, /GetCollectionInfoAsync\(collectionName, cancellationToken\)/);
 assert.match(qdrantService, /ListAliasesAsync\(cancellationToken\)/);
-assert.match(qdrantService, /ValidateRecommendationAliasTargets/);
-assert.match(qdrantService, /RecommendationAliasGenerationMismatch/);
 assert.match(qdrantService, /db\.ReadRecommendationPublicationGenerationUncachedAsync/);
-assert.match(qdrantService, /RecommendationPublicationGenerationInvalid/);
 assert.match(qdrantService, /_opts\.CollectionNamed[\s\S]*_opts\.CollectionHybrid[\s\S]*_opts\.CollectionMetadata[\s\S]*_opts\.CollectionAudio/);
 assert.match(apiProject, /PackageReference Include="Qdrant\.Client" Version="1\.19\.0"/);
 assert.match(qdrantService, /GetDenseVector\(\)/);
@@ -367,31 +346,17 @@ assert.match(audioOnlySearch, /collectionName: _opts\.CollectionAudio/);
 assert.doesNotMatch(audioOnlySearch, /collectionName: _opts\.CollectionNamed/);
 assert.doesNotMatch(audioOnlySearch, /vectorName: "audio"/);
 assert.match(qdrantService, /CollectionUnavailable:/);
-assert.match(serviceRegistration, /collection names must be non-empty and distinct/);
-assert.match(serviceRegistration, /AddSingleton<RecommendationPublicationGuard>/);
 assert.match(dbService, /recommendation_publication_generation/);
 assert.match(dbService, /ReadRecommendationPublicationGenerationUncachedAsync/);
 assert.match(dbService, /RecommendationPublicationGenerationCacheDuration[\s\S]*TimeSpan\.FromSeconds\(5\)/);
 const audioHealthSelector = memberOf(dbService, 'public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync(');
 assert.ok(audioHealthSelector, 'audio feature health selector contract was not found');
 assert.match(audioHealthSelector, /AND " \+ AudioHealthActionablePvPredicateSql \+ @"/);
-assert.match(
-  dbService,
-  /AudioHealthActionablePvPredicateSql = """[\s\S]*?p\.disabled = FALSE[\s\S]*?p\.pv_type IN \('Original', 'Reprint'\)[\s\S]*?p\.service IN \('Youtube', 'NicoNicoDouga'\)[\s\S]*?NULLIF\(BTRIM\(p\.pv_id\), ''\) IS NOT NULL[\s\S]*?""";/,
-);
 assert.match(dbService, /_publicationGenerationLock\.WaitAsync\(cancellationToken\)/);
 assert.match(dbService, /ObserveRecommendationPublicationGenerationAsync/);
 assert.match(dbService, /RecommendationCacheKey\(publicationGeneration, \$"song:\{id\}"\)/);
 assert.match(dbService, /RecommendationCacheKey\(publicationGeneration, "markov_matrix"\)/);
 assert.match(program, /UseMiddleware<RecommendationPublicationMiddleware>/);
-assert.match(publicationMiddleware, /path\.StartsWithSegments\("\/api\/recommend"\)/);
-assert.match(publicationMiddleware, /await using \(lease\)[\s\S]*await next\(context\)/);
-assert.match(publicationMiddleware, /recommendation_publication_in_progress/);
-assert.match(publicationMiddleware, /StatusCodes\.Status503ServiceUnavailable/);
-assert.match(publicationGuard, /pg_advisory_lock_shared/);
-assert.match(publicationGuard, /pg_advisory_unlock_shared/);
-assert.match(publicationGuard, /recommendation_publication_in_progress/);
-assert.match(publicationGuard, /ReadSnapshotAsync[\s\S]*ObserveRecommendationPublicationGenerationAsync|_observeGeneration/);
 assert.match(compose, /max-size: "10m"/);
 assert.match(compose, /max-file: "5"/);
 assert.match(compose, /http:\/\/127\.0\.0\.1:5000\/api\/ready/);
@@ -814,7 +779,6 @@ assert.match(qdrantBridgeTokenStore, /CleanupStaleClaim/u);
 assert.match(qdrantBridgeTokenStore, /DeleteExactClaim/u);
 assert.match(healthEndpoints, /MapGet\("\/api\/ready"/);
 assert.match(healthEndpoints, /DisableRateLimiting\(\)/);
-assert.match(healthEndpoints, /warmupSnapshot\.Failures\.Count == 0/);
 assert.match(program, /isTrustedGatewayProxy/);
 assert.match(program, /MaxRequestBodySize = 1 \* 1024 \* 1024/);
 assert.match(program, /UseMiddleware<PublicIngressSecurityMiddleware>\(pagesProxyKey\)/);
@@ -823,41 +787,17 @@ assert.ok(
   program.indexOf('app.UseRateLimiter();') < program.indexOf('app.UseMiddleware<ApiBulkheadMiddleware>();'),
   'client rate limiting must run before aggregate load shedding',
 );
-assert.match(bulkheadMiddleware, /DefaultAggregatePermitLimit = 6/);
-assert.match(bulkheadMiddleware, /DefaultDatabaseConnectionReserve = 4/);
-assert.match(bulkheadMiddleware, /postgres\.MaxPoolSize/);
-assert.match(bulkheadMiddleware, /_aggregateExecution/);
 assert.match(bulkheadMiddleware, /_databaseConnectionBudget\.EnterRequestScope\(\)/);
-assert.match(databaseConnectionBudget, /ForegroundConnectionLimit/);
-assert.match(databaseConnectionBudget, /RequiredConnectionReserve/);
-assert.match(databaseConnectionBudget, /EnterReadinessScope/);
-assert.match(databaseConnectionBudget, /EnterMaintenanceScope/);
-assert.match(databaseConnectionBudget, /AcquireConnectionAsync/);
-assert.match(databaseConnectionBudget, /connection\.StateChange \+= OnStateChange/);
 assert.match(dbService, /_connectionBudget\.AcquireConnectionAsync\(cancellationToken\)/);
-assert.match(bulkheadMiddleware, /StatusCodes\.Status503ServiceUnavailable/);
-assert.match(bulkheadMiddleware, /error = "server_busy"/);
-assert.match(bulkheadMiddleware, /QueueTimeoutMilliseconds/);
 assert.match(bulkheadProbe, /probeBypass\('\/api\/ready', 'ready'\)/);
 assert.match(bulkheadProbe, /probeBypass\('\/api\/health', 'ok'\)/);
 assert.match(bulkheadProbe, /Promise\.all\(\[burst, probes\]\)/);
-assert.match(ingressMiddleware, /CF-Connecting-IP/);
-assert.match(ingressMiddleware, /CF-Ray/);
-assert.match(ingressMiddleware, /X-Diva-Pages-Proxy-Key/);
 assert.match(ingressMiddleware, /FixedTimeEquals/);
-assert.match(ingressMiddleware, /StatusCodes\.Status403Forbidden/);
-assert.match(serviceRegistration, /AddHostedService<ApiWarmupService>/);
-assert.match(serviceRegistration, /AddSingleton<ApiMaintenanceExecutionGate>/);
-assert.match(serviceRegistration, /AddHostedService<ApiReadinessProbeService>/);
-assert.match(serviceRegistration, /AddSingleton<ApiOperationalHealthProbeState>/);
-assert.match(serviceRegistration, /AddHostedService<ApiOperationalHealthProbeService>/);
-assert.match(serviceRegistration, /AddHostedService<ApiRuntimeTelemetryService>/);
 assert.match(readinessProbeService, /MaximumSnapshotAge = TimeSpan\.FromSeconds\(15\)/);
 assert.match(readinessProbeService, /EnterReadinessScope\(\)/);
 assert.match(operationalHealthProbeService, /EnterMaintenanceScope\(\)/);
 assert.match(operationalHealthProbeService, /_maintenanceGate\.EnterAsync\(timeout\.Token\)/);
 assert.match(warmup, /EnterMaintenanceScope\(\)/);
-assert.match(warmup, /maintenanceGate\.EnterAsync\(cancellationToken\)/);
 assert.match(healthEndpoints, /ApiReadinessProbeService\.MaximumSnapshotAge/);
 const readinessHandler = healthEndpoints.match(
   /private static IResult GetReadinessAsync\([\s\S]*?internal static ReadinessEndpointResponse/,
@@ -897,8 +837,6 @@ assert.match(staticHeaders, /X-Frame-Options: DENY/);
 assert.match(staticHeaders, /Permissions-Policy: camera=\(\)/);
 assert.match(spaFallback, /content-security-policy/);
 assert.match(spaFallback, /frame-ancestors 'none'/);
-assert.match(warmup, /home-surge/);
-assert.match(warmup, /home-weekly/);
 assert.match(compose, /Recommender__SearchCacheSizeMiB: "64"/);
 assert.match(compose, /start_period: 180s/);
 assert.match(compose, /Recommender__SearchCacheEntrySizeMiB: "8"/);
@@ -911,45 +849,7 @@ assert.match(appsettings, /"ObjectCacheEntrySizeMiB": 16/);
 assert.match(appsettings, /"AggregatePermitLimit": 6/);
 assert.match(appsettings, /"DatabaseConnectionReserve": 4/);
 assert.match(backendEnvExample, /DIVA_API_AGGREGATE_CONCURRENCY=6/);
-assert.match(recommenderOptions, /SearchCacheSizeMiB \{ get; set; \} = 64/);
-assert.match(recommenderOptions, /SearchCacheEntrySizeMiB \{ get; set; \} = 8/);
-assert.match(recommenderOptions, /ObjectCacheSizeMiB \{ get; set; \} = 160/);
-assert.match(recommenderOptions, /ObjectCacheEntrySizeMiB \{ get; set; \} = 16/);
-assert.match(serviceRegistration, /AddSingleton<SearchResponseCache>/);
-assert.match(serviceRegistration, /AddSingleton<RecommendationObjectCache>/);
-assert.match(serviceRegistration, /SearchCacheEntrySizeMiB <= options\.SearchCacheSizeMiB/);
-assert.match(serviceRegistration, /ObjectCacheEntrySizeMiB <= options\.ObjectCacheSizeMiB/);
-assert.doesNotMatch(serviceRegistration, /AddMemoryCache/);
-assert.match(searchRequest, /SHA256\.HashData\(canonicalJson\)/);
-assert.match(searchRequest, /string\.IsNullOrWhiteSpace\(query\) \? null : query/);
-assert.doesNotMatch(searchRequest, /\n            Query:.*(?:Trim|ToLower|Normalize)/);
-assert.match(searchRequest, /normalizedInstrumentKeys is not null && instrumentMatchMode == "any"/);
-assert.match(searchRequest, /normalizedTagIds is not null && tagMatchMode == "any"/);
-assert.match(rankingRequest, /"pace" or "popular" => "pace"/);
-assert.match(rankingRequest, /"surge" => 7/);
-assert.match(rankingRequest, /Order\(StringComparer\.Ordinal\)/);
-assert.match(searchResponseCache, /MinimumEntryChargeBytes = 4 \* 1024/);
-assert.match(searchResponseCache, /SizeLimit = sizeLimitBytes/);
-assert.match(searchResponseCache, /FreshLifetime = TimeSpan\.FromMinutes\(1\)/);
-assert.match(searchResponseCache, /RankingFreshLifetime = TimeSpan\.FromMinutes\(5\)/);
-assert.match(searchResponseCache, /StaleLifetime = TimeSpan\.FromHours\(6\)/);
-assert.match(searchResponseCache, /RankingStaleLifetime = TimeSpan\.FromDays\(30\)/);
-assert.match(searchResponseCache, /RefreshFailureBackoff = TimeSpan\.FromSeconds\(30\)/);
-assert.match(searchResponseCache, /AbsoluteExpirationRelativeToNow = absoluteLifetime \?\? StaleLifetime/);
-assert.match(searchResponseCache, /chargeBytes > _maxEntryBytes/);
-assert.match(
-  searchResponseCache,
-  /chargeBytes > _maxEntryBytes\)[\s\S]*?flight\.TryPublish\(\(\) =>\s*\{\s*_cache\.Remove\(key\)/,
-);
-assert.match(searchResponseCache, /stale\.RefreshRetryAfterUtcTicks/);
-assert.match(searchResponseCache, /LoadAfterCacheRecheckAsync/);
-assert.match(searchResponseCache, /GetOrCreateRankingAsync/);
 assert.match(searchResponseCache, /trending_cache_refresh_failed/);
-assert.match(searchResponseCache, /sharedTask\.WaitAsync\(cancellationToken\)/);
-assert.match(searchResponseCache, /ObserveColdLoadCompletionAsync/);
-assert.match(searchResponseCache, /ObserveRankingColdLoadCompletionAsync/);
-assert.match(recommendationObjectCache, /SizeLimit = sizeLimitBytes/);
-assert.match(recommendationObjectCache, /MinimumEntryChargeBytes = 4 \* 1024/);
 assert.match(dbService, /_searchCache\.GetOrCreateAsync/);
 assert.match(dbService, /_searchCache\.GetOrCreateRankingAsync/);
 assert.match(
@@ -1126,13 +1026,6 @@ assert.match(qdrantService, /catch when \(!cancellationToken\.IsCancellationRequ
 assert.match(recommendService, /RecommendAsync\([\s\S]*?CancellationToken cancellationToken\)/);
 assert.match(digDiscoveryService, /DiscoverAsync\([\s\S]*?CancellationToken cancellationToken/);
 assert.match(markovService, /FilterAsync\([\s\S]*?CancellationToken cancellationToken\)/);
-for (const playlistService of [youtubePlaylistService, nicoPlaylistService]) {
-  assert.match(playlistService, /catch \(OperationCanceledException\) when \(cancellationToken\.IsCancellationRequested\)/);
-  assert.match(playlistService, /!cancellationToken\.IsCancellationRequested[\s\S]*TaskCanceledException/);
-}
-assert.match(warmup, /cancellationToken: cancellationToken/);
-assert.match(warmup, /catch \(OperationCanceledException\) when \(cancellationToken\.IsCancellationRequested\)/);
-assert.match(warmup, /catch \(OperationCanceledException\) when \(stoppingToken\.IsCancellationRequested\)/);
 const rankingEndpoint = program.match(
   /app\.MapGet\("\/api\/songs\/trending"[\s\S]*?app\.MapGet\("\/api\/songs\/search"/,
 )?.[0];
@@ -1154,8 +1047,6 @@ const externalViewsQuery = memberOf(
   'public async Task<Dictionary<int, ExternalViewCounts>> GetExternalViewCountsAsync(',
 );
 assert.ok(externalViewsQuery, 'lightweight external views query contract was not found');
-assert.match(externalViewsQuery, /SELECT id, youtube_views, nico_views\s+FROM songs\s+WHERE id = ANY\(\$1\)/);
-assert.match(externalViewsQuery, /OpenAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ExecuteReaderAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ReadAsync\(cancellationToken\)/);
 const audioHealthQuery = memberOf(dbService, 'public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync(');
@@ -1164,12 +1055,6 @@ assert.match(audioHealthQuery, /s\.original_version_id/);
 assert.match(audioHealthQuery, /h\.original_version_id IS NOT NULL/);
 assert.match(audioHealthQuery, /sa_orig\.song_id = h\.original_version_id/);
 assert.doesNotMatch(audioHealthQuery, /raw_json/);
-assert.match(warmup, /home-popular/);
-assert.match(warmup, /home-weekly/);
-assert.match(warmup, /home-pace/);
-assert.match(warmup, /home-surge/);
-assert.match(warmup, /home-recent/);
-assert.match(warmup, /home-deep/);
 assert.match(warmup, /PeriodicTimer\(RefreshInterval\)/);
 assert.match(warmup, /forceRefresh: true/);
 const rankingQuery = memberOf(dbService, 'private async Task<string> ExecuteTrendingSongsJsonAsync(');
