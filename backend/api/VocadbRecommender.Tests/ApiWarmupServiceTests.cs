@@ -220,8 +220,11 @@ public sealed class ApiWarmupServiceTests
                     else client.Dispose();
                 }
             }
+            // Stop() can land between two accepts. The next accept then reports
+            // that the listener is not listening instead of the cancellation.
             catch (Exception exception) when (
-                exception is OperationCanceledException or SocketException or ObjectDisposedException)
+                exception is OperationCanceledException or SocketException or ObjectDisposedException
+                || (exception is InvalidOperationException && _stop.IsCancellationRequested))
             {
             }
         }
