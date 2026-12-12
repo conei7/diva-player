@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:4173/diva-player/');
 
@@ -168,7 +169,7 @@ async function openSettingsGeneral(page) {
 const floatingSwitch = page => page.evaluateHandle(() => [...document.querySelectorAll('[role="dialog"][aria-label="設定"] label')]
   .find(label => label.textContent?.includes('小窓プレイヤー'))?.querySelector('input'));
 
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', '--autoplay-policy=no-user-gesture-required', ...offlineBrowserArgs(baseUrl)] });
 try {
   // 1. The bar's button opens the window with the current song and controls that drive the player.
   const { page, pageErrors } = await newPage(browser, { supported: true });

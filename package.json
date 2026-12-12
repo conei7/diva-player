@@ -30,6 +30,7 @@
     "test:rate-limit-contract": "node scripts/test-rate-limit-contract.mjs",
     "test:e2e:pages-nico": "node scripts/test-pages-nico-e2e.mjs",
     "test:e2e:navigation": "node scripts/test-navigation-e2e.mjs",
+    "test:e2e:offline-browser": "node scripts/test-e2e-offline-browser.mjs",
     "test:performance-budget": "node scripts/test-performance-budget.mjs",
     "test:e2e:player-controls": "node scripts/test-player-controls-e2e.mjs",
     "test:e2e:queue-window": "node scripts/test-queue-window-e2e.mjs",

@@ -1,7 +1,8 @@
 import puppeteer from 'puppeteer';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:5173/diva-player/');
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 
 async function clickButtonByText(page, label) {
   const buttons = await page.$$('[data-testid="sound-map-page"] button');

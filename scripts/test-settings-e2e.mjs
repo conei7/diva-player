@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer from 'puppeteer';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const PAGE_TIMEOUT_MS = 30_000;
 const SETTINGS = '[role="dialog"][aria-label="設定"]';
@@ -528,7 +529,7 @@ async function main() {
   const fixtureDir = await mkdtemp(join(tmpdir(), 'diva-settings-e2e-'));
   const backupPath = join(fixtureDir, 'diva_full_backup_2026-10-11.json');
   await writeFile(backupPath, JSON.stringify(createBackupFixture()));
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=en-US'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=en-US', ...offlineBrowserArgs(baseUrl)] });
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(PAGE_TIMEOUT_MS);
