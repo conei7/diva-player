@@ -59,6 +59,7 @@ export interface RecommendationCandidateTrace {
   /** Optional so debug snapshots saved before these fields existed still render. */
   preferenceAdjustment?: number;
   fatiguePenalty?: number;
+  rejectedProducerPenalty?: number;
   finalScore: number | null;
   selectedRank: number | null;
   status: 'selected' | 'not_selected';
@@ -102,6 +103,8 @@ export interface RecommendationRerankOptions {
   scoring?: QueueScoringOptions;
   /** Per-song penalty for having been played often lately. */
   fatiguePenalties?: ReadonlyMap<number, number>;
+  /** Per-song penalty for sharing a producer with songs skipped in this mix. */
+  rejectedProducerPenalties?: ReadonlyMap<number, number>;
   /** Overrides for the default weight of each candidate source. */
   sourceWeights?: Partial<Record<RecommendationSource, number>>;
 }
@@ -184,6 +187,7 @@ export function rerankRecommendationCandidatesDetailed(
     preferenceCap,
     scoring = {},
     fatiguePenalties,
+    rejectedProducerPenalties,
     sourceWeights = {},
   }: RecommendationRerankOptions,
 ): DetailedRerankResult {
@@ -210,6 +214,7 @@ export function rerankRecommendationCandidatesDetailed(
     popularityAdjustment: number;
     preferenceAdjustment: number;
     fatiguePenalty: number;
+    rejectedProducerPenalty: number;
   }>();
   (Object.entries(pools) as Array<[RecommendationSource, Song[] | undefined]>).forEach(([source, songs]) => {
     filterVoiceSynthSongs(songs ?? []).forEach((song, index) => {
@@ -237,6 +242,7 @@ export function rerankRecommendationCandidatesDetailed(
         popularityAdjustment: 0,
         preferenceAdjustment: 0,
         fatiguePenalty: 0,
+        rejectedProducerPenalty: 0,
       };
       current.evidence += sourceWeight * rankSignal;
       current.sources.add(source);
@@ -307,6 +313,7 @@ export function rerankRecommendationCandidatesDetailed(
         ? Math.sqrt(Math.max(0, preference)) * 0.8
         : boundedPreferenceAdjustment(preference, preferenceCap);
       const fatiguePenalty = fatiguePenalties?.get(entry.song.id) ?? 0;
+      const rejectedProducerPenalty = rejectedProducerPenalties?.get(entry.song.id) ?? 0;
       const producerPenalty = (producerCounts.get(getArtistBucket(entry.song)) ?? 0) * 0.10;
       const vocalistPenalty = getVocalistIds(entry.song)
         .reduce((sum, vocalistId) => sum + (vocalistCounts.get(vocalistId) ?? 0), 0) * 0.03;
@@ -330,7 +337,7 @@ export function rerankRecommendationCandidatesDetailed(
       const baseScore = entry.evidence * 0.9 + preferenceAdjustment
         + familiarityAdjustment + tasteAffinity.adjustment
         + rootAffinityAdjustment + discoveryAdjustment + popularityAdjustment
-        - producerPenalty - vocalistPenalty - exposurePenalty - fatiguePenalty;
+        - producerPenalty - vocalistPenalty - exposurePenalty - fatiguePenalty - rejectedProducerPenalty;
       const favoriteProducerAdjustment = favoriteProducer ? 0.45 : 0;
       // The perturbation is deliberately small and deterministic. Hard filters,
       // user feedback, and diversity penalties are all applied before it.
@@ -354,6 +361,7 @@ export function rerankRecommendationCandidatesDetailed(
       entry.popularityAdjustment = popularityAdjustment;
       entry.preferenceAdjustment = preferenceAdjustment;
       entry.fatiguePenalty = fatiguePenalty;
+      entry.rejectedProducerPenalty = rejectedProducerPenalty;
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
@@ -403,6 +411,7 @@ export function rerankRecommendationCandidatesDetailed(
       popularityAdjustment: entry.popularityAdjustment,
       preferenceAdjustment: entry.preferenceAdjustment,
       fatiguePenalty: entry.fatiguePenalty,
+      rejectedProducerPenalty: entry.rejectedProducerPenalty,
       finalScore: entry.finalScore,
       selectedRank: rankedIds.get(entry.song.id) ?? null,
       status: rankedIds.has(entry.song.id) ? 'selected' as const : 'not_selected' as const,

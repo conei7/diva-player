@@ -18,9 +18,12 @@ const MANUAL = new Map([
   ['scripts/test-trending-seeds.mjs', 'needs a running API (SBC_API_URL)'],
 ]);
 
-const tracked = execFileSync('git', ['ls-files', '-z', 'scripts'], { encoding: 'utf8' })
-  .split('\0')
-  .filter(path => /^scripts\/test-[^/]+\.(mjs|js|py|sh)$/.test(path));
+const trackedFiles = execFileSync('git', ['ls-files', '-z', 'scripts', 'backend/database/tests'], { encoding: 'utf8' })
+  .split('\0');
+const tracked = trackedFiles.filter(path => /^scripts\/test-[^/]+\.(mjs|js|py|sh)$/.test(path));
+// SQL tests run through psql, either in a workflow step or in a test script.
+const sqlTests = trackedFiles.filter(path =>
+  /^scripts\/test-[^/]+\.sql$/.test(path) || /^backend\/database\/tests\/[^/]+\.sql$/.test(path));
 if (tracked.length < 50) throw new Error(`Expected at least 50 test scripts; found ${tracked.length}.`);
 
 const workflows = readdirSync('.github/workflows')
@@ -63,7 +66,16 @@ for (let changed = true; changed;) {
   }
 }
 
+function runsSql(text, path) {
+  const file = basename(path).replace(/[.]/g, '\\.');
+  return new RegExp(`\\bpsql\\b[^\\n]*\\s-f\\s+(?:\\S*/)?${file}\\b`).test(text);
+}
+
+const ciSources = [workflows, ...[...ran].map(path => readFileSync(path, 'utf8'))];
 const problems = [];
+for (const path of sqlTests) {
+  if (!ciSources.some(source => runsSql(source, path))) problems.push(`${path} is not run by psql in CI.`);
+}
 for (const path of tracked) {
   if (!ran.has(path) && !MANUAL.has(path)) problems.push(`${path} runs nowhere in CI and is not listed as manual.`);
   if (ran.has(path) && MANUAL.has(path)) problems.push(`${path} runs in CI; remove it from the manual list.`);
@@ -79,4 +91,4 @@ if (problems.length > 0) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`PASS ${ran.size} test scripts run in CI; ${MANUAL.size} are manual tools.`);
+console.log(`PASS ${ran.size} test scripts and ${sqlTests.length} SQL tests run in CI; ${MANUAL.size} are manual tools.`);

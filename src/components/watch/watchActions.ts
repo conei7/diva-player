@@ -15,6 +15,7 @@ import { useImplicitFeedbackStore } from '../../stores/implicitFeedbackStore';
 import { useUiStore } from '../../stores/uiStore';
 import { showToast, TOAST_ACTION_DURATION_MS, useToastStore } from '../../stores/toastStore';
 import { songShareUrl } from '../../utils/routes';
+import { getProducerIds } from '../../utils/recommendationScoring';
 
 /** Clipboard API first, then the selection-based fallback (older browsers, denied permission). */
 export async function copyText(text: string): Promise<boolean> {
@@ -186,6 +187,7 @@ export function removeQueueItemWithUndo(index: number, t: SourceTextTranslator):
   if (!removed) return;
   const timer = setTimeout(() => {
     useImplicitFeedbackStore.getState().recordQueueRemove(removed.song.id);
+    useAutoPlaySessionStore.getState().recordSongRejected(removed.song.id, getProducerIds(removed.song));
   }, TOAST_ACTION_DURATION_MS);
   showToast(t('キューから削除しました'), {
     action: {
