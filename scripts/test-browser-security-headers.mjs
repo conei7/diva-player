@@ -18,6 +18,8 @@ assert.deepEqual(Object.keys(headers), [
 ]);
 assert.match(headers['Content-Security-Policy'], /^default-src 'self';/u);
 assert.match(headers['Content-Security-Policy'], /frame-ancestors 'none'/u);
+assert.equal(headers['X-Frame-Options'], 'DENY');
+assert.match(headers['Permissions-Policy'], /(?:^|, )camera=\(\)(?:,|$)/u);
 assert.deepEqual(differingTargets(headers), [], 'run node scripts/sync-browser-security-headers.mjs');
 
 // A changed policy reaches every copy, and writing it again changes nothing.
