@@ -4203,6 +4203,55 @@ function assertApiSemanticTransport(run) {
   );
 }
 
+// Checks what a successful hardening run actually did in the fake Docker,
+// Trivy and Git. These replace source-text checks in test-deployment-topology.
+function assertStatefulSuccessTrace(run) {
+  const runId = run.runtimeContract.match(/^run=(\d{8}T\d{6}Z-\d+)$/mu)?.[1];
+  assert.ok(runId, diagnostic(run));
+  const dockerLines = run.dockerLog.split('\n');
+  const auditImageId = `sha256:${'ab'.repeat(32)}`;
+  const dockerfileLabel = 'image inspect --format {{index .Config.Labels "com.diva.qdrant.dockerfile-sha256"}}';
+  for (const line of [
+    // The old containers are kept under names bound to this run.
+    `rename ${ids.oldQdrant} diva_qdrant_previous_${runId}`,
+    `rename ${ids.oldPostgres} diva_postgres_previous_${runId}`,
+    // The old Qdrant image is retained under a rollback tag bound to this run.
+    `image tag sha256:${'7'.repeat(64)} diva-player-qdrant:rollback-${runId}`,
+    // Both built Qdrant images must carry the reviewed Dockerfile digest.
+    `${dockerfileLabel} ${auditImageId}`,
+    `${dockerfileLabel} ${ids.qdrantImage}`,
+    // The hardened runtime contract is read back from both candidates.
+    `inspect --format {{range .Mounts}}{{if eq .Destination "/qdrant/storage"}}{{.Name}}{{end}}{{end}} ${ids.newQdrant}`,
+    `exec ${ids.newPostgres} sh -ec exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SHOW server_version_num"`,
+  ]) {
+    assert.ok(dockerLines.includes(line), `missing Docker call: ${line}`);
+  }
+  assert.match(
+    run.dockerLog,
+    new RegExp(`^build [^\\n]*--target audit-tools [^\\n]*--tag diva-player-qdrant-audit:candidate-${runId} `, 'mu'),
+  );
+
+  // Retained rollback images are scanned without failing on their reviewed
+  // findings. Every other image fails its scan on any HIGH or CRITICAL finding.
+  const rollbackImages = [`sha256:${'7'.repeat(64)}`, `sha256:${'8'.repeat(64)}`];
+  const scans = run.trivyScanLog.trim().split('\n');
+  for (const image of [...rollbackImages, ids.qdrantImage, auditImageId]) {
+    assert.ok(scans.some(scan => scan.startsWith(`${image}|`)), `${image} was not scanned`);
+  }
+  for (const scan of scans) {
+    const [image, exitCode] = scan.split('|');
+    assert.equal(exitCode, rollbackImages.includes(image) ? '0' : '1', scan);
+  }
+
+  // The backup's source commits must be ancestors of both release commits.
+  for (const repository of ['project', 'pipeline']) {
+    assert.match(
+      run.trustedGitLog,
+      new RegExp(`-C [^\\n]+/${repository} merge-base --is-ancestor [0-9a-f]{40} [0-9a-f]{40}$`, 'mu'),
+    );
+  }
+}
+
 function assertExactOldTopology(run, { postgres = true } = {}) {
   assert.equal(run.containers.vocadb_qdrant, ids.oldQdrant, diagnostic(run));
   if (postgres) assert.equal(run.containers.vocadb_postgres, ids.oldPostgres, diagnostic(run));
@@ -4398,6 +4447,7 @@ try {
       assert.equal(run.result.status, 0, diagnostic(run));
       assert.equal(run.runDirectoryExists, true, diagnostic(run));
       assertApiSemanticTransport(run);
+      assertStatefulSuccessTrace(run);
       assert.match(run.trustedGitLog, /safe\.directory=.*project/);
       assert.match(run.trustedGitLog, /safe\.directory=.*pipeline/);
       assert.equal(
@@ -4704,6 +4754,7 @@ assert.match(success.runtimeContract, /player_commit=[0-9a-f]{40}\npipeline_comm
 assert.doesNotMatch(success.dockerLog, new RegExp(`rm(?: -f)? ${ids.promotedQdrant}`));
 assert.doesNotMatch(success.dockerLog, new RegExp(`rm(?: -f)? ${ids.promotedPostgres}`));
 assertApiSemanticTransport(success);
+assertStatefulSuccessTrace(success);
 
 const ephemeralCacheChange = await runScenario('postgres-ephemeral-cache-change');
 assert.equal(ephemeralCacheChange.result.status, 0, diagnostic(ephemeralCacheChange));
