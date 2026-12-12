@@ -33,9 +33,6 @@ TRIVY_BINARY_SHA256=fed2c9ca7d27191ada34524b5eaf5216a845c6d6f3246143c3b475552ffe
 COMPOSE_VERSION=5.3.1
 COMPOSE_BINARY_SHA256=aa611e811d0ea25897839c404bfb5bf93ce706dc51c500a4457890f5d0606a86
 DOCKER_CONFIG_FILE_SHA256=ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356
-API_A_ROLLBACK_IMAGE="diva-player-api:rollback-api-a"
-API_B_ROLLBACK_IMAGE="diva-player-api:rollback-api-b"
-GATEWAY_ROLLBACK_IMAGE="diva-player-api-gateway:rollback"
 WEB_CONTAINER="vocadb_web"
 
 # Command overrides make the real deployment state machine executable against

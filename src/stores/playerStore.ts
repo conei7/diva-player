@@ -572,10 +572,6 @@ interface PlayerState {
   queueDrawerOpen: boolean;
   toggleQueueDrawer: () => void;
 
-  // 履歴ドロワー
-  historyDrawerOpen: boolean;
-  toggleHistoryDrawer: () => void;
-
   // シャッフル
   shuffleEnabled: boolean;
   originalQueue: Song[];   // シャッフル前の順序を保持
@@ -1187,17 +1183,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   queueDrawerOpen: false,
-  // キュードロワーを開くときに履歴ドロワーを閉じる（排他制御）
   toggleQueueDrawer: () => set((state) => ({
     queueDrawerOpen: !state.queueDrawerOpen,
-    historyDrawerOpen: false,
-  })),
-
-  historyDrawerOpen: false,
-  // 履歴ドロワーを開くときにキュードロワーを閉じる（排他制御）
-  toggleHistoryDrawer: () => set((state) => ({
-    historyDrawerOpen: !state.historyDrawerOpen,
-    queueDrawerOpen: false,
   })),
 
   // ─── シャッフル ──────────────────────────────────────────────────────────────

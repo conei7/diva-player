@@ -432,8 +432,6 @@ assert.match(deploy, /gateway\.config_validation_observed_id/u);
 assert.match(deploy, /wait_exact_container_absent/u);
 assert.match(deploy, /post-wait-state-drift/u);
 assert.doesNotMatch(deploy, /run --rm --no-deps api_gateway[\s\\\n]+haproxy -c/u);
-assert.match(deploy, /API_A_ROLLBACK_IMAGE="diva-player-api:rollback-api-a"/);
-assert.match(deploy, /GATEWAY_ROLLBACK_IMAGE="diva-player-api-gateway:rollback"/);
 assert.match(deploy, /api_a\.old_image/);
 assert.match(deploy, /migration\.rollback.*not-attempted-forward-only/);
 assert.match(deploy, /validate_candidate_gateway/);
