@@ -1445,7 +1445,10 @@ async function createBridgeEvidence(fixtureProject, stateRoot, playerCommit, evi
 
 function currentWindowsSid() {
   if (windowsSid) return windowsSid;
-  const identity = spawnSync('whoami.exe', ['/user', '/fo', 'csv', '/nh'], {
+  // Git Bash puts its own whoami.exe ahead of System32 on PATH, and that one
+  // rejects these flags. The cleanup then fails and leaves the fixture behind.
+  const whoami = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe');
+  const identity = spawnSync(whoami, ['/user', '/fo', 'csv', '/nh'], {
     encoding: 'utf8',
     windowsHide: true,
   });
