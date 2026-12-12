@@ -79,6 +79,23 @@ try {
     for (const handle of await page.$$('button')) if ((await handle.evaluate(node => node.textContent?.trim())) === label) return handle;
     throw new Error(`Missing button: ${label}`);
   }
+  // The axis buttons are disabled while the map loads, and a click on a
+  // disabled button does nothing. Wait for the map to settle and the button
+  // to be enabled before returning it.
+  async function idle() {
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('[data-testid="sound-map-canvas"]');
+      return Boolean(canvas) && !canvas.hasAttribute('aria-busy');
+    });
+  }
+  async function enabledButton(label) {
+    await idle();
+    await page.waitForFunction(label => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === label && !button.disabled), {}, label);
+    for (const handle of await page.$$('button')) {
+      if (await handle.evaluate((node, label) => node.textContent?.trim() === label && !node.disabled, label)) return handle;
+    }
+    throw new Error(`Missing enabled button: ${label}`);
+  }
   async function fill(label, value) {
     const handle = await page.waitForSelector(`input[aria-label="${label}"]`);
     await handle.focus();
@@ -86,21 +103,23 @@ try {
     await page.keyboard.type(String(value));
   }
   await fill('Xの特徴番号', 1); await fill('Yの特徴番号', 1024);
-  await (await button('軸を適用')).click();
+  await (await enabledButton('軸を適用')).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('axisY') === '1023');
   await page.waitForFunction(() => document.querySelector('[data-testid="sound-map-axis-y"]')?.getAttribute('data-feature-index') === '1023');
   assert.equal(new URL(page.url()).searchParams.get('axisX'), '0');
   assert.equal(new URL(page.url()).searchParams.get('axisY'), '1023');
   const beforeSelection = requests;
+  // Points are hit-tested by position, so click only after the map stops re-fitting.
+  await idle();
   await page.click('[data-song-id="9"]');
   await page.waitForFunction(() => document.querySelector('[data-testid="sound-map-selected-title"]')?.textContent === '試験曲 9');
   assert.equal(requests, beforeSelection, 'Selecting a point must not re-fetch vectors');
-  await (await button('XとYを入れ替え')).click();
+  await (await enabledButton('XとYを入れ替え')).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('axisX') === '1023');
   assert.equal(new URL(page.url()).searchParams.get('axisY'), '0');
   await page.waitForFunction(() => document.querySelector('[data-testid="sound-map-axis-x"]')?.getAttribute('data-feature-index') === '1023' && document.querySelector('[data-testid="sound-map-axis-y"]')?.getAttribute('data-feature-index') === '0');
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '軸をランダムに選ぶ' && !button.disabled));
-  await (await button('軸をランダムに選ぶ')).click();
+  await (await enabledButton('軸をランダムに選ぶ')).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('axisX') !== '1023' || new URL(location.href).searchParams.get('axisY') !== '0');
   const selectedAxes = [new URL(page.url()).searchParams.get('axisX'), new URL(page.url()).searchParams.get('axisY')];
   assert.notEqual(selectedAxes[0], selectedAxes[1]);
@@ -113,10 +132,10 @@ try {
   await page.click('[data-testid="sound-map-layout"] [data-layout="features"]');
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '軸を適用' && !button.disabled));
   await fill('Xの特徴番号', 17); await fill('Yの特徴番号', 17);
-  await (await button('軸を適用')).click();
+  await (await enabledButton('軸を適用')).click();
   assert.equal(await page.$eval('input[name="axisY"]', element => element.validity.valid), false);
   await fill('Xの特徴番号', 18);
-  await (await button('軸を適用')).click();
+  await (await enabledButton('軸を適用')).click();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('axisX') === '17');
   await page.setViewport({ width: 390, height: 844 });
   await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);

@@ -46,12 +46,28 @@ try {
     }, fixtureSong);
   }
   let embedStatus = null;
+  // Song data comes from the SBC through /backend-api, or from vocadb.net when
+  // the SBC is unavailable. Keep their statuses to explain a missing embed.
+  const songDataResponses = [];
   page.on('response', response => {
-    if (response.url().includes('embed.nicovideo.jp/watch/sm7918983')) embedStatus = response.status();
+    const url = response.url();
+    if (url.includes('embed.nicovideo.jp/watch/sm7918983')) embedStatus = response.status();
+    if ((url.includes('/backend-api/') || url.includes('vocadb.net/api/')) && songDataResponses.length < 20) {
+      songDataResponses.push(`${response.status()} ${url.split('?')[0]}`);
+    }
   });
   await page.goto(new URL('watch?v=3269', baseUrl), { waitUntil: 'domcontentloaded', timeout: 60_000 });
   const selector = 'iframe[src*="embed.nicovideo.jp/watch/sm7918983"]';
-  await page.waitForSelector(selector, { timeout: 60_000 });
+  await page.waitForSelector(selector, { timeout: 60_000 }).catch(async error => {
+    const state = await page.evaluate(() => ({
+      url: location.href,
+      title: document.title,
+      nicoFrames: document.querySelectorAll('iframe[src*="embed.nicovideo.jp"]').length,
+      youtubeFrames: document.querySelectorAll('iframe[src*="youtube.com"]').length,
+      text: document.body.innerText.slice(0, 600),
+    })).catch(() => null);
+    throw new Error(`Nico embed did not mount: ${JSON.stringify({ state, songDataResponses })}`, { cause: error });
+  });
   // The app intentionally waits up to 12 seconds before falling back to a
   // different PV. Sample before that deadline, so a short Nico clip can be
   // distinguished from a fallback without reaching the next queue item.
