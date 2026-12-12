@@ -5,7 +5,11 @@ import { rerankRecommendationCandidatesDetailed } from './recommendationRerankin
 import { rankKnownSongs, type ImplicitSongFeedbackLike } from './recommendationScoring';
 import {
   buildListeningFatiguePenalties,
+  buildMixSeeds,
+  buildRejectedProducerPenalties,
   MIX_FATIGUE_MAX,
+  MIX_REJECTED_PRODUCER_PENALTY,
+  MIX_REJECTED_PRODUCER_PENALTY_MAX,
   rerankMixCandidates,
   selectKnownSongsNearRoot,
 } from './mixScoring';
@@ -67,7 +71,7 @@ function listener() {
   return { root, known, ratings, implicitFeedback, historyEntries, playlists, rootVector, hybrid, rootProducer, nearKnownIds };
 }
 
-function refill(autoPlayedCount: number) {
+function refill(autoPlayedCount: number, rejections: Array<{ songId: number; producerIds: number[] }> = []) {
   const data = listener();
   const knownPool = rankKnownSongs(data.historyEntries, data.playlists[0].songs, data.ratings, new Set(), data.implicitFeedback)
     .map(item => item.song);
@@ -91,12 +95,13 @@ function refill(autoPlayedCount: number) {
     unrelatedKnown: songs.filter(item => knownIds.has(item.id) && !nearIds.has(item.id)).length,
   });
   const legacy = rerankRecommendationCandidatesDetailed({ known: knownPool, ...pools }, options);
-  const mix = rerankMixCandidates({ known: knownPool, ...pools }, options, NOW);
+  const mix = rerankMixCandidates({ known: knownPool, ...pools }, { ...options, rejections }, NOW);
   return {
     data,
     legacy: summarize(legacy.ranked.map(item => item.song)),
     mix: summarize(mix.ranked.map(item => item.song)),
     mixTrace: mix.trace,
+    mixIds: mix.ranked.map(item => item.song.id),
   };
 }
 
@@ -133,6 +138,67 @@ describe('continuous mix ranking', () => {
     expect(penalties.get(1003)).toBeLessThanOrEqual(MIX_FATIGUE_MAX);
     // One play eight days ago barely counts.
     expect(penalties.get(1033)).toBeLessThan(0.1);
+  });
+
+  it('asks for neighbours of the root and the current song, and of liked songs only by the root producer', () => {
+    const root = song(1, 500);
+    const current = song(2, 700);
+    const likedSameProducer = song(3, 500);
+    const likedElsewhere = song(4, 800);
+    const seeds = buildMixSeeds(current, root, [
+      { song: likedElsewhere, weight: 1, kind: 'shortTerm' },
+      { song: likedSameProducer, weight: 1, kind: 'longTerm' },
+    ]);
+    expect(seeds).toEqual([
+      { songId: 1, weight: 1 },
+      { songId: 2, weight: 0.68 },
+      { songId: 3, weight: 0.36 },
+    ]);
+    // Without a root the current song anchors the mix.
+    expect(buildMixSeeds(current, null, [{ song: likedElsewhere, weight: 1, kind: 'shortTerm' }]))
+      .toEqual([{ songId: 2, weight: 1 }]);
+  });
+
+  it('keeps a song skipped in this mix out of it, however well it is rated', () => {
+    // 1003 is a five-star song near the root that the mix otherwise picks.
+    expect(refill(0).mixIds).toContain(1003);
+    const { mixIds, mixTrace } = refill(0, [{ songId: 1003, producerIds: [103] }]);
+    expect(mixIds).not.toContain(1003);
+    expect(mixTrace.some(item => item.songId === 1003)).toBe(false);
+  });
+
+  it('lowers other songs by the producer of a skipped song a little, up to a limit', () => {
+    const producerOf6000 = 501;
+    const once = refill(0, [{ songId: 99_001, producerIds: [producerOf6000] }]);
+    const twice = refill(0, [
+      { songId: 99_001, producerIds: [producerOf6000] },
+      { songId: 99_002, producerIds: [producerOf6000] },
+    ]);
+    const thrice = refill(0, [
+      { songId: 99_001, producerIds: [producerOf6000] },
+      { songId: 99_002, producerIds: [producerOf6000] },
+      { songId: 99_003, producerIds: [producerOf6000, 777] },
+    ]);
+    const penalty = (result: ReturnType<typeof refill>, id: number) =>
+      result.mixTrace.find(item => item.songId === id)!.rejectedProducerPenalty;
+    expect(penalty(refill(0), 6000)).toBe(0);
+    expect(penalty(once, 6000)).toBeCloseTo(MIX_REJECTED_PRODUCER_PENALTY);
+    expect(penalty(twice, 6000)).toBeCloseTo(2 * MIX_REJECTED_PRODUCER_PENALTY);
+    expect(penalty(thrice, 6000)).toBeCloseTo(MIX_REJECTED_PRODUCER_PENALTY_MAX);
+    // Other producers are untouched.
+    expect(penalty(thrice, 6001)).toBe(0);
+    // A little: the nearest neighbour, clearly ahead of the rest, still comes first.
+    const first = (result: ReturnType<typeof refill>) => result.mixTrace.find(item => item.songId === 6000)!;
+    expect(first(twice).selectedRank).toBe(1);
+    expect(first(refill(0)).finalScore! - first(twice).finalScore!).toBeCloseTo(2 * MIX_REJECTED_PRODUCER_PENALTY);
+  });
+
+  it('does not count a skipped song against itself', () => {
+    const skipped = song(10, 500);
+    const sameProducer = song(11, 500);
+    const penalties = buildRejectedProducerPenalties([skipped, sameProducer], [{ songId: 10, producerIds: [500] }]);
+    expect(penalties.has(10)).toBe(false);
+    expect(penalties.get(11)).toBeCloseTo(MIX_REJECTED_PRODUCER_PENALTY);
   });
 
   it('keeps familiar songs only when they neighbour the root or share its producer', () => {

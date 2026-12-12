@@ -23,7 +23,7 @@ import {
   createAutoQueuePlan,
   type AutoQueueAdaptation,
 } from '../utils/autoQueuePolicy';
-import { rerankMixCandidates } from '../utils/mixScoring';
+import { buildMixSeeds, rerankMixCandidates } from '../utils/mixScoring';
 import { buildUserTasteProfile, type TasteSeed } from '../services/userTasteProfile';
 import { useAutoPlaySessionStore } from '../stores/autoPlaySessionStore';
 import { useAutoQueueDecisionStore } from '../stores/autoQueueDecisionStore';
@@ -96,7 +96,7 @@ async function fetchCandidates(
   tasteSeeds: TasteSeed[],
   excludeSongIds: number[],
 ): Promise<Song[]> {
-  const seeds = buildRecommendationSeeds(currentSong, rootSeed, tasteSeeds);
+  const seeds = buildMixSeeds(currentSong, rootSeed, tasteSeeds);
   const candidates: Song[] = [];
   const seen = new Set<number>(excludeSongIds);
   const pageSize = 60;
@@ -116,25 +116,6 @@ async function fetchCandidates(
   return candidates.slice(0, pageSize);
 }
 
-interface RecommendationSeed {
-  songId: number;
-  weight: number;
-}
-
-function buildRecommendationSeeds(currentSong: Song, rootSeed: Song | null, tasteSeeds: TasteSeed[]): RecommendationSeed[] {
-  const byId = new Map<number, number>();
-  const add = (songId: number, weight: number) => {
-    byId.set(songId, Math.max(weight, byId.get(songId) ?? 0));
-  };
-  add(rootSeed?.id ?? currentSong.id, 1);
-  add(currentSong.id, 0.68);
-  for (const seed of tasteSeeds) add(seed.song.id, seed.weight * (seed.kind === 'shortTerm' ? 0.46 : 0.36));
-  return [...byId.entries()]
-    .map(([songId, weight]) => ({ songId, weight }))
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, 4);
-}
-
 function buildRecommendationMetadata(
   songs: Song[],
   knownIds: Set<number>,
@@ -151,12 +132,8 @@ function buildRecommendationMetadata(
 ): { queueRecommendations: Array<QueueRecommendation & { songId: number }>; decisions: AutoQueueDecision[] } {
   const now = Date.now();
   const sessionId = useAutoPlaySessionStore.getState().session?.id ?? null;
-  const seedSongIds = [
-    rootSeed?.id ?? currentSong.id,
-    currentSong.id,
-    ...tasteProfile.longTerm.map(seed => seed.song.id),
-    ...tasteProfile.shortTerm.map(seed => seed.song.id),
-  ].filter((id, index, ids) => ids.indexOf(id) === index);
+  const seedSongIds = buildMixSeeds(currentSong, rootSeed, [...tasteProfile.longTerm, ...tasteProfile.shortTerm])
+    .map(seed => seed.songId);
 
   const queueRecommendations = songs.map(song => {
     const familiarity = knownIds.has(song.id) ? 'known' as const : 'unknown' as const;
@@ -170,7 +147,7 @@ function buildRecommendationMetadata(
       : '履歴・評価をもとにした既知のおすすめ';
     return {
       songId: song.id,
-      strategyVersion: 'continuous-root-near-v4',
+      strategyVersion: 'continuous-root-near-v5',
       reasonCode,
       reasonText,
       seedSongIds,
@@ -324,6 +301,7 @@ export function useAutoQueue({
       ...queue.map(song => song.id),
       ...Object.keys(hiddenSongs).map(Number),
     ]);
+    const rejections = useAutoPlaySessionStore.getState().session?.rejectedSongs ?? [];
     setStatus('fetching');
 
     void (async () => {
@@ -377,7 +355,7 @@ export function useAutoQueue({
           getRatedRediscoverySong({
             ratings,
             lastPlayedAtBySongId: useHistoryStore.getState().lastPlayedAtBySongId,
-            excludeIds: existingIds,
+            excludeIds: new Set([...existingIds, ...rejections.map(rejection => rejection.songId)]),
             settings: globalFilterSettings,
             requestedCount: queuePlan.requestedCount,
             signal: controller.signal,
@@ -471,6 +449,7 @@ export function useAutoQueue({
           favoriteProducerIds: new Set(favoriteProducers.map(producer => producer.id)),
           rootSeed: anchorSong,
           mixProgress: queuePlan.mixProgress,
+          rejections,
         });
         const nextSongs = insertRatedRediscovery(
           detailed.ranked.map(item => item.song), rediscoverySong, queuePlan.requestedCount,
@@ -498,7 +477,7 @@ export function useAutoQueue({
           surface: 'autoplay',
           generatedAt: Date.now(),
           rankingSeed,
-          seedSongIds: buildRecommendationSeeds(currentSong, rootSeed, [...tasteProfile.longTerm, ...tasteProfile.shortTerm]).map(seed => seed.songId),
+          seedSongIds: buildMixSeeds(currentSong, rootSeed, [...tasteProfile.longTerm, ...tasteProfile.shortTerm]).map(seed => seed.songId),
           strategy: `continuous/${queuePlan.stage}`,
           familiarityBias,
           candidateCount: detailed.trace.length,
