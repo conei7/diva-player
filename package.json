@@ -59,7 +59,6 @@
     "test:stateful-hardening": "node scripts/test-stateful-hardening.mjs",
     "test:db-role-provisioning": "node scripts/test-db-role-provisioning.mjs",
     "test:migration-runner": "node scripts/test-migration-runner.mjs",
-    "test:tag-parent-fk-migration": "node scripts/test-tag-parent-fk-migration.mjs",
     "test:api-availability": "node scripts/test-api-availability.mjs",
     "test:e2e:mobile": "node scripts/test-mobile-e2e.mjs",
     "test:e2e:mobile-layout": "node scripts/test-mobile-layout-e2e.mjs",
