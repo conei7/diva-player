@@ -68,6 +68,7 @@ internal static class ApiServiceRegistration
         services.AddSingleton<ApiWarmupState>();
         services.AddHostedService<ApiWarmupService>();
         services.AddHostedService<RecommendationSeedWarmer>();
+        services.AddHostedService<GroupSoundMapWarmupService>();
         services.AddSingleton<ApiReadinessProbeState>();
         services.AddHostedService<ApiReadinessProbeService>();
         services.AddSingleton<ApiOperationalHealthProbeState>();

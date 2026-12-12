@@ -55,6 +55,7 @@ public sealed class ApiWarmupServiceTests
         try
         {
             await WaitUntil(() => harness.Logger.Has("api_warmup_deferred_completed"));
+            await harness.State.DeferredCompletion.WaitAsync(Deadline);
 
             Assert.Equal(
                 new[] { "home-recommended" },
@@ -119,6 +120,7 @@ public sealed class ApiWarmupServiceTests
         Assert.True(execution.IsCompleted);
         Assert.False(execution.IsFaulted, execution.Exception?.ToString());
         Assert.Equal(0, postgres.Accepted);
+        Assert.False(harness.State.DeferredCompletion.IsCompleted);
     }
 
     private static async Task WaitUntil(Func<bool> condition)
