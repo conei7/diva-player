@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const base = process.argv[2] ?? 'http://127.0.0.1:4173/diva-player/';
 const song = id => ({
@@ -11,7 +12,7 @@ const song = id => ({
   ],
   pvs: [{ id, service: 'Youtube', pvId: 'dQw4w9WgXcQ', pvType: 'Original', disabled: false }],
 });
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', ...offlineBrowserArgs(base)] });
 try {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 640 });

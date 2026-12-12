@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const PAGE_TIMEOUT_MS = 60_000;
 
@@ -118,7 +119,7 @@ async function assertMobileButtonTargets(page, label) {
 
 async function main() {
   const baseUrl = getBaseUrl();
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
   try {
     const page = await browser.newPage();
     await pinAppLanguage(page);

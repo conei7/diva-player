@@ -987,6 +987,8 @@ jobs:
           done
           cat "$RUNNER_TEMP/diva-player-preview.log"
           exit 1
+      - name: E2E browsers cannot reach outside hosts
+        run: npm run test:e2e:offline-browser
       - name: Player controls E2E
         run: npm run test:e2e:player-controls -- http://127.0.0.1:4173/diva-player/
       - name: Player service switch and paused Nico regression
