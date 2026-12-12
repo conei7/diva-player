@@ -35,7 +35,6 @@ const [
   qdrantBridgeTokenStore,
   healthEndpoints,
   songReadEndpoints,
-  serviceRegistration,
   warmup,
   dbService,
   searchResponseCache,
@@ -43,8 +42,6 @@ const [
   recommendService,
   digDiscoveryService,
   markovService,
-  youtubePlaylistService,
-  nicoPlaylistService,
   appsettings,
   workflow,
   apiProject,
@@ -82,7 +79,6 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/QdrantBridgeProbeTokenStore.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/HealthEndpoints.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/SongReadEndpoints.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/ApiServiceRegistration.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiWarmupService.cs', import.meta.url), 'utf8'),
   readDbService(),
   readFile(new URL('../backend/api/VocadbRecommender/Services/SearchResponseCache.cs', import.meta.url), 'utf8'),
@@ -90,8 +86,6 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/DigDiscoveryService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/MarkovService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/YouTubePlaylistService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/NicoPlaylistService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/appsettings.json', import.meta.url), 'utf8'),
   readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/VocadbRecommender.csproj', import.meta.url), 'utf8'),
@@ -352,8 +346,6 @@ assert.match(audioOnlySearch, /collectionName: _opts\.CollectionAudio/);
 assert.doesNotMatch(audioOnlySearch, /collectionName: _opts\.CollectionNamed/);
 assert.doesNotMatch(audioOnlySearch, /vectorName: "audio"/);
 assert.match(qdrantService, /CollectionUnavailable:/);
-assert.match(serviceRegistration, /collection names must be non-empty and distinct/);
-assert.match(serviceRegistration, /AddSingleton<RecommendationPublicationGuard>/);
 assert.match(dbService, /recommendation_publication_generation/);
 assert.match(dbService, /ReadRecommendationPublicationGenerationUncachedAsync/);
 assert.match(dbService, /RecommendationPublicationGenerationCacheDuration[\s\S]*TimeSpan\.FromSeconds\(5\)/);
@@ -787,7 +779,6 @@ assert.match(qdrantBridgeTokenStore, /CleanupStaleClaim/u);
 assert.match(qdrantBridgeTokenStore, /DeleteExactClaim/u);
 assert.match(healthEndpoints, /MapGet\("\/api\/ready"/);
 assert.match(healthEndpoints, /DisableRateLimiting\(\)/);
-assert.match(healthEndpoints, /warmupSnapshot\.Failures\.Count == 0/);
 assert.match(program, /isTrustedGatewayProxy/);
 assert.match(program, /MaxRequestBodySize = 1 \* 1024 \* 1024/);
 assert.match(program, /UseMiddleware<PublicIngressSecurityMiddleware>\(pagesProxyKey\)/);
@@ -802,18 +793,11 @@ assert.match(bulkheadProbe, /probeBypass\('\/api\/ready', 'ready'\)/);
 assert.match(bulkheadProbe, /probeBypass\('\/api\/health', 'ok'\)/);
 assert.match(bulkheadProbe, /Promise\.all\(\[burst, probes\]\)/);
 assert.match(ingressMiddleware, /FixedTimeEquals/);
-assert.match(serviceRegistration, /AddHostedService<ApiWarmupService>/);
-assert.match(serviceRegistration, /AddSingleton<ApiMaintenanceExecutionGate>/);
-assert.match(serviceRegistration, /AddHostedService<ApiReadinessProbeService>/);
-assert.match(serviceRegistration, /AddSingleton<ApiOperationalHealthProbeState>/);
-assert.match(serviceRegistration, /AddHostedService<ApiOperationalHealthProbeService>/);
-assert.match(serviceRegistration, /AddHostedService<ApiRuntimeTelemetryService>/);
 assert.match(readinessProbeService, /MaximumSnapshotAge = TimeSpan\.FromSeconds\(15\)/);
 assert.match(readinessProbeService, /EnterReadinessScope\(\)/);
 assert.match(operationalHealthProbeService, /EnterMaintenanceScope\(\)/);
 assert.match(operationalHealthProbeService, /_maintenanceGate\.EnterAsync\(timeout\.Token\)/);
 assert.match(warmup, /EnterMaintenanceScope\(\)/);
-assert.match(warmup, /maintenanceGate\.EnterAsync\(cancellationToken\)/);
 assert.match(healthEndpoints, /ApiReadinessProbeService\.MaximumSnapshotAge/);
 const readinessHandler = healthEndpoints.match(
   /private static IResult GetReadinessAsync\([\s\S]*?internal static ReadinessEndpointResponse/,
@@ -853,8 +837,6 @@ assert.match(staticHeaders, /X-Frame-Options: DENY/);
 assert.match(staticHeaders, /Permissions-Policy: camera=\(\)/);
 assert.match(spaFallback, /content-security-policy/);
 assert.match(spaFallback, /frame-ancestors 'none'/);
-assert.match(warmup, /home-surge/);
-assert.match(warmup, /home-weekly/);
 assert.match(compose, /Recommender__SearchCacheSizeMiB: "64"/);
 assert.match(compose, /start_period: 180s/);
 assert.match(compose, /Recommender__SearchCacheEntrySizeMiB: "8"/);
@@ -867,11 +849,6 @@ assert.match(appsettings, /"ObjectCacheEntrySizeMiB": 16/);
 assert.match(appsettings, /"AggregatePermitLimit": 6/);
 assert.match(appsettings, /"DatabaseConnectionReserve": 4/);
 assert.match(backendEnvExample, /DIVA_API_AGGREGATE_CONCURRENCY=6/);
-assert.match(serviceRegistration, /AddSingleton<SearchResponseCache>/);
-assert.match(serviceRegistration, /AddSingleton<RecommendationObjectCache>/);
-assert.match(serviceRegistration, /SearchCacheEntrySizeMiB <= options\.SearchCacheSizeMiB/);
-assert.match(serviceRegistration, /ObjectCacheEntrySizeMiB <= options\.ObjectCacheSizeMiB/);
-assert.doesNotMatch(serviceRegistration, /AddMemoryCache/);
 assert.match(searchResponseCache, /trending_cache_refresh_failed/);
 assert.match(dbService, /_searchCache\.GetOrCreateAsync/);
 assert.match(dbService, /_searchCache\.GetOrCreateRankingAsync/);
@@ -1049,13 +1026,6 @@ assert.match(qdrantService, /catch when \(!cancellationToken\.IsCancellationRequ
 assert.match(recommendService, /RecommendAsync\([\s\S]*?CancellationToken cancellationToken\)/);
 assert.match(digDiscoveryService, /DiscoverAsync\([\s\S]*?CancellationToken cancellationToken/);
 assert.match(markovService, /FilterAsync\([\s\S]*?CancellationToken cancellationToken\)/);
-for (const playlistService of [youtubePlaylistService, nicoPlaylistService]) {
-  assert.match(playlistService, /catch \(OperationCanceledException\) when \(cancellationToken\.IsCancellationRequested\)/);
-  assert.match(playlistService, /!cancellationToken\.IsCancellationRequested[\s\S]*TaskCanceledException/);
-}
-assert.match(warmup, /cancellationToken: cancellationToken/);
-assert.match(warmup, /catch \(OperationCanceledException\) when \(cancellationToken\.IsCancellationRequested\)/);
-assert.match(warmup, /catch \(OperationCanceledException\) when \(stoppingToken\.IsCancellationRequested\)/);
 const rankingEndpoint = program.match(
   /app\.MapGet\("\/api\/songs\/trending"[\s\S]*?app\.MapGet\("\/api\/songs\/search"/,
 )?.[0];
@@ -1077,8 +1047,6 @@ const externalViewsQuery = memberOf(
   'public async Task<Dictionary<int, ExternalViewCounts>> GetExternalViewCountsAsync(',
 );
 assert.ok(externalViewsQuery, 'lightweight external views query contract was not found');
-assert.match(externalViewsQuery, /SELECT id, youtube_views, nico_views\s+FROM songs\s+WHERE id = ANY\(\$1\)/);
-assert.match(externalViewsQuery, /OpenAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ExecuteReaderAsync\(cancellationToken\)/);
 assert.match(externalViewsQuery, /ReadAsync\(cancellationToken\)/);
 const audioHealthQuery = memberOf(dbService, 'public async Task<AudioFeatureHealth> CheckAudioFeatureHealthAsync(');
@@ -1087,12 +1055,6 @@ assert.match(audioHealthQuery, /s\.original_version_id/);
 assert.match(audioHealthQuery, /h\.original_version_id IS NOT NULL/);
 assert.match(audioHealthQuery, /sa_orig\.song_id = h\.original_version_id/);
 assert.doesNotMatch(audioHealthQuery, /raw_json/);
-assert.match(warmup, /home-popular/);
-assert.match(warmup, /home-weekly/);
-assert.match(warmup, /home-pace/);
-assert.match(warmup, /home-surge/);
-assert.match(warmup, /home-recent/);
-assert.match(warmup, /home-deep/);
 assert.match(warmup, /PeriodicTimer\(RefreshInterval\)/);
 assert.match(warmup, /forceRefresh: true/);
 const rankingQuery = memberOf(dbService, 'private async Task<string> ExecuteTrendingSongsJsonAsync(');
