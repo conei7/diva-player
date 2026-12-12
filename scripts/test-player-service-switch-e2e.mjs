@@ -132,17 +132,34 @@ try {
   });
   assert.equal(await frame.evaluate(() => muted), false, 'User-initiated Nico playback must be audible');
   assert.notEqual(await page.evaluate(() => window.__yt.getPlayerState()), 1, 'Previous YouTube PV must stop before Nico playback');
-  const nicoPlayCountBeforeHidden = await frame.evaluate(() => commands.filter(c => c.eventName === 'play').length);
+  // The player re-sends play 750 ms after starting and then every second until
+  // the embed confirms playback. Take the baseline once the count has not moved
+  // for longer than that, so a start-up retry is not counted as a tab change.
+  const countNicoPlays = () => frame.evaluate(() => commands.filter(c => c.eventName === 'play').length);
+  let nicoPlayCountBeforeHidden = await countNicoPlays();
+  for (let stableSince = Date.now(), deadline = Date.now() + 15_000; Date.now() - stableSince < 1_500;) {
+    if (Date.now() > deadline) throw new Error('Nico play commands did not settle after playback started');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const count = await countNicoPlays();
+    if (count !== nicoPlayCountBeforeHidden) {
+      nicoPlayCountBeforeHidden = count;
+      stableSince = Date.now();
+    }
+  }
+  // The player reads visibilityState as well as hidden, so set both.
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await frame.evaluate(() => commands.filter(c => c.eventName === 'play').length), nicoPlayCountBeforeHidden, 'Leaving the tab must not send a Nico play command');
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     delete document.hidden;
+    delete document.visibilityState;
   });
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await frame.evaluate(() => commands.filter(c => c.eventName === 'play').length), nicoPlayCountBeforeHidden, 'Returning to the tab without a user action must not send a Nico play command');
