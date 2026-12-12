@@ -55,9 +55,11 @@ public sealed class GroupSoundMapWarmupServiceTests
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
 
+        // A stop that lands before ExecuteAsync runs cancels the task instead; both end cleanly.
         var execution = Assert.IsAssignableFrom<Task>(service.ExecuteTask);
-        await execution.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(TaskStatus.RanToCompletion, execution.Status);
+        await execution.WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        Assert.True(execution.IsCompleted);
+        Assert.False(execution.IsFaulted, execution.Exception?.ToString());
         Assert.Equal(0, Volatile.Read(ref loads));
     }
 
