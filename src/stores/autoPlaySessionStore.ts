@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { MixRejection } from '../utils/mixScoring';
 
 export interface AutoPlaySession {
   id: string;
@@ -12,7 +13,12 @@ export interface AutoPlaySession {
   manualOverrideCount: number;
   consecutiveSkips: number;
   strategyVersion: string;
+  /** Songs skipped or removed from the queue in this mix. Absent in sessions saved before 12/12. */
+  rejectedSongs?: MixRejection[];
 }
+
+/** The mix remembers at most this many skipped songs. */
+export const MAX_REJECTED_SONGS = 100;
 
 interface AutoPlaySessionState {
   session: AutoPlaySession | null;
@@ -21,6 +27,8 @@ interface AutoPlaySessionState {
   recordAutoPlaybackStarted: () => void;
   recordAutoPlaybackOutcome: (outcome: 'complete' | 'skip' | 'neutral') => void;
   recordManualOverride: () => void;
+  /** A song skipped or removed during this mix: it stays out of the mix, and its producer drops a little. */
+  recordSongRejected: (songId: number, producerIds: number[]) => void;
   clearSession: () => void;
 }
 
@@ -79,6 +87,16 @@ export const useAutoPlaySessionStore = create<AutoPlaySessionState>()(
       recordManualOverride: () => set(state => state.session ? {
         session: { ...state.session, manualOverrideCount: state.session.manualOverrideCount + 1 },
       } : state),
+      recordSongRejected: (songId, producerIds) => set(state => {
+        if (!state.session) return state;
+        const others = (state.session.rejectedSongs ?? []).filter(rejection => rejection.songId !== songId);
+        return {
+          session: {
+            ...state.session,
+            rejectedSongs: [...others, { songId, producerIds: [...new Set(producerIds)] }].slice(-MAX_REJECTED_SONGS),
+          },
+        };
+      }),
       clearSession: () => set({ session: null }),
     }),
     { name: SESSION_STORAGE_KEY },

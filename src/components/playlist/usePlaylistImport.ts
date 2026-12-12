@@ -1,9 +1,11 @@
 /**
  * Loading a YouTube or Niconico playlist for PlaylistImportDialog.
  *
- * - YouTube, one-time: the public Invidious proxy lists the videos, then each video is matched
- *   on VocaDB (byPv). Kept from the old YouTubeImportModal.
- * - YouTube, synced: the SBC (YouTube Data API cache) returns matched songs, like the 24h sync.
+ * - YouTube, one-time: the SBC's copy of the playlist (its cache may be used, no forced refresh).
+ *   Only when the SBC cannot answer (its daily YouTube allowance is used up, or it is down) does
+ *   the public Invidious proxy list the videos, each matched on VocaDB (byPv). Public Invidious
+ *   instances often answer 403, so they are the fallback, not the first choice.
+ * - YouTube, synced: the SBC refreshes the playlist from the YouTube Data API, like the 24h sync.
  * - Niconico (both): the SBC returns the mylist / series with matched songs.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,7 +25,10 @@ export type PlaylistImportService = 'youtube' | 'niconico';
 
 export interface PlaylistImportResult {
   service: PlaylistImportService;
-  /** Loaded through the sync source (YouTube: the SBC). Niconico results can be saved either way. */
+  /**
+   * Loaded for the synced mode (YouTube: refreshed through the SBC). The dialog reloads a YouTube
+   * playlist when the mode changes; Niconico results can be saved either way.
+   */
   loadedForSync: boolean;
   /** The source list's own title ('' when unknown). */
   title: string;
@@ -96,6 +101,77 @@ async function fetchVocadbByYouTubeId(videoId: string, signal: AbortSignal): Pro
   return data as Song;
 }
 
+type ImportProgress = { done: number; total: number };
+
+function youtubeResult(response: YouTubePlaylistSongsResponse, loadedForSync: boolean): PlaylistImportResult {
+  return {
+    service: 'youtube',
+    loadedForSync,
+    title: response.title?.trim() ?? '',
+    videoCount: response.videoCount,
+    songs: response.songs,
+    unmatchedVideoIds: response.unmatchedVideoIds,
+    stale: response.stale,
+    truncated: response.truncated,
+    youtube: response,
+  };
+}
+
+async function loadThroughInvidious(
+  listId: string,
+  signal: AbortSignal,
+  onProgress: (progress: ImportProgress) => void,
+): Promise<PlaylistImportResult> {
+  const { title, videoIds } = await fetchInvidiousPlaylist(listId, signal);
+  onProgress({ done: 0, total: videoIds.length });
+  const matched: Song[] = [];
+  const unmatched: string[] = [];
+  const batchSize = 5;
+  for (let start = 0; start < videoIds.length; start += batchSize) {
+    signal.throwIfAborted();
+    const batch = videoIds.slice(start, start + batchSize);
+    const songs = await Promise.all(batch.map(id => fetchVocadbByYouTubeId(id, signal).catch(error => {
+      if (signal.aborted) throw error;
+      return null;
+    })));
+    songs.forEach((song, index) => {
+      if (song) matched.push(song);
+      else unmatched.push(batch[index]);
+    });
+    onProgress({ done: Math.min(start + batchSize, videoIds.length), total: videoIds.length });
+  }
+  return {
+    service: 'youtube',
+    loadedForSync: false,
+    title,
+    videoCount: videoIds.length,
+    songs: matched,
+    unmatchedVideoIds: unmatched,
+    stale: false,
+    truncated: false,
+  };
+}
+
+/**
+ * Loads a YouTube playlist: synced imports refresh it through the SBC; one-time imports take the
+ * SBC's copy and fall back to Invidious + VocaDB only when the SBC fails. Throws on failure and
+ * on cancellation.
+ */
+export async function loadYouTubePlaylist(
+  listId: string,
+  forSync: boolean,
+  signal: AbortSignal,
+  onProgress: (progress: ImportProgress) => void = () => {},
+): Promise<PlaylistImportResult> {
+  if (forSync) return youtubeResult(await fetchYouTubePlaylistSongs(listId, { refresh: true, signal }), true);
+  try {
+    return youtubeResult(await fetchYouTubePlaylistSongs(listId, { signal }), false);
+  } catch (error) {
+    if (signal.aborted) throw error;
+  }
+  return loadThroughInvidious(listId, signal, onProgress);
+}
+
 /** Loads one playlist at a time; a new load (or reset) cancels the previous one. */
 export function usePlaylistImportLoader() {
   const [phase, setPhase] = useState<PlaylistImportPhase>({ state: 'idle' });
@@ -153,56 +229,8 @@ export function usePlaylistImportLoader() {
     }
     setPhase({ state: 'loading' });
     try {
-      if (forSync) {
-        const response = await fetchYouTubePlaylistSongs(listId, { refresh: true, signal });
-        finish({
-          state: 'done',
-          result: {
-            service,
-            loadedForSync: true,
-            title: response.title?.trim() ?? '',
-            videoCount: response.videoCount,
-            songs: response.songs,
-            unmatchedVideoIds: response.unmatchedVideoIds,
-            stale: response.stale,
-            truncated: response.truncated,
-            youtube: response,
-          },
-        });
-        return;
-      }
-
-      const { title, videoIds } = await fetchInvidiousPlaylist(listId, signal);
-      finish({ state: 'loading', progress: { done: 0, total: videoIds.length } });
-      const matched: Song[] = [];
-      const unmatched: string[] = [];
-      const batchSize = 5;
-      for (let start = 0; start < videoIds.length; start += batchSize) {
-        if (signal.aborted) return;
-        const batch = videoIds.slice(start, start + batchSize);
-        const songs = await Promise.all(batch.map(id => fetchVocadbByYouTubeId(id, signal).catch(error => {
-          if (signal.aborted) throw error;
-          return null;
-        })));
-        songs.forEach((song, index) => {
-          if (song) matched.push(song);
-          else unmatched.push(batch[index]);
-        });
-        finish({ state: 'loading', progress: { done: Math.min(start + batchSize, videoIds.length), total: videoIds.length } });
-      }
-      finish({
-        state: 'done',
-        result: {
-          service,
-          loadedForSync: false,
-          title,
-          videoCount: videoIds.length,
-          songs: matched,
-          unmatchedVideoIds: unmatched,
-          stale: false,
-          truncated: false,
-        },
-      });
+      const result = await loadYouTubePlaylist(listId, forSync, signal, progress => finish({ state: 'loading', progress }));
+      finish({ state: 'done', result });
     } catch {
       finish({ state: 'error', reason: 'failed' });
     }
