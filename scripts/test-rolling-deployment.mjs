@@ -4377,6 +4377,7 @@ assertExactOldRollingIdentities(runtimeContractDrift);
 await testUnverifiableDeploymentLockFailsClosed();
 await testStatefulHardeningLockStopsRollingDeployment();
 await testBridgeBootstrapRefusesExistingReceipt();
+await testSigkillStartupReconciliation();
 
 await testWebInventoryQueryFailureFailsClosed();
 await testGatewayInventoryQueryFailureFailsClosed();
