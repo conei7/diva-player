@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace VocadbRecommender.Services;
@@ -12,6 +16,8 @@ public class RecommendService
     internal const int VocalistDiversityAssessmentCandidateCount = 100;
     internal const int MetadataDiversityProbeMinimumCount = 20;
     internal const int MetadataDiversityCanonicalLookaheadCount = 100;
+    /// <summary>Rankings slower than this log how long each stage took (Home's cold seeds).</summary>
+    internal static readonly TimeSpan SlowRecommendationLogThreshold = TimeSpan.FromMilliseconds(300);
 
     internal enum DiverseFallbackCandidateSource
     {
@@ -28,17 +34,41 @@ public class RecommendService
     private readonly QdrantService _qdrant;
     private readonly MarkovService _markov;
     private readonly RecommenderOptions _opts;
+    private readonly ILogger<RecommendService> _logger;
 
     public RecommendService(
         DbService db,
         QdrantService qdrant,
         MarkovService markov,
-        IOptions<RecommenderOptions> opts)
+        IOptions<RecommenderOptions> opts,
+        ILogger<RecommendService>? logger = null)
     {
         _db     = db;
         _qdrant = qdrant;
         _markov = markov;
         _opts   = opts.Value;
+        _logger = logger ?? NullLogger<RecommendService>.Instance;
+    }
+
+    /// <summary>Elapsed time per stage of one ranking, for the slow-ranking log.</summary>
+    internal sealed class StageTimer
+    {
+        private readonly Stopwatch _total = Stopwatch.StartNew();
+        private readonly StringBuilder _stages = new();
+        private TimeSpan _lastLap;
+
+        public TimeSpan Total => _total.Elapsed;
+
+        public string Stages => _stages.ToString();
+
+        public void Lap(string stage)
+        {
+            var now = _total.Elapsed;
+            if (_stages.Length > 0) _stages.Append(' ');
+            _stages.Append(stage).Append(':')
+                .Append(((int)(now - _lastLap).TotalMilliseconds).ToString(CultureInfo.InvariantCulture));
+            _lastLap = now;
+        }
     }
 
     /// <summary>
@@ -50,10 +80,12 @@ public class RecommendService
         double sessionProgress,
         CancellationToken cancellationToken)
     {
+        var timer = new StageTimer();
         // --- シード曲情報取得 ---
         var seedSong = await _db.GetSongInfoAsync(seedSongId, cancellationToken);
         if (seedSong is null)
             return new RecommendResponse([], "seed song not found");
+        timer.Lap("seed");
 
         // Exclude the seed song from candidates. User playback history stays client-local.
         var playedSet = new HashSet<int> { seedSongId };
@@ -100,6 +132,7 @@ public class RecommendService
         // --- 2. 知識グラフ バイアス付きランダムウォーク ---
         var graphCandidates = await graphTask;
         var relationshipCandidates = await relationshipTask;
+        timer.Lap("sources");
 
         // ANN + Graph の候補を統合 (ANN スコアを基準にグラフ候補を加点)
         var candidateScores = new Dictionary<int, double>();
@@ -139,6 +172,7 @@ public class RecommendService
         var candidateInfos = await _db.GetSongInfoBatchAsync(
             mergedCandidates.Select(c => c.Key),
             cancellationToken);
+        timer.Lap("infos");
         var vocalistDiversityAssessmentInfos = candidateInfos
             .Where(info => vocalistDiversityAssessmentIds.Contains(info.Id));
         if (MetadataRelationshipRanking.NeedsDiverseFallback(
@@ -180,6 +214,7 @@ public class RecommendService
             candidateInfos = await _db.GetSongInfoBatchAsync(
                 mergedCandidates.Select(candidate => candidate.Key),
                 cancellationToken);
+            timer.Lap("fallback");
         }
         var eligibleIds = candidateInfos
             .Where(DiscoveryEligibility.IsEligible)
@@ -204,6 +239,7 @@ public class RecommendService
             mergedCandidates,
             candidateInfos,
             cancellationToken);
+        timer.Lap("filter");
 
         double lambda = Math.Max(0.2, _opts.BaseDiversity - sessionProgress * 0.3);
         var reranked  = MmrRerank(
@@ -213,6 +249,7 @@ public class RecommendService
             lambda,
             _opts.ProducerDiversityWeight,
             _opts.VocalistDiversityWeight);
+        timer.Lap("mmr");
 
         var resultInfos = (await _db.GetSongInfoBatchAsync(
                 reranked.Select(r => r.SongId),
@@ -234,6 +271,18 @@ public class RecommendService
                 YoutubeViews: infoMap[r.SongId].YoutubeViews,
                 NicoViews: infoMap[r.SongId].NicoViews))
             .ToList();
+        timer.Lap("result");
+
+        if (timer.Total >= SlowRecommendationLogThreshold)
+        {
+            _logger.LogInformation(
+                "recommend_slow seed={Seed} count={Count} candidates={Candidates} stages={Stages} totalMs={TotalMs}",
+                seedSongId,
+                count,
+                candidateInfos.Length,
+                timer.Stages,
+                (int)timer.Total.TotalMilliseconds);
+        }
 
         return new RecommendResponse(items, null);
     }

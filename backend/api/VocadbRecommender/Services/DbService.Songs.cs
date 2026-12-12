@@ -86,21 +86,36 @@ public partial class DbService
         return result;
     }
 
+    /// <summary>One card query reads at most this many songs.</summary>
+    internal const int MaxCardIdsPerQuery = 100;
+
     /// <summary>
     /// Returns the compact playback/card payload needed after recommendation
     /// ranking. Large VocaDB-only fields are omitted and tags/artists are reduced
-    /// to the fields consumed by the browser.
+    /// to the fields consumed by the browser. Every requested song is read, in
+    /// queries of <see cref="MaxCardIdsPerQuery"/> on one connection: Home's
+    /// feed asks for up to three windows of cards at once. Public endpoints
+    /// bound their own requests.
     /// </summary>
     public async Task<Dictionary<int, string>> GetSongsCardJsonByIdsAsync(
         IEnumerable<int> songIds,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var ids = songIds.Where(id => id > 0).Distinct().Take(100).ToArray();
+        var ids = songIds.Where(id => id > 0).Distinct().ToArray();
         if (ids.Length == 0) return [];
 
         await using var conn = await OpenAsync(cancellationToken);
-        return await GetSongsCardJsonByIdsAsync(conn, ids, cancellationToken);
+        if (ids.Length <= MaxCardIdsPerQuery)
+            return await GetSongsCardJsonByIdsAsync(conn, ids, cancellationToken);
+
+        var cards = new Dictionary<int, string>(ids.Length);
+        foreach (var chunk in ids.Chunk(MaxCardIdsPerQuery))
+        {
+            foreach (var (id, json) in await GetSongsCardJsonByIdsAsync(conn, chunk, cancellationToken))
+                cards[id] = json;
+        }
+        return cards;
     }
 
     private static async Task<Dictionary<int, string>> GetSongsCardJsonByIdsAsync(
@@ -108,7 +123,7 @@ public partial class DbService
         IEnumerable<int> songIds,
         CancellationToken cancellationToken)
     {
-        var ids = songIds.Where(id => id > 0).Distinct().Take(100).ToArray();
+        var ids = songIds.Where(id => id > 0).Distinct().Take(MaxCardIdsPerQuery).ToArray();
         if (ids.Length == 0) return [];
         await using var cmd = new NpgsqlCommand(@"
             SELECT s.id,
