@@ -896,6 +896,7 @@ print(json.dumps({"apiAContainer": api_a_id, "apiAImage": api_a_image,
                  ensure_ascii=True, sort_keys=True, separators=(",", ":")))
 PY
     ) || return 1
+    # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
     set -- $(printf '%s' "$extracted" | "$PYTHON_COMMAND" -I -B -c \
         'import json,sys; d=json.load(sys.stdin); print(d["apiAContainer"],d["apiAImage"],d["apiBContainer"],d["apiBImage"],d["seedSongId"],d["receiptSha"],d["compatibilitySha"])') \
         || return 1

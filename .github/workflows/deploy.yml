@@ -309,13 +309,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The two SBC root operators and their function files are left out.
-          # Checked as dash they have 32 warnings: unused variables, `CDPATH= cd`
-          # and case patterns that a later length check already covers.
           git ls-files -z -- '*.sh' \
             ':!scripts/deploy-sbc-api-rolling.sh' ':!scripts/harden-sbc-stateful-services.sh' \
             ':!scripts/sbc-rolling/*.sh' ':!scripts/sbc-hardening/*.sh' \
             | xargs -0 shellcheck --severity=warning
+          # The two SBC root operators run under dash. Their function files share
+          # variables with each other, often through eval, so unused (SC2034) and
+          # unassigned (SC2154) variables are not reported for them.
+          git ls-files -z -- scripts/deploy-sbc-api-rolling.sh scripts/harden-sbc-stateful-services.sh \
+            'scripts/sbc-rolling/*.sh' 'scripts/sbc-hardening/*.sh' \
+            | xargs -0 shellcheck --severity=warning --shell=dash --exclude=SC2034,SC2154
       - name: Test with coverage
         shell: bash
         run: |

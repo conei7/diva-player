@@ -177,6 +177,7 @@ prepare_bridge_backup_contract() {
     attester_file="$SOURCE_SNAPSHOT_ROOT/scripts/attest-disaster-backup-payloads.py"
     [ -n "$verifier_host" ] && [ -n "$source_host" ] \
         && [ -f "$attester_file" ] && [ ! -L "$attester_file" ] || return 1
+    # shellcheck disable=SC2195 # Defensive patterns: the word always holds separators.
     case "$postgres_run:$qdrant_run:$postgres_status_sha:$postgres_manifest_sha:$qdrant_status_sha:$qdrant_manifest_sha:$attestation_sha:$challenge" in
         *[!0-9a-f:]*|:|*:|*::* ) return 1 ;;
     esac
@@ -820,7 +821,8 @@ PY
     set -- $validation
     [ "$#" -eq 2 ] || return 1
     evidence_sha="$1"
-    case "$evidence_sha:$2" in ''|*[!0-9a-f:]*|*:|*:) return 1 ;; esac
+    # shellcheck disable=SC2195 # Defensive patterns: the word always holds separators.
+    case "$evidence_sha:$2" in ''|*[!0-9a-f:]*|:*|*:) return 1 ;; esac
     [ "${#evidence_sha}" -eq 64 ] && [ "${#2}" -eq 64 ] || return 1
     "$SYNC_COMMAND" -f "$DEPLOYMENT_DIR" 2>/dev/null || "$SYNC_COMMAND" \
         || return 1
@@ -970,6 +972,7 @@ acquire_bridge_publication_writer_barrier() {
         && [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_UNRESOLVED" = "false" ] \
         && [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_FD_OPEN" = "false" ] \
         && [ -z "$BRIDGE_PUBLICATION_WRITER_BARRIER_PID" ] || return 1
+    # shellcheck disable=SC2195 # Defensive patterns: the word always holds separators.
     case "$BRIDGE_PUBLICATION_WRITER_BARRIER_TOKEN:$BRIDGE_PUBLICATION_WRITER_BARRIER_APPLICATION" in
         ''|*[!A-Za-z0-9_.:-]*) return 1 ;;
     esac
