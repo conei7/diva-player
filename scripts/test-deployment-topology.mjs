@@ -42,8 +42,6 @@ const [
   recommendService,
   digDiscoveryService,
   markovService,
-  youtubePlaylistService,
-  nicoPlaylistService,
   appsettings,
   workflow,
   apiProject,
@@ -88,8 +86,6 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/DigDiscoveryService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/MarkovService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/YouTubePlaylistService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/NicoPlaylistService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/appsettings.json', import.meta.url), 'utf8'),
   readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/VocadbRecommender.csproj', import.meta.url), 'utf8'),
@@ -1030,10 +1026,6 @@ assert.match(qdrantService, /catch when \(!cancellationToken\.IsCancellationRequ
 assert.match(recommendService, /RecommendAsync\([\s\S]*?CancellationToken cancellationToken\)/);
 assert.match(digDiscoveryService, /DiscoverAsync\([\s\S]*?CancellationToken cancellationToken/);
 assert.match(markovService, /FilterAsync\([\s\S]*?CancellationToken cancellationToken\)/);
-for (const playlistService of [youtubePlaylistService, nicoPlaylistService]) {
-  assert.match(playlistService, /catch \(OperationCanceledException\) when \(cancellationToken\.IsCancellationRequested\)/);
-  assert.match(playlistService, /!cancellationToken\.IsCancellationRequested[\s\S]*TaskCanceledException/);
-}
 const rankingEndpoint = program.match(
   /app\.MapGet\("\/api\/songs\/trending"[\s\S]*?app\.MapGet\("\/api\/songs\/search"/,
 )?.[0];

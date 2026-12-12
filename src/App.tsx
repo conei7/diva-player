@@ -9,6 +9,7 @@ import { useHistoryStore } from './stores/historyStore';
 import { useProgressStore } from './stores/progressStore';
 import { useImplicitFeedbackStore } from './stores/implicitFeedbackStore';
 import { useAutoPlaySessionStore } from './stores/autoPlaySessionStore';
+import { getProducerIds } from './utils/recommendationScoring';
 import { useAutoQueueDecisionStore } from './stores/autoQueueDecisionStore';
 import { useAutoQueueBanditStore } from './stores/autoQueueBanditStore';
 import AppErrorBoundary from './components/AppErrorBoundary';
@@ -105,6 +106,7 @@ export function PlayerTracker() {
   // 再生完了率トラッキング
   const prevSongRef = useRef<{
     id: number;
+    producerIds: number[];
     progress: number;
     duration: number;
     source: 'manual' | 'auto' | 'discovery';
@@ -133,6 +135,9 @@ export function PlayerTracker() {
       // started since (another song played meanwhile) is not its.
       if (previous.playbackSequence !== usePlayerStore.getState().undoableCloseSequence) {
         useAutoPlaySessionStore.getState().recordAutoPlaybackOutcome(outcome);
+        if (outcome === 'skip') {
+          useAutoPlaySessionStore.getState().recordSongRejected(previous.id, previous.producerIds);
+        }
       }
       const decision = useAutoQueueDecisionStore.getState().getLatestDecisionForSong(previous.id);
       if (decision) useAutoQueueBanditStore.getState().recordOutcome(decision.strategyArm, outcome);
@@ -175,6 +180,7 @@ export function PlayerTracker() {
 
     prevSongRef.current = {
       id: currentSong.id,
+      producerIds: getProducerIds(currentSong),
       progress: progressRef.current,
       duration: durationRef.current,
       source: currentPlaybackSource,
@@ -202,6 +208,7 @@ export function PlayerTracker() {
       const { isPlaying, seekTarget } = usePlayerStore.getState();
       prevSongRef.current = {
         id: currentSong.id,
+        producerIds: prevSongRef.current.producerIds,
         // A paused 元に戻す only cues the video: until 再生 applies its seek, the play is at the
         // seek target, not at the 0 the embed shows meanwhile.
         progress: !isPlaying && seekTarget !== null ? seekTarget : progress,

@@ -641,14 +641,17 @@ public sealed class RestrictedDiverseFallbackTests
             recommendSource,
             "public async Task<RecommendResponse> RecommendAsync(",
             "internal static async Task<DiverseFallbackCandidateSelection>");
+        // The endpoint ranks what MetadataRelatedCandidates gathers. Which songs that keeps
+        // is covered by MetadataRelatedCandidatesLiveTests.
         var metadataPath = ExtractBetween(
             programSource,
             "// GET /api/recommend/metadata",
-            "// GET /api/recommend/audio");
+            "// GET /api/recommend/audio")
+            + ReadRepositoryFile(
+                "backend", "api", "VocadbRecommender", "Services", "MetadataRelatedCandidates.cs");
 
         AssertRestrictedBeforeGlobal(hybridPath);
-        Assert.Contains("GetVersionRelatedCandidateIdsAsync", metadataPath);
-        Assert.Contains("HasExplicitRelatedEvidence", metadataPath);
+        Assert.Contains("MetadataRelatedCandidates.GetAsync", metadataPath);
         Assert.Contains("rankedVersions.Concat(rankedOther)", metadataPath);
         Assert.DoesNotContain("GetDiverseFallbackCandidateIdsRestrictedFirstAsync", metadataPath);
         Assert.DoesNotContain("GetQualityDiverseFallbackCandidateIdsAsync", metadataPath);
