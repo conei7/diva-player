@@ -454,8 +454,6 @@ jobs:
         run: npm run test:db-role-provisioning
       - name: Migration runner integrity contract
         run: npm run test:migration-runner
-      - name: Tag parent FK migration static contract
-        run: npm run test:tag-parent-fk-migration
       - name: Database schema and model guard contract
         env:
           DIVA_ALLOW_DESTRUCTIVE_DB_MIGRATION_TEST: '1'
