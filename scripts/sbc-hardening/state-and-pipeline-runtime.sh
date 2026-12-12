@@ -68,7 +68,9 @@ validate_pipeline_runtime_structure() {
         "$PIPELINE_RUNTIME_PATCHER"; do
         [ -f "$runtime_path" ] && [ ! -L "$runtime_path" ] || return 1
     done
+    # shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
     ml_root=$(CDPATH= cd -- "$PIPELINE_VENV/.." && pwd -P) || return 1
+    # shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
     [ "$ml_root" = "$(CDPATH= cd -- "$PIPELINE_ROOT/ml_pipeline" && pwd -P)" ] \
         || return 1
 
@@ -81,6 +83,7 @@ validate_pipeline_runtime_structure() {
 
     PIPELINE_RUNTIME_UID=$(stat -c '%u' "$PIPELINE_ROOT") || return 1
     PIPELINE_RUNTIME_GID=$(stat -c '%g' "$PIPELINE_ROOT") || return 1
+    # shellcheck disable=SC2195 # Defensive patterns: the word always holds separators.
     case "$PIPELINE_RUNTIME_UID:$PIPELINE_RUNTIME_GID" in
         ''|*[!0-9:]*) return 1 ;;
     esac

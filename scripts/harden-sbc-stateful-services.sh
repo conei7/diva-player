@@ -13,6 +13,7 @@ if [ "$TEST_MODE" != "1" ]; then
     PATH=/usr/bin:/bin
     export PATH
 fi
+# shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
 ROOT_DIR=$(CDPATH= cd -- "$(/usr/bin/dirname -- "$0")/.." && pwd)
 PIPELINE_ROOT=${DIVA_PIPELINE_ROOT:-"$ROOT_DIR/../diva-data-pipeline"}
 PLAYER_OFFICIAL_ORIGIN=https://github.com/conei7/diva-player.git
@@ -94,6 +95,7 @@ else
         printf '%s\n' 'ERROR: production stateful hardening requires uid 0' >&2
         exit 1
     }
+    # shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
     PIPELINE_ROOT=$(CDPATH= cd -- "$ROOT_DIR/../diva-data-pipeline" && pwd -P) || {
         printf '%s\n' 'ERROR: production pipeline repository path could not be canonicalized' >&2
         exit 1
@@ -189,6 +191,7 @@ else
         || { printf '%s\n' 'ERROR: Trivy binary digest is invalid' >&2; exit 1; }
     verify_aarch64_elf_header() {
         local path="$1"
+        # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
         set -- $(/usr/bin/od -An -tx1 -N20 "$path")
         [ "$#" -eq 20 ] \
             && [ "$1:$2:$3:$4" = 7f:45:4c:46 ] \

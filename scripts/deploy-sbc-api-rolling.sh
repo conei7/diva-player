@@ -11,6 +11,7 @@ case "$#:${1:-}" in
     *) printf '%s\n' 'usage: deploy-sbc-api-rolling.sh [--bootstrap-legacy-qdrant-bridge|--api-only]' >&2; exit 64 ;;
 esac
 
+# shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
 ROOT_DIR=$(CDPATH= cd -- "$(/usr/bin/dirname -- "$0")/.." && pwd)
 ORIGINAL_ROOT_DIR="$ROOT_DIR"
 OFFICIAL_GIT_REMOTE_URL='https://github.com/conei7/diva-player.git'
@@ -201,6 +202,7 @@ else
         [ "$actual_sha" = "$TRIVY_BINARY_SHA256" ] || return 1
         # ELF64, little-endian, ET_EXEC, EM_AARCH64. This rejects an amd64
         # scanner before any candidate evidence can be produced.
+        # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
         set -- $(/usr/bin/od -An -tx1 -N20 "$TRIVY_COMMAND")
         [ "$#" -eq 20 ] \
             && [ "$1:$2:$3:$4" = 7f:45:4c:46 ] \
@@ -246,6 +248,7 @@ else
         actual_sha=$(/usr/bin/sha256sum "$COMPOSE_BINARY" \
             | /usr/bin/awk '{print $1}') || return 1
         [ "$actual_sha" = "$COMPOSE_BINARY_SHA256" ] || return 1
+        # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
         set -- $(/usr/bin/od -An -tx1 -N20 "$COMPOSE_BINARY")
         [ "$#" -eq 20 ] \
             && [ "$1:$2:$3:$4" = 7f:45:4c:46 ] \

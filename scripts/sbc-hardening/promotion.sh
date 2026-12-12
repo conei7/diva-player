@@ -41,6 +41,7 @@ write_promotion_manifest() {
             = "$POSTGRES_ROLLBACK_SCAN_RECEIPT_SHA" ] \
         && [ "$qdrant_rollback_volume_identity_sha" = "$OLD_QDRANT_VOLUME_IDENTITY_SHA" ] \
         || return 1
+    # shellcheck disable=SC2195 # Defensive patterns: the word always holds separators.
     case "$qdrant_fingerprint_sha:$postgres_fingerprint_sha:$pipeline_writer_gate_sha:$qdrant_scan_receipt_sha:$qdrant_audit_scan_receipt_sha:$postgres_scan_receipt_sha:$postgres_migrate_scan_receipt_sha:$qdrant_rollback_scan_receipt_sha:$postgres_rollback_scan_receipt_sha:$qdrant_rollback_volume_identity_sha:$OLD_QDRANT_CONFIG_HASH:$dockerfile_sha:$PLAYER_RELEASE_COMMIT" in
         *[!0-9a-f:]*|:|*:|*::* ) return 1 ;;
     esac
