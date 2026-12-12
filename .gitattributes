@@ -5,6 +5,8 @@ backend/database/.dockerignore text eol=lf
 backend/database/migrations/*.sql text eol=lf
 backend/database/migrations/*.tsv text eol=lf
 scripts/*.sh text eol=lf
+scripts/sbc-rolling/*.sh text eol=lf
+scripts/sbc-hardening/*.sh text eol=lf
 
 # Rendered from alpine-packages.lock.json; the images read them with Linux tools.
 alpine-packages.lock.json text eol=lf
