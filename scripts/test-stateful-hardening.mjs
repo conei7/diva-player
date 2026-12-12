@@ -4438,238 +4438,244 @@ async function cleanupFixtureRoots() {
   assert.equal(existsSync(fixtureBase), false, `fixture cleanup left its exact root: ${fixtureBase}`);
 }
 
+// The checks for one scenario run on its own with DIVA_STATEFUL_TEST_CASE.
+// The full run below also uses them for the scenarios it has no checks of its own for.
+function assertFocusedStatefulCase(focusedCase, run) {
+  if (focusedCase === 'success') {
+    assert.equal(run.result.status, 0, diagnostic(run));
+    assert.equal(run.runDirectoryExists, true, diagnostic(run));
+    assertApiSemanticTransport(run);
+    assertStatefulSuccessTrace(run);
+    assert.match(run.trustedGitLog, /safe\.directory=.*project/);
+    assert.match(run.trustedGitLog, /safe\.directory=.*pipeline/);
+    assert.equal(
+      run.pipelineRemoteBoundary.trim(),
+      'config=isolated agent=none host-key=run-specific identity=dedicated owner-boundary=setpriv',
+      diagnostic(run),
+    );
+    assert.equal(run.githubTrustRemains, false, diagnostic(run));
+    assertRollbackImagesRetainedOffline(run);
+    const focusedQdrantSource = run.runtimeContract.match(
+      /qdrant_source_commit=([0-9a-f]{40})\nqdrant_dockerfile_sha256=([0-9a-f]{64})\n/,
+    );
+    const focusedPlayerCommit = run.runtimeContract.match(/\nplayer_commit=([0-9a-f]{40})\n/);
+    assert.ok(focusedQdrantSource, diagnostic(run));
+    assert.ok(focusedPlayerCommit, diagnostic(run));
+    assert.equal(focusedQdrantSource[1], focusedPlayerCommit[1], diagnostic(run));
+    assert.equal(
+      focusedQdrantSource[2],
+      sha256(Buffer.from(qdrantDockerfileSource, 'utf8')),
+      diagnostic(run),
+    );
+    assert.match(
+      run.promotionManifest,
+      new RegExp(
+        `qdrant_source_commit=${focusedQdrantSource[1]}\\nqdrant_dockerfile_sha256=${focusedQdrantSource[2]}\\n`,
+      ),
+    );
+  } else if (focusedCase === 'legacy-scan-calibration') {
+    assertPreWriterScanStop(run);
+    const qdrantCalibration = JSON.parse(run.qdrantScanCalibration);
+    const postgresCalibration = JSON.parse(run.postgresScanCalibration);
+    assert.deepEqual(
+      [qdrantCalibration.service, postgresCalibration.service],
+      ['qdrant-rollback', 'postgres-rollback'],
+      diagnostic(run),
+    );
+    assert.equal(qdrantCalibration.imageId, `sha256:${'7'.repeat(64)}`, diagnostic(run));
+    assert.equal(postgresCalibration.imageId, `sha256:${'8'.repeat(64)}`, diagnostic(run));
+    assert.equal(qdrantCalibration.osFamily, 'debian', diagnostic(run));
+    assert.equal(postgresCalibration.osFamily, 'alpine', diagnostic(run));
+    assert.equal(qdrantCalibration.highCriticalCount, 1, diagnostic(run));
+    assert.equal(postgresCalibration.highCriticalCount, 1, diagnostic(run));
+    assert.equal(qdrantCalibration.findings[0].sha256, legacyFindingDigests.qdrant, diagnostic(run));
+    assert.equal(postgresCalibration.findings[0].sha256, legacyFindingDigests.postgres, diagnostic(run));
+    assert.match(run.state, /image_scan\.qdrant-rollback\.calibration_sha256=[0-9a-f]{64}/);
+    assert.match(run.state, /image_scan\.postgres-rollback\.calibration_sha256=[0-9a-f]{64}/);
+    assert.match(
+      run.state,
+      /image_scan\.status=requires-reviewed-exact-inventory-and-finding-contracts/,
+    );
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'c'.repeat(64)}\\|1`));
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
+    assert.match(run.result.stderr, /image inventory\/finding calibration is required/);
+  } else if (focusedCase === 'legacy-scan-reviewed') {
+    assert.equal(run.result.status, 0, diagnostic(run));
+    assertRollbackImagesRetainedOffline(run);
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
+    assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
+    assert.equal(run.postgresScanCalibration, '', diagnostic(run));
+  } else if (focusedCase === 'legacy-scan-unexpected') {
+    assertPreWriterScanStop(run);
+    assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
+    assert.equal(run.postgresScanCalibration, '', diagnostic(run));
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
+    assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
+    assert.match(run.result.stderr, /exact retained Qdrant image scan failed/);
+  } else if (focusedCase === 'candidate-scan-finding') {
+    assertPreWriterScanStop(run);
+    assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
+    assert.equal(run.postgresScanCalibration, '', diagnostic(run));
+    assert.match(run.trivyScanLog, new RegExp(`sha256:${'c'.repeat(64)}\\|1`));
+    assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
+    assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
+    assert.match(run.result.stderr, /exact Qdrant runtime image scan failed/);
+  } else if (focusedCase === 'backup-expires-before-writer-gate') {
+    assertPreWriterScanStop(run);
+    assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
+    assert.doesNotMatch(run.state, /pipeline_writer\.status=gating/);
+    assert.doesNotMatch(run.state, /backup\.freshness=revalidated-before-writer-quiescence/);
+    assert.match(
+      run.result.stderr,
+      /PostgreSQL backup evidence expired before writer quiescence/,
+    );
+  } else if (focusedCase === 'bridge-attestation-prep-over-15m') {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, false, diagnostic(run));
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assert.equal(run.githubTrustRemains, false, diagnostic(run));
+    assertExactOldTopology(run);
+    assert.match(run.state, /api_bridge\.attestation_anchor_created_at=/);
+    assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
+    assert.match(run.state, /pipeline_writer\.status=refused-busy/);
+  } else if (focusedCase === 'writer-active') {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, false, diagnostic(run));
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assertExactOldTopology(run);
+    assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
+    assert.match(run.state, /pipeline_writer\.status=refused-busy/);
+    assert.equal(run.apiBridgeReceiptExists, true, diagnostic(run));
+    assert.doesNotMatch(run.dockerLog, / stop | rename | compose /);
+  } else if (focusedCase === 'indirect-pipeline-login-role') {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, false, diagnostic(run));
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assertExactOldTopology(run);
+    assert.match(run.state, /pipeline_writer\.status=refused-busy/);
+    assert.equal(run.apiBridgeReceiptExists, true, diagnostic(run));
+    assert.doesNotMatch(run.dockerLog, / stop | rename | compose /);
+  } else if (new Set([
+    'bridge-attestation-at-4h',
+    'bridge-attestation-new-mismatch',
+  ]).has(focusedCase)) {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, false, diagnostic(run));
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assertExactOldTopology(run);
+    assert.match(
+      run.result.stderr,
+      /not anchored to the API bridge receipt|copied backup payload attestation changed during preflight/,
+    );
+  } else if (new Set([
+    'bridge-scan-receipt-missing',
+    'bridge-scan-receipt-tampered',
+    'bridge-stateless-identity-mismatch',
+  ]).has(focusedCase)) {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, false, diagnostic(run));
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assertExactOldTopology(run);
+    assert.match(
+      run.result.stderr,
+      /exact legacy-Qdrant API bridge receipt is invalid|fresh exact API bridge receipt (?:attestation anchor )?is required/,
+    );
+  } else if (preRunRejectionScenarios.has(focusedCase)) {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.runDirectoryExists, false, diagnostic(run));
+    assert.equal(run.dockerLog, '', diagnostic(run));
+    assert.equal(run.state, '', diagnostic(run));
+    if (focusedCase === 'invalid-evidence-existing-journal') {
+      assert.equal(run.journalExists, true, diagnostic(run));
+      assert.equal(
+        run.journalContent,
+        'existing-stateful-run-owned-by-another-process\n',
+        diagnostic(run),
+      );
+    } else {
+      assert.equal(run.journalExists, false, diagnostic(run));
+    }
+    assert.equal(run.interlockExists, false, diagnostic(run));
+    assert.equal(run.writerGateExists, false, diagnostic(run));
+    assert.equal(run.writerRolesLocked, false, diagnostic(run));
+    assert.equal(run.sensitiveComposeArtifactRemains, false, diagnostic(run));
+    assert.equal(run.backendEnvBackupRemains, false, diagnostic(run));
+    assert.equal(run.controllerSettlement, '', diagnostic(run));
+    assertExactOldTopology(run);
+    if (focusedCase === 'forged-origin-main') {
+      assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
+      assert.match(run.trustedGitLog, /ls-remote --exit-code https:\/\/github\.com\/conei7\/diva-player\.git refs\/heads\/main/);
+      assert.match(run.trustedGitLog, /ls-remote --exit-code git@github\.com:conei7\/diva-data-pipeline\.git refs\/heads\/main/);
+    } else if (focusedCase === 'pipeline-origin-alias') {
+      assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
+      assert.doesNotMatch(
+        run.trustedGitLog,
+        /ls-remote --exit-code git@github\.com:conei7\/diva-data-pipeline\.git/,
+      );
+    } else if (focusedCase === 'github-host-key-drift') {
+      assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
+      assert.match(run.pipelineRemoteBoundary, /host-key=run-specific/);
+    } else if (focusedCase === 'github-identity-drift') {
+      assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
+      assert.match(run.pipelineRemoteBoundary, /identity=dedicated/);
+    } else if (focusedCase === 'repository-owner-mismatch') {
+      assert.match(
+        run.result.stderr,
+        /player and pipeline repositories must share the validated non-root runtime owner/,
+      );
+      assert.equal(run.trustedGitLog, '', diagnostic(run));
+    }
+  } else if (focusedCase === 'qdrant-controller-timeout') {
+    assertQdrantControllerTimeout(run);
+  } else if (focusedCase === 'gate-release-timeout') {
+    assertGateReleaseTimeout(run);
+  } else if (new Set([
+    'rollback-tag-retag-drift',
+    'rollback-tag-missing',
+    'rollback-volume-identity-drift',
+    'rollback-container-third-party-replacement',
+  ]).has(focusedCase)) {
+    assert.notEqual(run.result.status, 0, diagnostic(run));
+    assert.equal(run.journalExists, true, diagnostic(run));
+    assert.equal(run.interlockExists, true, diagnostic(run));
+    assert.equal(run.writerGateExists, true, diagnostic(run));
+    assert.equal(run.writerRolesLocked, true, diagnostic(run));
+    assert.equal(run.privateBackendEnvRemains, false, diagnostic(run));
+    assert.match(run.state, /promotion\.status=durable-forward-only/);
+    assert.doesNotMatch(run.state, /rollback=completed/);
+    assert.match(run.result.stderr, /rollback image\/volume\/scan contract changed before commit|legacy Qdrant cleanup or exact rollback asset verification failed/);
+    if (focusedCase === 'rollback-tag-retag-drift') {
+      assert.equal(run.rollbackImageId, `sha256:${'f0'.repeat(32)}`, diagnostic(run));
+    } else if (focusedCase === 'rollback-tag-missing') {
+      assert.equal(run.rollbackImageId, 'absent', diagnostic(run));
+    } else if (focusedCase === 'rollback-container-third-party-replacement') {
+      const thirdParty = 'f1'.repeat(32);
+      assert.ok(Object.values(run.containers).includes(thirdParty), diagnostic(run));
+      assert.doesNotMatch(run.dockerLog, new RegExp(`rm(?: -f)? ${thirdParty}`));
+    }
+  } else {
+    throw new Error(`unsupported focused stateful case: ${focusedCase}`);
+  }
+}
+
 const focusedCase = process.env.DIVA_STATEFUL_TEST_CASE;
 try {
   if (focusedCase) {
     assert.match(focusedCase, /^[a-z0-9-]{1,80}$/);
     const run = await runScenario(focusedCase);
-    if (focusedCase === 'success') {
-      assert.equal(run.result.status, 0, diagnostic(run));
-      assert.equal(run.runDirectoryExists, true, diagnostic(run));
-      assertApiSemanticTransport(run);
-      assertStatefulSuccessTrace(run);
-      assert.match(run.trustedGitLog, /safe\.directory=.*project/);
-      assert.match(run.trustedGitLog, /safe\.directory=.*pipeline/);
-      assert.equal(
-        run.pipelineRemoteBoundary.trim(),
-        'config=isolated agent=none host-key=run-specific identity=dedicated owner-boundary=setpriv',
-        diagnostic(run),
-      );
-      assert.equal(run.githubTrustRemains, false, diagnostic(run));
-      assertRollbackImagesRetainedOffline(run);
-      const focusedQdrantSource = run.runtimeContract.match(
-        /qdrant_source_commit=([0-9a-f]{40})\nqdrant_dockerfile_sha256=([0-9a-f]{64})\n/,
-      );
-      const focusedPlayerCommit = run.runtimeContract.match(/\nplayer_commit=([0-9a-f]{40})\n/);
-      assert.ok(focusedQdrantSource, diagnostic(run));
-      assert.ok(focusedPlayerCommit, diagnostic(run));
-      assert.equal(focusedQdrantSource[1], focusedPlayerCommit[1], diagnostic(run));
-      assert.equal(
-        focusedQdrantSource[2],
-        sha256(Buffer.from(qdrantDockerfileSource, 'utf8')),
-        diagnostic(run),
-      );
-      assert.match(
-        run.promotionManifest,
-        new RegExp(
-          `qdrant_source_commit=${focusedQdrantSource[1]}\\nqdrant_dockerfile_sha256=${focusedQdrantSource[2]}\\n`,
-        ),
-      );
-    } else if (focusedCase === 'legacy-scan-calibration') {
-      assertPreWriterScanStop(run);
-      const qdrantCalibration = JSON.parse(run.qdrantScanCalibration);
-      const postgresCalibration = JSON.parse(run.postgresScanCalibration);
-      assert.deepEqual(
-        [qdrantCalibration.service, postgresCalibration.service],
-        ['qdrant-rollback', 'postgres-rollback'],
-        diagnostic(run),
-      );
-      assert.equal(qdrantCalibration.imageId, `sha256:${'7'.repeat(64)}`, diagnostic(run));
-      assert.equal(postgresCalibration.imageId, `sha256:${'8'.repeat(64)}`, diagnostic(run));
-      assert.equal(qdrantCalibration.osFamily, 'debian', diagnostic(run));
-      assert.equal(postgresCalibration.osFamily, 'alpine', diagnostic(run));
-      assert.equal(qdrantCalibration.highCriticalCount, 1, diagnostic(run));
-      assert.equal(postgresCalibration.highCriticalCount, 1, diagnostic(run));
-      assert.equal(qdrantCalibration.findings[0].sha256, legacyFindingDigests.qdrant, diagnostic(run));
-      assert.equal(postgresCalibration.findings[0].sha256, legacyFindingDigests.postgres, diagnostic(run));
-      assert.match(run.state, /image_scan\.qdrant-rollback\.calibration_sha256=[0-9a-f]{64}/);
-      assert.match(run.state, /image_scan\.postgres-rollback\.calibration_sha256=[0-9a-f]{64}/);
-      assert.match(
-        run.state,
-        /image_scan\.status=requires-reviewed-exact-inventory-and-finding-contracts/,
-      );
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'c'.repeat(64)}\\|1`));
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
-      assert.match(run.result.stderr, /image inventory\/finding calibration is required/);
-    } else if (focusedCase === 'legacy-scan-reviewed') {
-      assert.equal(run.result.status, 0, diagnostic(run));
-      assertRollbackImagesRetainedOffline(run);
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
-      assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
-      assert.equal(run.postgresScanCalibration, '', diagnostic(run));
-    } else if (focusedCase === 'legacy-scan-unexpected') {
-      assertPreWriterScanStop(run);
-      assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
-      assert.equal(run.postgresScanCalibration, '', diagnostic(run));
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
-      assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
-      assert.match(run.result.stderr, /exact retained Qdrant image scan failed/);
-    } else if (focusedCase === 'candidate-scan-finding') {
-      assertPreWriterScanStop(run);
-      assert.equal(run.qdrantScanCalibration, '', diagnostic(run));
-      assert.equal(run.postgresScanCalibration, '', diagnostic(run));
-      assert.match(run.trivyScanLog, new RegExp(`sha256:${'c'.repeat(64)}\\|1`));
-      assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'7'.repeat(64)}\\|0`));
-      assert.doesNotMatch(run.trivyScanLog, new RegExp(`sha256:${'8'.repeat(64)}\\|0`));
-      assert.match(run.result.stderr, /exact Qdrant runtime image scan failed/);
-    } else if (focusedCase === 'backup-expires-before-writer-gate') {
-      assertPreWriterScanStop(run);
-      assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
-      assert.doesNotMatch(run.state, /pipeline_writer\.status=gating/);
-      assert.doesNotMatch(run.state, /backup\.freshness=revalidated-before-writer-quiescence/);
-      assert.match(
-        run.result.stderr,
-        /PostgreSQL backup evidence expired before writer quiescence/,
-      );
-    } else if (focusedCase === 'bridge-attestation-prep-over-15m') {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, false, diagnostic(run));
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assert.equal(run.githubTrustRemains, false, diagnostic(run));
-      assertExactOldTopology(run);
-      assert.match(run.state, /api_bridge\.attestation_anchor_created_at=/);
-      assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
-      assert.match(run.state, /pipeline_writer\.status=refused-busy/);
-    } else if (focusedCase === 'writer-active') {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, false, diagnostic(run));
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assertExactOldTopology(run);
-      assert.match(run.state, /image_scan\.status=all-exact-receipts-verified/);
-      assert.match(run.state, /pipeline_writer\.status=refused-busy/);
-      assert.equal(run.apiBridgeReceiptExists, true, diagnostic(run));
-      assert.doesNotMatch(run.dockerLog, / stop | rename | compose /);
-    } else if (focusedCase === 'indirect-pipeline-login-role') {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, false, diagnostic(run));
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assertExactOldTopology(run);
-      assert.match(run.state, /pipeline_writer\.status=refused-busy/);
-      assert.equal(run.apiBridgeReceiptExists, true, diagnostic(run));
-      assert.doesNotMatch(run.dockerLog, / stop | rename | compose /);
-    } else if (new Set([
-      'bridge-attestation-at-4h',
-      'bridge-attestation-new-mismatch',
-    ]).has(focusedCase)) {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, false, diagnostic(run));
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assertExactOldTopology(run);
-      assert.match(
-        run.result.stderr,
-        /not anchored to the API bridge receipt|copied backup payload attestation changed during preflight/,
-      );
-    } else if (new Set([
-      'bridge-scan-receipt-missing',
-      'bridge-scan-receipt-tampered',
-      'bridge-stateless-identity-mismatch',
-    ]).has(focusedCase)) {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, false, diagnostic(run));
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assertExactOldTopology(run);
-      assert.match(
-        run.result.stderr,
-        /exact legacy-Qdrant API bridge receipt is invalid|fresh exact API bridge receipt (?:attestation anchor )?is required/,
-      );
-    } else if (preRunRejectionScenarios.has(focusedCase)) {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.runDirectoryExists, false, diagnostic(run));
-      assert.equal(run.dockerLog, '', diagnostic(run));
-      assert.equal(run.state, '', diagnostic(run));
-      if (focusedCase === 'invalid-evidence-existing-journal') {
-        assert.equal(run.journalExists, true, diagnostic(run));
-        assert.equal(
-          run.journalContent,
-          'existing-stateful-run-owned-by-another-process\n',
-          diagnostic(run),
-        );
-      } else {
-        assert.equal(run.journalExists, false, diagnostic(run));
-      }
-      assert.equal(run.interlockExists, false, diagnostic(run));
-      assert.equal(run.writerGateExists, false, diagnostic(run));
-      assert.equal(run.writerRolesLocked, false, diagnostic(run));
-      assert.equal(run.sensitiveComposeArtifactRemains, false, diagnostic(run));
-      assert.equal(run.backendEnvBackupRemains, false, diagnostic(run));
-      assert.equal(run.controllerSettlement, '', diagnostic(run));
-      assertExactOldTopology(run);
-      if (focusedCase === 'forged-origin-main') {
-        assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
-        assert.match(run.trustedGitLog, /ls-remote --exit-code https:\/\/github\.com\/conei7\/diva-player\.git refs\/heads\/main/);
-        assert.match(run.trustedGitLog, /ls-remote --exit-code git@github\.com:conei7\/diva-data-pipeline\.git refs\/heads\/main/);
-      } else if (focusedCase === 'pipeline-origin-alias') {
-        assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
-        assert.doesNotMatch(
-          run.trustedGitLog,
-          /ls-remote --exit-code git@github\.com:conei7\/diva-data-pipeline\.git/,
-        );
-      } else if (focusedCase === 'github-host-key-drift') {
-        assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
-        assert.match(run.pipelineRemoteBoundary, /host-key=run-specific/);
-      } else if (focusedCase === 'github-identity-drift') {
-        assert.match(run.result.stderr, /pipeline release must be the live official origin\/main commit/);
-        assert.match(run.pipelineRemoteBoundary, /identity=dedicated/);
-      } else if (focusedCase === 'repository-owner-mismatch') {
-        assert.match(
-          run.result.stderr,
-          /player and pipeline repositories must share the validated non-root runtime owner/,
-        );
-        assert.equal(run.trustedGitLog, '', diagnostic(run));
-      }
-    } else if (focusedCase === 'qdrant-controller-timeout') {
-      assertQdrantControllerTimeout(run);
-    } else if (focusedCase === 'gate-release-timeout') {
-      assertGateReleaseTimeout(run);
-    } else if (new Set([
-      'rollback-tag-retag-drift',
-      'rollback-tag-missing',
-      'rollback-volume-identity-drift',
-      'rollback-container-third-party-replacement',
-    ]).has(focusedCase)) {
-      assert.notEqual(run.result.status, 0, diagnostic(run));
-      assert.equal(run.journalExists, true, diagnostic(run));
-      assert.equal(run.interlockExists, true, diagnostic(run));
-      assert.equal(run.writerGateExists, true, diagnostic(run));
-      assert.equal(run.writerRolesLocked, true, diagnostic(run));
-      assert.equal(run.privateBackendEnvRemains, false, diagnostic(run));
-      assert.match(run.state, /promotion\.status=durable-forward-only/);
-      assert.doesNotMatch(run.state, /rollback=completed/);
-      assert.match(run.result.stderr, /rollback image\/volume\/scan contract changed before commit|legacy Qdrant cleanup or exact rollback asset verification failed/);
-      if (focusedCase === 'rollback-tag-retag-drift') {
-        assert.equal(run.rollbackImageId, `sha256:${'f0'.repeat(32)}`, diagnostic(run));
-      } else if (focusedCase === 'rollback-tag-missing') {
-        assert.equal(run.rollbackImageId, 'absent', diagnostic(run));
-      } else if (focusedCase === 'rollback-container-third-party-replacement') {
-        const thirdParty = 'f1'.repeat(32);
-        assert.ok(Object.values(run.containers).includes(thirdParty), diagnostic(run));
-        assert.doesNotMatch(run.dockerLog, new RegExp(`rm(?: -f)? ${thirdParty}`));
-      }
-    } else {
-      throw new Error(`unsupported focused stateful case: ${focusedCase}`);
-    }
+    assertFocusedStatefulCase(focusedCase, run);
     console.log(`PASS focused stateful hardening case ${focusedCase}`);
   } else {
 const resumeTail = process.env.DIVA_STATEFUL_TEST_FROM;
@@ -5053,6 +5059,30 @@ assert.equal(stableOldRecovery.journalExists, true, diagnostic(stableOldRecovery
 assert.equal(stableOldRecovery.writerGateExists, true, diagnostic(stableOldRecovery));
 assert.equal(stableOldRecovery.containers.vocadb_qdrant, ids.newQdrant, diagnostic(stableOldRecovery));
 assert.match(stableOldRecovery.state, /qdrant\.stable_tag_recovery=restored-previous-mapping/);
+
+// These scenarios had checks only in the focused branch, so CI never ran them.
+for (const name of [
+  'backup-expires-before-writer-gate',
+  'bridge-attestation-prep-over-15m',
+  'bridge-scan-receipt-missing',
+  'bridge-scan-receipt-tampered',
+  'bridge-stateless-identity-mismatch',
+  'candidate-scan-finding',
+  'forged-origin-main',
+  'github-host-key-drift',
+  'github-identity-drift',
+  'legacy-scan-calibration',
+  'legacy-scan-reviewed',
+  'legacy-scan-unexpected',
+  'pipeline-origin-alias',
+  'repository-owner-mismatch',
+  'rollback-container-third-party-replacement',
+  'rollback-tag-missing',
+  'rollback-tag-retag-drift',
+  'rollback-volume-identity-drift',
+]) {
+  assertFocusedStatefulCase(name, await runScenario(name));
+}
 
 console.log('PASS deterministic stateful hardening fault matrix');
   }
