@@ -226,8 +226,13 @@ BEGIN
             'youtube_playlist_cache',
             'nico_playlist_cache'
         );
+        -- Migration 0034 lets the API add exhibition visits but never change
+        -- them, and keeps the pipeline away from that table entirely.
         IF has_table_privilege('diva_api_runtime', relation.oid, 'INSERT')
-            IS DISTINCT FROM expected_api_write
+            IS DISTINCT FROM (
+                expected_api_write
+                OR relation.relname = 'sofume_exhibition_visits'
+            )
             OR has_table_privilege('diva_api_runtime', relation.oid, 'UPDATE')
             IS DISTINCT FROM expected_api_write THEN
             RAISE EXCEPTION 'API write privilege mismatch on %', relation.relname;
@@ -243,9 +248,11 @@ BEGIN
         expected_pipeline_write := relation.relname NOT IN (
             'schema_migrations',
             'schema_migration_attempts',
-            'discovery_quality_model_policy'
+            'discovery_quality_model_policy',
+            'sofume_exhibition_visits'
         );
-        IF NOT has_table_privilege('diva_pipeline_runtime', relation.oid, 'SELECT')
+        IF has_table_privilege('diva_pipeline_runtime', relation.oid, 'SELECT')
+                IS DISTINCT FROM (relation.relname <> 'sofume_exhibition_visits')
             OR has_table_privilege('diva_pipeline_runtime', relation.oid, 'INSERT')
                 IS DISTINCT FROM expected_pipeline_write
             OR has_table_privilege('diva_pipeline_runtime', relation.oid, 'UPDATE')
