@@ -1,6 +1,7 @@
 import { installSavedLibraryReader } from './saved-library-fixture.mjs';
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const base = new URL(process.argv.slice(2).find(value => /^https?:/.test(value)) || 'http://127.0.0.1:4173/diva-player/');
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -269,7 +270,7 @@ async function repeatedJourney(page, remote, cycles) {
   }
 }
 
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', ...offlineBrowserArgs(base)] });
 try {
   const first = await browser.newPage();
   await first.setViewport({ width: 1440, height: 900 });

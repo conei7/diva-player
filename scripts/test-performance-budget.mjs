@@ -1,6 +1,7 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
 import { readFile, stat } from 'node:fs/promises';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const PAGE_TIMEOUT_MS = Number(process.env.PERF_BUDGET_TIMEOUT_MS ?? 45_000);
 const HISTORY_METADATA_DELAY_MS = 5_000;
@@ -567,7 +568,7 @@ async function assertRevisitFeedLatency(browser, baseUrl) {
 async function main() {
   await assertInitialBundleBudget();
   const baseUrl = getBaseUrl();
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
   const page = await browser.newPage();
   await pinAppLanguage(page);
   page.setDefaultTimeout(PAGE_TIMEOUT_MS);

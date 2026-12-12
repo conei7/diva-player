@@ -1,11 +1,12 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 // The opt-in music layout (設定 > 見た目 > レイアウト > ミュージック): its frame, the video's place
 // (≥200×200, nothing over it), the player bar, phones, Home shelves, the playlist track table, and
 // that the standard layout and the single YouTube player are untouched by switching.
 const base = new URL(process.argv.slice(2).find(value => /^https?:/.test(value)) || 'http://127.0.0.1:4173/diva-player/');
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', '--touch-events=enabled'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', '--touch-events=enabled', ...offlineBrowserArgs(base)] });
 
 const song = (id, name, videoId, lengthSeconds = 200) => ({
   id,

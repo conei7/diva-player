@@ -106,6 +106,7 @@ public sealed class DbServiceCancellationTests
             () => service.GetSongsJsonByIdsAsync([1], cancellation.Token),
             () => service.GetSongsCardJsonByIdsAsync([1], cancellation.Token),
             () => service.GetDiscoveryEligibilityBySongIdsAsync([1], cancellation.Token),
+            () => service.GetExternalViewCountsAsync([1], cancellation.Token),
             () => service.GetSongInfoAsync(1, cancellation.Token),
             () => service.GetSongInfoBatchAsync([1], cancellation.Token),
             () => service.GetMetadataRelationshipCandidateIdsAsync(1, 10, cancellation.Token),

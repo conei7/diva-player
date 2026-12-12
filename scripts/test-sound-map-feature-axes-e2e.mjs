@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:5173/diva-player/');
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 try {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => {
