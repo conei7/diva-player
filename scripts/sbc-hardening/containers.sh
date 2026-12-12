@@ -219,10 +219,6 @@ run_bounded_original_candidate_qdrant_compose_mutation() {
         --project-name "$ORIGINAL_PROJECT" -f "$COMPOSE_FILE" "$@"
 }
 
-run_bounded_data_mutation() {
-    run_guarded_docker_mutation "$DATA_MUTATION_TIMEOUT_SECONDS" 30 "$@"
-}
-
 verify_backend_env_metadata() {
     local path="${1:-$BACKEND_ENV_FILE}"
     [ -n "$BACKEND_ENV_OWNER_UID" ] && [ -n "$BACKEND_ENV_OWNER_GID" ] \

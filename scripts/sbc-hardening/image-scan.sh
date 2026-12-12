@@ -48,48 +48,6 @@ finally:
 PY
 }
 
-validate_trivy_scan_report() {
-    local report_path="$1" expected_image_id="$2" expected_os="$3"
-    case "$expected_os" in alpine|debian) ;; *) return 1 ;; esac
-    [ -f "$report_path" ] && [ ! -L "$report_path" ] || return 1
-    "$PYTHON_COMMAND" -I -B - "$report_path" "$expected_image_id" "$expected_os" <<'PY'
-import json
-import os
-import stat
-import sys
-
-path, expected_image_id, expected_os = sys.argv[1:]
-info = os.lstat(path)
-if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > 128 * 1024 * 1024:
-    raise SystemExit(2)
-with open(path, "rb") as handle:
-    document = json.load(handle)
-metadata = document.get("Metadata")
-if not isinstance(metadata, dict) or metadata.get("ImageID") != expected_image_id:
-    raise SystemExit(3)
-results = document.get("Results")
-if not isinstance(results, list) or not results:
-    raise SystemExit(4)
-os_inventory_seen = False
-for result in results:
-    if not isinstance(result, dict):
-        raise SystemExit(5)
-    vulnerabilities = result.get("Vulnerabilities")
-    if vulnerabilities not in (None, []):
-        raise SystemExit(6)
-    target = result.get("Target")
-    if not isinstance(target, str) or not target or target == "-":
-        raise SystemExit(7)
-    if result.get("Class") == "os-pkgs" and result.get("Type") == expected_os:
-        packages = result.get("Packages")
-        if not isinstance(packages, list) or not packages:
-            raise SystemExit(8)
-        os_inventory_seen = True
-if not os_inventory_seen:
-    raise SystemExit(9)
-PY
-}
-
 reviewed_inventory_bounds() {
     local service="$1" architecture="$2" os_family="$3" image_id="$4"
     if [ "$TEST_MODE" = "1" ]; then

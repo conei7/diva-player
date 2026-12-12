@@ -548,7 +548,7 @@ assert.match(backupAttester, /_reject_reparse_ancestors/);
 assert.match(backupAttester, /payloadBytesRehashed/);
 assert.match(backupAttester, /--postgres-root/);
 assert.match(statefulHardening, /manifest digest is not bound to status/);
-assert.match(statefulHardening, /run_bounded_data_mutation/);
+assert.match(statefulHardening, /--mutation-timeout "\$DATA_MUTATION_TIMEOUT_SECONDS"/);
 assert.match(statefulHardening, /trivy-0\.74\.0/);
 assert.match(statefulHardening, /--scanners vuln/);
 assert.match(
@@ -560,7 +560,7 @@ assert.match(
   /qdrant-runtime:debian:amd64\|qdrant-runtime:debian:arm64\)\s+printf '%s\\n' 'os-pkgs:debian:7:7:1'/u,
 );
 assert.match(statefulHardening, /--severity HIGH,CRITICAL --format json --list-all-pkgs \\\s*--exit-code "\$scan_exit_code"/);
-assert.match(statefulHardening, /validate_trivy_scan_report/);
+assert.match(statefulHardening, /"\$IMAGE_SCAN_VALIDATOR_RELEASE" validate[\s\S]*?--report "\$report"/);
 assert.match(statefulHardening, /wait_stateful_daemon_stable/);
 assert.match(statefulHardening, /DAEMON_MUTATION_IN_FLIGHT=true/);
 assert.match(statefulHardening, /backup evidence is stale/);
