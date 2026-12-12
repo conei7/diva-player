@@ -1,20 +1,5 @@
 # shellcheck shell=dash
 # Functions of scripts/deploy-sbc-api-rolling.sh. That script sources this file in place; run the script, not this file.
-compose_with_images() {
-    local api_image="$1"
-    local gateway_image="$2"
-    local web_image="$3"
-    shift 3
-    env DIVA_API_IMAGE="$api_image" DIVA_GATEWAY_IMAGE="$gateway_image" \
-        DIVA_WEB_IMAGE="$web_image" \
-        "$COMPOSE_COMMAND" --env-file "$PRIVATE_BACKEND_ENV_FILE" \
-        --project-name "$COMPOSE_PROJECT" -f "$RUNTIME_COMPOSE_FILE" "$@"
-}
-
-compose() {
-    compose_with_images "$API_IMAGE" "$GATEWAY_IMAGE" "$WEB_IMAGE" "$@"
-}
-
 run_with_timeout() {
     local timeout_seconds="$1"
     shift
