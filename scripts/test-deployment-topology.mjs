@@ -736,14 +736,18 @@ const secondRuntimeRoleReapply = databaseRoleContractStep.lastIndexOf(
 const runtimeRoleAclReconciliation = databaseRoleContractStep.indexOf(
   '0025_reconcile_runtime_role_migration_history_acl.sql',
 );
+const runtimeRestoreAcls = databaseRoleContractStep.indexOf(
+  'scripts/postgres-restore-runtime-acls.sql',
+);
 const runtimeRoleContract = databaseRoleContractStep.indexOf(
   'test-database-role-contract.sql',
 );
 assert.ok(
   secondRuntimeRoleReapply >= 0
     && runtimeRoleAclReconciliation > secondRuntimeRoleReapply
-    && runtimeRoleContract > runtimeRoleAclReconciliation,
-  'role reapplication must converge before the database role contract runs',
+    && runtimeRestoreAcls > runtimeRoleAclReconciliation
+    && runtimeRoleContract > runtimeRestoreAcls,
+  'the role contract must see the restored production ACLs, not the bare 0018 defaults',
 );
 assert.match(
   databaseRoleContractStep,
