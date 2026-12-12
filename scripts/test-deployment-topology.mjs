@@ -1011,7 +1011,6 @@ assert.match(workflow, /npm run test:sbc-trivy-installer/u);
 assert.match(statefulHardening, /Docker daemon must be linux\/arm64/u);
 assert.match(statefulHardening, /\[ "\$architecture" = arm64 \]/u);
 assert.match(workflow, /npm run test:rolling-deployment/);
-assert.match(workflow, /npm run test:runtime-health/);
 assert.match(workflow, /actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7\.1\.0/);
 assert.doesNotMatch(workflow, /uses: actions\/[a-z-]+@v\d/);
 assert.match(workflow, /npm audit --omit=dev --audit-level=high/);

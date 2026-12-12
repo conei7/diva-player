@@ -1,0 +1,148 @@
+{
+  "containerHealth": {
+    "vocadb_api_a": "healthy",
+    "vocadb_api_b": "running"
+  },
+  "dockerStats": [
+    {
+      "cpuPercent": 1.2,
+      "memoryLimitBytes": 1073741824,
+      "memoryPercent": 12.68,
+      "memoryUsedBytes": 136105164.8,
+      "name": "vocadb_api_a",
+      "pids": 18
+    }
+  ],
+  "evaluated": {
+    "checkedAt": "2026-08-10T00:00:00.000Z",
+    "consecutiveSuccesses": {},
+    "consecutiveViolations": {
+      "memory:vocadb_api_a": 1,
+      "postgres:connections": 1
+    },
+    "containers": [
+      {
+        "health": "healthy",
+        "memoryUsedBytes": 419430400,
+        "name": "vocadb_api_a"
+      },
+      {
+        "health": "healthy",
+        "memoryUsedBytes": 104857600,
+        "name": "vocadb_api_b"
+      }
+    ],
+    "critical": [],
+    "disk": {
+      "usedPercent": 70
+    },
+    "haproxy": [
+      {
+        "currentSessions": 0,
+        "slot": "api_a",
+        "status": "UP"
+      },
+      {
+        "currentSessions": 0,
+        "slot": "api_b",
+        "status": "UP"
+      }
+    ],
+    "hostMemory": {
+      "availableBytes": 4294967296,
+      "availablePercent": 50,
+      "pressure": {
+        "full": {
+          "avg10Percent": 0.5,
+          "avg300Percent": 2.5,
+          "avg60Percent": 1.5,
+          "totalMicros": 500
+        },
+        "some": {
+          "avg10Percent": 1.5,
+          "avg300Percent": 3.5,
+          "avg60Percent": 2.5,
+          "totalMicros": 1000
+        }
+      },
+      "swapInPages": 100,
+      "swapOutPages": 50,
+      "swapTotalBytes": 21474836480,
+      "swapUsedBytes": 7516192768,
+      "swapUsedPercent": 35,
+      "totalBytes": 8589934592
+    },
+    "postgres": {
+      "active": 1,
+      "applications": [],
+      "total": 30
+    },
+    "status": "warning",
+    "violationStartedAt": {
+      "memory:vocadb_api_a": "2026-08-10T00:00:00.000Z",
+      "postgres:connections": "2026-08-10T00:00:00.000Z"
+    },
+    "violations": [
+      {
+        "id": "memory:vocadb_api_a",
+        "message": "vocadb_api_a container memory exceeds 384 MiB"
+      },
+      {
+        "id": "postgres:connections",
+        "message": "API DB connections exceed 28"
+      }
+    ]
+  },
+  "haproxy": [
+    {
+      "currentSessions": 2,
+      "slot": "api_a",
+      "status": "UP"
+    },
+    {
+      "currentSessions": 0,
+      "slot": "api_b",
+      "status": "MAINT"
+    }
+  ],
+  "hostMemory": {
+    "availableBytes": 3276800000,
+    "availablePercent": 40,
+    "pressure": {
+      "full": {
+        "avg10Percent": 0.5,
+        "avg300Percent": 2.5,
+        "avg60Percent": 1.5,
+        "totalMicros": 500
+      },
+      "some": {
+        "avg10Percent": 1.5,
+        "avg300Percent": 3.5,
+        "avg60Percent": 2.5,
+        "totalMicros": 1000
+      }
+    },
+    "swapInPages": 123,
+    "swapOutPages": 45,
+    "swapTotalBytes": 20480000000,
+    "swapUsedBytes": 7680000000,
+    "swapUsedPercent": 37.5,
+    "totalBytes": 8192000000
+  },
+  "postgres": {
+    "active": 1,
+    "applications": [
+      {
+        "active": 1,
+        "applicationName": "diva-api-a",
+        "total": 8
+      },
+      {
+        "active": 0,
+        "applicationName": "diva-api-b",
+        "total": 7
+      }
+    ],
+    "total": 15
+  }
+}
