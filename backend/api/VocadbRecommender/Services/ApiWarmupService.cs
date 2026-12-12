@@ -10,12 +10,18 @@ public sealed record ApiWarmupSnapshot(
 public sealed class ApiWarmupState
 {
     private volatile ApiWarmupSnapshot _snapshot = new(false, 0, []);
+    private readonly TaskCompletionSource _deferred = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public bool Completed => _snapshot.Completed;
     public ApiWarmupSnapshot Snapshot => _snapshot;
 
+    /// <summary>Completes once the rankings after readiness have been warmed (failed jobs included).</summary>
+    public Task DeferredCompletion => _deferred.Task;
+
     public void Complete(long durationMs, IReadOnlyList<string> failures) =>
         _snapshot = new(true, durationMs, failures);
+
+    public void CompleteDeferred() => _deferred.TrySetResult();
 }
 
 public sealed class ApiWarmupService(
@@ -126,6 +132,7 @@ public sealed class ApiWarmupService(
             "api_warmup_deferred_completed durationMs={DurationMs} failures={Failures}",
             deferredStopwatch.ElapsedMilliseconds,
             deferredFailures.Count);
+        if (!stoppingToken.IsCancellationRequested) state.CompleteDeferred();
 
         using var timer = new PeriodicTimer(RefreshInterval);
         try
