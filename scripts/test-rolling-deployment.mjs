@@ -238,6 +238,11 @@ log_file="$fake_root/docker.log"
 containers="$fake_root/containers"
 mkdir -p "$containers"
 printf '%s|api=%s|gateway=%s|web=%s\n' "$*" "__DOLLAR__{DIVA_API_IMAGE:-}" "__DOLLAR__{DIVA_GATEWAY_IMAGE:-}" "__DOLLAR__{DIVA_WEB_IMAGE:-}" >> "$log_file"
+# Compose must come through the reviewed Compose command, never a docker
+# "compose" subcommand that resolves plugins from the CLI's own search path.
+if [ "$1" = "compose" ] && [ "__DOLLAR__{FAKE_VIA_COMPOSE_COMMAND:-}" != 1 ]; then
+    printf '%s\n' "$*" >> "$fake_root/docker-compose-subcommand.log"
+fi
 
 read_value() {
     file="$1"
@@ -566,6 +571,9 @@ fi
 
 if [ "$1" = "exec" ]; then
     command=$(cat)
+    # The HAProxy admin command arrives on stdin, so docker.log alone would
+    # not show which route was changed.
+    printf 'haproxy-admin %s\n' "$command" >> "$log_file"
     case "$command" in
         "show stat")
             for slot in api_a api_b; do
@@ -1042,6 +1050,8 @@ exit 0
 
 const fakeCompose = String.raw`#!/bin/sh
 set -eu
+FAKE_VIA_COMPOSE_COMMAND=1
+export FAKE_VIA_COMPOSE_COMMAND
 exec "__DOLLAR__{DIVA_DOCKER_COMMAND:?}" compose "$@"
 `.replaceAll('__DOLLAR__', '$');
 
@@ -1377,6 +1387,7 @@ async function runScenario(name, failStage = '', hookPhase = '', hookAction = ''
       apiAId, apiBId, gatewayId, containerEntries,
       activeJournal, lockOwner, lateOldWebRemoval, legacyId, legacyRunning,
       trivyLog, privateBackendEnvironment, lockBlocker, privateRuntimeEntries,
+      curlLog, dockerComposeSubcommandLog,
     ] = await Promise.all([
       readFile(join(scenario.fakeState, 'docker.log'), 'utf8').catch(() => ''),
       readDeploymentState(scenario.deploymentState).catch(() => ''),
@@ -1398,6 +1409,9 @@ async function runScenario(name, failStage = '', hookPhase = '', hookAction = ''
       readFile(join(scenario.privateRuntime, 'backend.env.private'), 'utf8').catch(() => ''),
       readFile(join(scenario.deploymentState, 'deploy.lock', 'blocker'), 'utf8').catch(() => ''),
       readdir(scenario.privateRuntime).catch(() => null),
+      readFile(join(scenario.fakeState, 'curl.log'), 'utf8').catch(() => ''),
+      readFile(join(scenario.fakeState, 'docker-compose-subcommand.log'), 'utf8')
+        .catch(() => ''),
     ]);
     return {
       result,
@@ -1421,6 +1435,8 @@ async function runScenario(name, failStage = '', hookPhase = '', hookAction = ''
       privateBackendEnvironment,
       lockBlocker: lockBlocker.trim(),
       privateRuntimeEntries,
+      curlLog,
+      dockerComposeSubcommandLog,
     };
   } finally {
     await rm(scenario.root, { recursive: true, force: true });
@@ -1432,6 +1448,126 @@ function assertExactOldRollingIdentities(result) {
   assert.equal(result.apiBId, 'e'.repeat(64));
   assert.equal(result.gatewayId, 'f'.repeat(64));
   assert.equal(result.containerEntries.some(entry => entry.includes('_previous_')), false);
+}
+
+// Checks what the successful deploy actually sent to the fake Docker, curl and
+// state journal. These replace source-text checks in test-deployment-topology.
+function assertSuccessfulStatelessUpdateTrace(successful) {
+  const deploymentId = successful.result.stdout.match(
+    /^Deployment state: .*\/deploy-state\/(\d{8}T\d{6}Z-\d+)\/state$/mu,
+  )?.[1];
+  assert.ok(deploymentId, successful.result.stdout);
+  const lines = successful.dockerLog.split('\n').map(line => line.split('|api=')[0]);
+  const after = (line, from) => lines.indexOf(line, from + 1);
+
+  // API and gateway containers use the curl-free wget readiness probe.
+  for (const service of ['api_a', 'api_b', 'api_gateway']) {
+    assert.match(
+      successful.dockerLog,
+      new RegExp(
+        `^create --name vocadb_${service} [^\\n|]*`
+          + '--health-cmd wget -q -T 5 -O /dev/null http://127\\.0\\.0\\.1:5000/api/ready --health-interval ',
+        'mu',
+      ),
+    );
+  }
+  assert.doesNotMatch(successful.dockerLog, /--health-cmd curl /u);
+
+  // The built HAProxy config is checked in an isolated, exactly named
+  // container that is created, started, waited on, inspected and removed.
+  const validationId = '7'.repeat(64);
+  const validationCreate = lines.findIndex(line => line.startsWith(
+    `create --name diva_gateway_config_validation_${deploymentId} `,
+  ));
+  assert.ok(validationCreate >= 0, successful.dockerLog);
+  assert.match(
+    lines[validationCreate],
+    new RegExp(
+      `^create --name diva_gateway_config_validation_${deploymentId} `
+        + '--label com\\.diva\\.role=gateway-config-validation '
+        + `--label com\\.diva\\.deployment=${deploymentId} `
+        + '--network none --user haproxy --read-only .* '
+        + '--env GATEWAY_PROXY_KEY=config-validation-only '
+        + `diva-player-api-gateway:candidate-${deploymentId} `
+        + '-c -f /usr/local/etc/haproxy/haproxy\\.cfg$',
+      'u',
+    ),
+  );
+  const validationStart = after(`start ${validationId}`, validationCreate);
+  const validationError = after(`inspect --format {{.State.Error}} ${validationId}`, validationStart);
+  const validationWait = after(`wait ${validationId}`, validationStart);
+  const validationRemove = after(`rm ${validationId}`, validationWait);
+  assert.ok(
+    validationStart > validationCreate && validationError > validationStart
+      && validationWait > validationStart && validationRemove > validationWait,
+    JSON.stringify({ validationCreate, validationStart, validationError, validationWait, validationRemove }),
+  );
+  assert.match(
+    successful.state,
+    new RegExp(`^gateway\\.config_validation_observed_id=${validationId}$`, 'mu'),
+  );
+  assert.match(successful.state, /^gateway\.config_validation_runtime_error=none$/mu);
+  assert.doesNotMatch(successful.dockerLog, /run --rm --no-deps api_gateway/u);
+
+  // Candidate images and the preserved Web container carry this deployment's ID.
+  assert.ok(lines.includes(`image tag ${newApiImageId} diva-player-api:candidate-${deploymentId}`));
+  assert.ok(lines.includes(
+    `image tag ${newGatewayImageId} diva-player-api-gateway:candidate-${deploymentId}`,
+  ));
+  assert.ok(lines.includes(`rename ${'a'.repeat(64)} diva_web_previous_${deploymentId}`));
+  // Containers are looked up by exact anchored name, with untruncated IDs.
+  for (const service of ['api_a', 'api_b', 'api_gateway', 'web']) {
+    assert.ok(lines.includes(
+      `container ls -a --no-trunc --filter name=^/vocadb_${service}$ --format {{.ID}}`,
+    ), service);
+  }
+
+  // Each slot leaves the HAProxy pool and drains before its old container
+  // stops, and returns to the pool only after its replacement starts.
+  for (const [slot, oldId, newId] of [['api_a', 'd', '4'], ['api_b', 'e', '5']]) {
+    const stop = lines.indexOf(`stop --time 30 ${oldId.repeat(64)}`);
+    assert.ok(stop > 0, slot);
+    const disable = lines.lastIndexOf(`haproxy-admin disable server api_nodes/${slot}`, stop);
+    const reenable = lines.indexOf(`haproxy-admin enable server api_nodes/${slot}`, disable);
+    const drain = after('haproxy-admin show stat', disable);
+    const start = after(`start ${newId.repeat(64)}`, stop);
+    const enable = after(`haproxy-admin enable server api_nodes/${slot}`, start);
+    assert.ok(
+      disable >= 0 && (reenable < 0 || reenable > stop)
+        && drain > disable && drain < stop && start > stop && enable > start,
+      JSON.stringify({ slot, disable, reenable, drain, stop, start, enable }),
+    );
+  }
+
+  // Stateless services are replaced in order: api_a, api_b, gateway, Web.
+  const updateOrder = [
+    lines.findIndex(line => line.startsWith('create --name vocadb_api_a ')),
+    lines.findIndex(line => line.startsWith('create --name vocadb_api_b ')),
+    lines.findIndex(line => line.startsWith('create --name vocadb_api_gateway ')),
+    lines.findIndex(line => line.startsWith('compose ')
+      && line.endsWith(` run -d --no-deps --name diva_web_candidate_${deploymentId} web`)),
+    lines.findIndex(line => line.startsWith('create --name vocadb_web ')),
+  ];
+  assert.ok(
+    updateOrder[0] >= 0 && updateOrder.every((index, i) => i === 0 || index > updateOrder[i - 1]),
+    JSON.stringify(updateOrder),
+  );
+
+  // Every Compose call goes through the reviewed Compose command with the
+  // private environment file, never through a docker "compose" subcommand.
+  assert.equal(successful.dockerComposeSubcommandLog, '');
+  const composeCalls = lines.filter(line => line.startsWith('compose '));
+  assert.ok(composeCalls.length > 0);
+  for (const call of composeCalls) {
+    assert.match(call, /^compose --env-file \S+\/backend\.env\.private --project-name backend -f \S+ /u);
+  }
+
+  // The operational health gate reads /api/health through the gateway port.
+  assert.match(
+    successful.curlLog,
+    /^-sS [^\n]*--max-time 30 -o \S+ -w %\{http_code\} http:\/\/127\.0\.0\.1:5000\/api\/health$/mu,
+  );
+  assert.match(successful.state, /^health\.operational=ok$/mu);
 }
 
 async function testStatefulQdrantProvenanceDriftFailsClosed() {
@@ -3683,6 +3819,75 @@ async function testUnverifiableDeploymentLockFailsClosed() {
   assert.equal(lockFailure.dockerLog, '');
 }
 
+async function testStatefulHardeningLockStopsRollingDeployment() {
+  const scenario = await createScenario('stateful-lock-held');
+  try {
+    const statefulLock = join(scenario.deploymentState, 'stateful-hardening.lock');
+    await mkdir(statefulLock);
+    await writeFile(join(statefulLock, 'owner'), 'pid=stateful\n', 'utf8');
+    const result = executeScenario(scenario, 'stateful-lock-held');
+    const dockerLog = await readFile(join(scenario.fakeState, 'docker.log'), 'utf8')
+      .catch(() => '');
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 75, JSON.stringify({
+      stdout: result.stdout,
+      stderr: result.stderr,
+      dockerLog,
+    }, null, 2));
+    assert.match(
+      result.stderr,
+      /ERROR: Stateful service hardening holds \S*\/stateful-hardening\.lock$/mu,
+    );
+    // The stateful lock is checked after the rolling deploy lock is taken and
+    // before any Docker mutation or rolling journal exists.
+    assert.doesNotMatch(
+      dockerLog,
+      /^(?:compose|create|run|start|stop|rm|rename|image tag|exec|haproxy-admin) /mu,
+    );
+    assert.equal(
+      await readFile(join(statefulLock, 'owner'), 'utf8'),
+      'pid=stateful\n',
+      'the rolling deployment must not touch the stateful hardening lock',
+    );
+    assert.equal(existsSync(join(scenario.deploymentState, 'deploy.lock')), false);
+    assert.equal(existsSync(join(scenario.deploymentState, 'rolling-deployment-active')), false);
+  } finally {
+    await rm(scenario.root, { recursive: true, force: true });
+  }
+}
+
+async function testBridgeBootstrapRefusesExistingReceipt() {
+  const scenario = await createScenario('bridge-receipt-exists');
+  try {
+    const receiptPath = join(scenario.deploymentState, 'api-bridge-receipt.json');
+    const receipt = '{"existing":"canonical-receipt"}\n';
+    await writeFile(receiptPath, receipt, 'utf8');
+    const result = spawnSync('sh', [shellPath(deploymentScript), '--bootstrap-legacy-qdrant-bridge'], {
+      cwd: projectDirectory,
+      encoding: 'utf8',
+      timeout: configuredScenarioTimeout,
+      env: scenarioEnvironment(scenario, 'bridge-receipt-exists'),
+    });
+    const dockerLog = await readFile(join(scenario.fakeState, 'docker.log'), 'utf8')
+      .catch(() => '');
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 1, JSON.stringify({
+      stdout: result.stdout,
+      stderr: result.stderr,
+      dockerLog,
+    }, null, 2));
+    assert.match(
+      result.stderr,
+      /ERROR: A canonical API bridge receipt already exists; bootstrap is one-time and never overwrites it/u,
+    );
+    assert.equal(await readFile(receiptPath, 'utf8'), receipt);
+    assert.equal(dockerLog, '');
+    assert.equal(existsSync(join(scenario.deploymentState, 'deploy.lock')), false);
+  } finally {
+    await rm(scenario.root, { recursive: true, force: true });
+  }
+}
+
 async function testStateRootAndPrivilegeModeContract() {
   const testModeStart = deploymentSource.indexOf('if [ "$TEST_MODE" = "1" ]; then');
   const productionModeStart = deploymentSource.indexOf('\nelse\n', testModeStart);
@@ -3952,6 +4157,16 @@ if (process.env.DIVA_ROLLING_TEST_ONLY === 'lock-held') {
   console.log('PASS unverifiable rolling deployment lock evidence fail-stop');
   process.exit(0);
 }
+if (process.env.DIVA_ROLLING_TEST_ONLY === 'stateful-lock-held') {
+  await testStatefulHardeningLockStopsRollingDeployment();
+  console.log('PASS stateful hardening lock stops rolling deployment before mutation');
+  process.exit(0);
+}
+if (process.env.DIVA_ROLLING_TEST_ONLY === 'bridge-receipt-exists') {
+  await testBridgeBootstrapRefusesExistingReceipt();
+  console.log('PASS bridge bootstrap refuses an existing canonical receipt');
+  process.exit(0);
+}
 if (process.env.DIVA_ROLLING_TEST_ONLY === 'gateway-inventory') {
   await testGatewayInventoryQueryFailureFailsClosed();
   console.log('PASS gateway inventory unresolved Docker query fail-stop');
@@ -4046,6 +4261,7 @@ assert.doesNotMatch(
   /compose [^\n]*--project-name backend[^\n]* up [^\n]*(?:api_a|api_b|api_gateway|web)/u,
   'same-project Compose must never discover and delete renamed exact rollback containers',
 );
+assertSuccessfulStatelessUpdateTrace(successful);
 
 if (process.env.DIVA_ROLLING_TEST_ONLY === 'success') {
   console.log('PASS transactional rolling deployment success scenario');
@@ -4159,6 +4375,9 @@ assert.match(runtimeContractDrift.state, /api_a\.rollback=completed/u);
 assertExactOldRollingIdentities(runtimeContractDrift);
 
 await testUnverifiableDeploymentLockFailsClosed();
+await testStatefulHardeningLockStopsRollingDeployment();
+await testBridgeBootstrapRefusesExistingReceipt();
+await testSigkillStartupReconciliation();
 
 await testWebInventoryQueryFailureFailsClosed();
 await testGatewayInventoryQueryFailureFailsClosed();

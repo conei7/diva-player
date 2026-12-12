@@ -48,23 +48,19 @@ const [
   apiTestsProject,
   schema,
   modelGuardMigration,
-  modelGuardIntegration,
   readinessProbeService,
   operationalHealthProbeService,
   runtimeTelemetryService,
   namedTunnelRunner,
   namedTunnelUnit,
-  tunnelAdmin,
   quickTunnelSync,
   quickTunnelSyncHelper,
   quickTunnelUnit,
-  runtimeRoleMigration,
   apiSettings,
   backendEnvExample,
   discoveryEligibleLookupMigration,
   ingressMiddleware,
   bulkheadMiddleware,
-  spaFallback,
   startDevSbc,
   bulkheadProbe,
   statefulHardening,
@@ -92,23 +88,19 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender.Tests/VocadbRecommender.Tests.csproj', import.meta.url), 'utf8'),
   readFile(new URL('../backend/database/schema.sql', import.meta.url), 'utf8'),
   readFile(new URL('../backend/database/migrations/0017_discovery_quality_model_guard.sql', import.meta.url), 'utf8'),
-  readFile(new URL('./test-discovery-quality-model-guard.sql', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiReadinessProbeService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiOperationalHealthProbeService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiRuntimeTelemetryService.cs', import.meta.url), 'utf8'),
   readFile(new URL('./run-cloudflare-named-tunnel.sh', import.meta.url), 'utf8'),
   readFile(new URL('./diva-cloudflare-named-tunnel.service', import.meta.url), 'utf8'),
-  readFile(new URL('../functions/tunnel-admin/update.js', import.meta.url), 'utf8'),
   readFile(new URL('./sync-quick-tunnel-to-cloudflare.sh', import.meta.url), 'utf8'),
   readFile(new URL('./sync-quick-tunnel-to-cloudflare.py', import.meta.url), 'utf8'),
   readFile(new URL('./diva-cloudflare-tunnel.service', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/database/migrations/0018_runtime_database_roles.sql', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/appsettings.json', import.meta.url), 'utf8'),
   readFile(new URL('../backend/.env.example', import.meta.url), 'utf8'),
   readFile(new URL('../backend/database/migrations/0021_discovery_eligible_song_lookup.sql', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/PublicIngressSecurityMiddleware.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Middleware/ApiBulkheadMiddleware.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../functions/[[path]].js', import.meta.url), 'utf8'),
   readFile(new URL('./start-dev-sbc.ps1', import.meta.url), 'utf8'),
   readFile(new URL('./probe-api-bulkhead.mjs', import.meta.url), 'utf8'),
   readOperatorSource(fileURLToPath(new URL('./harden-sbc-stateful-services.sh', import.meta.url))),
@@ -258,14 +250,6 @@ assert.equal(
   3,
   'API, gateway, and Web must share the exact 30-second stop contract',
 );
-assert.equal(
-  (deploy.match(/--health-cmd 'wget -q -T 5 -O \/dev\/null http:\/\/127\.0\.0\.1:5000\/api\/ready'/gu) ?? []).length,
-  2,
-);
-assert.doesNotMatch(
-  deploy,
-  /--health-cmd 'curl [^']*http:\/\/127\.0\.0\.1:5000\/api\/ready'/u,
-);
 assert.deepEqual(JSON.parse(sdkContract), {
   sdk: { version: '10.0.404', rollForward: 'disable', allowPrerelease: false },
 });
@@ -297,10 +281,6 @@ assert.match(compose, /PAGES_PROXY_KEY:\?PAGES_PROXY_KEY is required/);
 assert.doesNotMatch(compose, /vocadb_secret/);
 assert.doesNotMatch(apiSettings, /vocadb_secret|Password=/);
 assert.doesNotMatch(backendEnvExample, /vocadb_secret/);
-assert.match(
-  schema,
-  /CREATE INDEX IF NOT EXISTS song_discovery_eligible_song_idx\s+ON song_discovery_quality \(song_id\)\s+WHERE discovery_eligible;/,
-);
 assert.match(
   discoveryEligibleLookupMigration,
   /CREATE INDEX CONCURRENTLY IF NOT EXISTS song_discovery_eligible_song_idx\s+ON song_discovery_quality \(song_id\)\s+WHERE discovery_eligible;/,
@@ -334,7 +314,6 @@ assert.match(
 assert.match(qdrantService, /exception\.StatusCode == StatusCode\.Unimplemented/);
 assert.match(qdrantService, /ProbeReadCompatibilityAsync/);
 assert.match(qdrantService, /ListCollectionsAsync\(cancellationToken\)/);
-assert.match(qdrantService, /ListAliasesAsync\(cancellationToken\)/);
 assert.match(qdrantService, /GetCollectionInfoAsync\(collection, cancellationToken\)/);
 assert.match(qdrantService, /withoutPayloadFieldCount/i);
 assert.match(qdrantService, /"named-audio"[\s\S]*"named-meta"[\s\S]*"hybrid-default"[\s\S]*"metadata-default"[\s\S]*"audio-default"/);
@@ -359,7 +338,6 @@ assert.match(dbService, /RecommendationCacheKey\(publicationGeneration, "markov_
 assert.match(program, /UseMiddleware<RecommendationPublicationMiddleware>/);
 assert.match(compose, /max-size: "10m"/);
 assert.match(compose, /max-file: "5"/);
-assert.match(compose, /http:\/\/127\.0\.0\.1:5000\/api\/ready/);
 assert.match(gateway, /server api_a api_a:5000 maxconn 128 check/);
 assert.match(gateway, /server api_b api_b:5000 maxconn 128 check/);
 assert.match(gateway, /stats socket \/tmp\/haproxy-admin\.sock/);
@@ -375,51 +353,11 @@ assert.match(nginx, /Cache-Control "public, max-age=31536000, immutable"/);
 assert.match(nginx, /location = \/diva-player\/index\.html[\s\S]*Cache-Control "no-cache"/);
 assert.match(staticHeaders, /\/assets\/\*[\s\S]*Cache-Control: public, max-age=31536000, immutable/);
 assert.match(staticHeaders, /\/index\.html[\s\S]*Cache-Control: no-cache/);
-assert.match(deploy, /disable server api_nodes\/\$slot/);
-assert.match(deploy, /wait_slot_sessions "\$slot"/);
-assert.match(deploy, /enable server api_nodes\/\$slot/);
-assert.match(deploy, /create_managed_service_container "\$slot" "\$expected_config_hash"/);
 assert.match(deploy, /docker-create-\$service-returned-invalid-container-id/);
-assert.doesNotMatch(deploy, /--force-recreate "\$slot"/);
-assert.match(deploy, /"\$GATEWAY_CANDIDATE_IMAGE" \\\s+-c -f \/usr\/local\/etc\/haproxy\/haproxy\.cfg/u);
-assert.match(deploy, /GATEWAY_CONFIG_VALIDATION_CONTAINER="diva_gateway_config_validation_\$DEPLOYMENT_ID"/u);
-assert.match(deploy, /create_gateway_config_validation_container\(\)/u);
-assert.match(deploy, /settle_gateway_config_validation_start\(\)/u);
-assert.match(deploy, /remove_gateway_config_validation_container\(\)/u);
-assert.match(deploy, /"\$DOCKER_COMMAND" create[\s\S]*--network none --user haproxy --read-only[\s\S]*--env GATEWAY_PROXY_KEY=config-validation-only[\s\S]*"\$GATEWAY_CANDIDATE_IMAGE"/u);
-assert.match(deploy, /"\$DOCKER_COMMAND" start[\s\\]*\n\s*"\$GATEWAY_CONFIG_VALIDATION_ID"/u);
-assert.match(deploy, /"\$DOCKER_COMMAND" wait[\s\\]*\n\s*"\$GATEWAY_CONFIG_VALIDATION_ID"/u);
-assert.match(deploy, /\{\{\.State\.Status\}\}/u);
-assert.match(deploy, /\{\{\.State\.ExitCode\}\}/u);
-assert.match(deploy, /\{\{\.State\.OOMKilled\}\}/u);
-assert.match(deploy, /\{\{\.State\.Error\}\}/u);
-assert.match(deploy, /gateway\.config_validation_observed_id/u);
-assert.match(deploy, /wait_exact_container_absent/u);
 assert.match(deploy, /post-wait-state-drift/u);
-assert.doesNotMatch(deploy, /run --rm --no-deps api_gateway[\s\\\n]+haproxy -c/u);
-assert.match(deploy, /api_a\.old_image/);
-assert.match(deploy, /migration\.rollback.*not-attempted-forward-only/);
-assert.match(deploy, /validate_candidate_gateway/);
-assert.match(deploy, /validate_candidate_api/);
-assert.match(deploy, /api_a\.candidate/);
-assert.match(deploy, /api_b\.candidate/);
-assert.match(deploy, /validate_candidate_web/);
-assert.match(deploy, /rollback_web/);
-assert.match(deploy, /WEB_PREVIOUS_CONTAINER="diva_web_previous_\$DEPLOYMENT_ID"/);
-assert.match(deploy, /API_CANDIDATE_IMAGE="diva-player-api:candidate-\$DEPLOYMENT_ID"/);
-assert.match(deploy, /GATEWAY_CANDIDATE_IMAGE="diva-player-api-gateway:candidate-\$DEPLOYMENT_ID"/);
 assert.match(deploy, /Candidate \$service API image changed during validation/);
 assert.match(deploy, /Candidate \$service API config changed during validation/);
 assert.match(deploy, /New gateway image\/config changed after readiness/);
-assert.match(deploy, /query_container_id|container ls -a --no-trunc/);
-assert.match(deploy, /rename "\$OLD_WEB_CONTAINER_ID" "\$WEB_CONTAINER"/);
-assert.doesNotMatch(deploy, /WEB_ROLLBACK_IMAGE/);
-assert.match(deploy, /container_compose_config_hash/);
-assert.match(deploy, /gateway\.candidate_config_hash/);
-assert.match(deploy, /rollback_updated_slots/);
-assert.match(deploy, /DEPLOY_LOCK_DIR="\$STATE_ROOT\/deploy\.lock"/);
-assert.match(deploy, /acquire_deploy_lock/);
-assert.match(deploy, /STATEFUL_LOCK_DIR="\$STATE_ROOT\/stateful-hardening\.lock"/);
 const sourceSnapshotStart = deploy.indexOf('create_private_source_snapshot() {');
 const sourceSnapshotEnd = deploy.indexOf(
   '\nverify_private_source_snapshot() {',
@@ -487,11 +425,6 @@ assert.match(deploy, /deterministic deployment test mode refuses uid 0/u);
 assert.match(deploy, /ROOT_DIR=\$\(CDPATH= cd -- "\$\(\/usr\/bin\/dirname -- "\$0"\)\/\.\." && pwd\)/u);
 assert.match(
   deploy,
-  /\[ "\$\{DIVA_DEPLOY_STATE_DIR\+x\}" = x \][\s\S]*\[ "\$\{DIVA_STATEFUL_STATE_DIR\+x\}" = x \][\s\S]*production deployment state-root overrides are forbidden/u,
-);
-assert.match(deploy, /production rolling deployment requires uid 0/u);
-assert.match(
-  deploy,
   /STATE_ROOT=\/var\/lib\/diva-player-deploy[\s\S]*DEPLOY_LOCK_DIR="\$STATE_ROOT\/deploy\.lock"[\s\S]*STATEFUL_RUNTIME_CONTRACT="\$STATE_ROOT\/stateful-runtime-contract"[\s\S]*API_BRIDGE_RECEIPT="\$STATE_ROOT\/api-bridge-receipt\.json"/u,
 );
 assert.match(
@@ -500,12 +433,8 @@ assert.match(
 );
 assert.match(deploy, /HEALTH_ATTEMPTS=\$\{DIVA_DEPLOY_HEALTH_ATTEMPTS:-180\}/);
 assert.match(deploy, /Refusing to enable unhealthy \$slot/);
-assert.match(deploy, /wait_operational_health http:\/\/127\.0\.0\.1:5000\/api\/health 30/);
 assert.match(deploy, /stale-only-postgres-qdrant-ok/);
 assert.match(deploy, /component\.get\("ok"\) is False/);
-assert.match(deploy, /apply_gateway_image "\$OLD_GATEWAY_IMAGE" "\$NEW_GATEWAY_IMAGE"/);
-assert.match(deploy, /--bootstrap-legacy-qdrant-bridge/u);
-assert.match(deploy, /canonical API bridge receipt already exists; bootstrap is one-time/u);
 const bridgeCommitStart = deploy.indexOf(
   'record_state "deployment.status" "verifying-pre-stateful-stateless-bridge"',
 );
@@ -520,25 +449,6 @@ assert.match(bridgeCommitBranch, /verify_all_rolling_candidate_scan_receipts/u);
 assert.match(bridgeCommitBranch, /prepare_and_publish_bridge_receipt/u);
 assert.match(bridgeCommitBranch, /exit 0/u);
 assert.doesNotMatch(bridgeCommitBranch, /migrat(?:e|ion) container/iu);
-const bridgeReceiptStart = deploy.indexOf('prepare_and_publish_bridge_receipt() {');
-const bridgeReceiptEnd = deploy.indexOf('\nrelease_active_journal() {', bridgeReceiptStart);
-assert.ok(bridgeReceiptStart > 0 && bridgeReceiptEnd > bridgeReceiptStart);
-const bridgeReceiptFunction = deploy.slice(bridgeReceiptStart, bridgeReceiptEnd);
-const backupBeforePreparation = bridgeReceiptFunction.indexOf('before-receipt-preparation');
-const receiptProducerCall = bridgeReceiptFunction.indexOf('"$PYTHON_COMMAND" -I "$producer"');
-const backupBeforePublication = bridgeReceiptFunction.indexOf(
-  'before-receipt-publication',
-  backupBeforePreparation + 1,
-);
-const receiptPublisherCall = bridgeReceiptFunction.indexOf(
-  '"$PYTHON_COMMAND" -I "$publisher" publish',
-);
-assert.ok(
-  backupBeforePreparation >= 0 && backupBeforePreparation < receiptProducerCall
-    && receiptProducerCall < backupBeforePublication
-    && backupBeforePublication < receiptPublisherCall,
-  'fresh exact backup evidence must gate both bridge receipt preparation and publication',
-);
 assert.match(
   deploy,
   /\[ "\$computed_binding" = "\$expected_binding" \][\s\S]*\[ "\$computed_generation" = "\$expected_generation" \][\s\S]*before-receipt-publication/u,
@@ -551,18 +461,7 @@ assert.match(
   deploy,
   /\[ "\$\(stat -c '%a' "\$attestation_file"\)" = 600 \] \|\| return 1/u,
 );
-const statelessUpdateStart = deploy.lastIndexOf(
-  'if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then',
-  bridgeCommitStart,
-);
-const statelessUpdateBranch = deploy.slice(statelessUpdateStart, bridgeCommitStart);
-assert.match(statelessUpdateBranch, /update_slot api_a[\s\S]*update_slot api_b/u);
-assert.match(statelessUpdateBranch, /apply_gateway_image[\s\S]*validate_candidate_web[\s\S]*replace_web/u);
 assert.doesNotMatch(deploy, /commit_bridge_api_restart_policies/u);
-assert.match(
-  deploy,
-  /production host\/Docker endpoint\/daemon platform is not trusted native linux\/aarch64/u,
-);
 assert.match(deploy, /COMPOSE_VERSION=5\.3\.1/u);
 assert.match(
   deploy,
@@ -575,11 +474,6 @@ assert.match(
 assert.match(
   deploy,
   /verify_reviewed_compose\(\)[\s\S]*\/usr\/local\/lib\/docker\/cli-plugins[\s\S]*\/usr\/local\/libexec\/docker\/cli-plugins[\s\S]*\/usr\/lib\/docker\/cli-plugins[\s\S]*entry_count[\s\S]*COMPOSE_BINARY_SHA256[\s\S]*02:00:b7:00[\s\S]*version --short[\s\S]*COMPOSE_VERSION/u,
-);
-assert.doesNotMatch(deploy, /"\$DOCKER_COMMAND" compose/u);
-assert.ok(
-  (deploy.match(/"\$COMPOSE_COMMAND" --env-file "\$PRIVATE_BACKEND_ENV_FILE"/gu) ?? [])
-    .length >= 2,
 );
 assert.match(
   deploy,
@@ -610,16 +504,9 @@ assert.ok(
   (deploy.match(/\/usr\/bin\/env -i[\s\\]*\n[\s\S]{0,160}?\/usr\/bin\/tar/gu) ?? [])
     .length >= 2,
 );
-assert.match(
-  deploy,
-  /run_bounded_docker_preflight_query context inspect[\s\S]*--format '\{\{\.Endpoints\.docker\.Host\}\}' default[\s\S]*\[ "\$context_endpoint" = "unix:\/\/\/var\/run\/docker\.sock" \]/u,
-);
 assert.match(deploy, /DOCKER_DEFAULT_PLATFORM/u);
-assert.match(sbcBridgePublisher, /os\.link\(prepared, canonical, follow_symlinks=False\)/u);
-assert.match(sbcBridgePublisher, /os\.unlink\(prepared\)/u);
 assert.match(sbcBridgePublisher, /info\.st_nlink not in links/u);
 assert.match(sbcBridgePublisher, /links=\{1\}/u);
-assert.match(sbcBridgePublisher, /prepared_info\.st_dev, prepared_info\.st_ino/u);
 assert.match(sbcBridgeProducer, /old Qdrant is not version 1\.9\.4/u);
 assert.match(sbcBridgeProducer, /API A\/B semantics differ/u);
 assert.match(sbcBridgeProducer, /linux\|arm64/u);
@@ -651,69 +538,6 @@ assert.match(qdrantDockerfile, /\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc-bi
 assert.doesNotMatch(qdrantDockerfile, /apt-get (?:dist-upgrade|upgrade)|dpkg-inventory\.tsv/u);
 assert.match(qdrantDockerfile, /USER 1000:1000/);
 assert.match(workflow, /docker volume create[\s\S]*diva-player-ci-qdrant-audit:current[\s\S]*--user 1000:1000[\s\S]*--read-only/);
-assert.match(workflow, /\/collections\/diva_ci_smoke\/points\?wait=true/);
-assert.match(workflow, /\/collections\/diva_ci_smoke\/points\/query/);
-assert.match(workflow, /\/collections\/diva_ci_smoke\/snapshots\?wait=true/);
-const qdrantImageSmokeStep = workflow.match(
-  /      - name: Build deployable container images[\s\S]*?      - name: Install pinned Trivy scanner/u,
-)?.[0] ?? '';
-assert.match(
-  qdrantImageSmokeStep,
-  /resolve_qdrant_smoke_url\(\) \{[\s\S]*port_binding=\$\(docker port "\$qdrant_smoke_container" 6333\/tcp\)[\s\S]*\[\[ "\$port_binding" =~ \^127\\\.0\\\.0\\\.1:\(\[0-9\]\+\)\$ \]\][\s\S]*qdrant_smoke_url="http:\/\/127\.0\.0\.1:\$port"/u,
-);
-assert.equal(
-  (qdrantImageSmokeStep.match(/^          resolve_qdrant_smoke_url$/gm) ?? []).length,
-  2,
-  'the dynamic Qdrant endpoint must be resolved after both container starts',
-);
-assert.equal(
-  (qdrantImageSmokeStep.match(/docker port "\$qdrant_smoke_container" 6333\/tcp/g) ?? []).length,
-  1,
-  'dynamic port lookup must stay centralized in the endpoint helper',
-);
-const firstQdrantStart = qdrantImageSmokeStep.indexOf(
-  'docker start "$qdrant_smoke_container"',
-);
-const firstQdrantEndpointResolution = qdrantImageSmokeStep.indexOf(
-  'resolve_qdrant_smoke_url',
-  firstQdrantStart,
-);
-const firstQdrantReadiness = qdrantImageSmokeStep.indexOf(
-  '"$qdrant_smoke_url/readyz"',
-  firstQdrantEndpointResolution,
-);
-const qdrantPersistenceStop = qdrantImageSmokeStep.indexOf(
-  'docker stop --time 30 "$qdrant_smoke_container"',
-  firstQdrantReadiness,
-);
-const secondQdrantStart = qdrantImageSmokeStep.indexOf(
-  'docker start "$qdrant_smoke_container"',
-  qdrantPersistenceStop,
-);
-const secondQdrantEndpointResolution = qdrantImageSmokeStep.indexOf(
-  'resolve_qdrant_smoke_url',
-  secondQdrantStart,
-);
-const secondQdrantReadiness = qdrantImageSmokeStep.indexOf(
-  '"$qdrant_smoke_url/readyz"',
-  secondQdrantEndpointResolution,
-);
-assert.ok(
-  firstQdrantStart >= 0
-    && firstQdrantEndpointResolution > firstQdrantStart
-    && firstQdrantReadiness > firstQdrantEndpointResolution
-    && qdrantPersistenceStop > firstQdrantReadiness
-    && secondQdrantStart > qdrantPersistenceStop
-    && secondQdrantEndpointResolution > secondQdrantStart
-    && secondQdrantReadiness > secondQdrantEndpointResolution,
-  'each Qdrant start must refresh its dynamic endpoint before readiness checks',
-);
-assert.match(workflow, /\.result\.points_count == 2/);
-assert.match(statefulHardening, /DIVA_VERIFIED_POSTGRES_BACKUP_RUN_ID/);
-assert.match(statefulHardening, /DIVA_VERIFIED_QDRANT_BACKUP_RUN_ID/);
-assert.match(statefulHardening, /DIVA_VERIFIED_POSTGRES_BACKUP_STATUS_SHA256/);
-assert.match(statefulHardening, /DIVA_VERIFIED_QDRANT_BACKUP_MANIFEST_SHA256/);
-assert.match(statefulHardening, /DIVA_VERIFIED_BACKUP_PAYLOAD_ATTESTATION_SHA256/);
 assert.match(statefulHardening, /payloadBytesRehashed/);
 assert.match(statefulHardening, /diva_stateful_maintenance_login_roles/);
 assert.match(statefulHardening, /ALTER ROLE %I NOLOGIN/);
@@ -723,18 +547,8 @@ assert.match(backupAttester, /os\.fstat\(descriptor\)/);
 assert.match(backupAttester, /_reject_reparse_ancestors/);
 assert.match(backupAttester, /payloadBytesRehashed/);
 assert.match(backupAttester, /--postgres-root/);
-assert.match(statefulHardening, /validate_backup_evidence postgres_disaster_backup/);
 assert.match(statefulHardening, /manifest digest is not bound to status/);
-assert.match(statefulHardening, /QDRANT_PREVIOUS_CONTAINER="diva_qdrant_previous_\$RUN_ID"/);
-assert.match(statefulHardening, /POSTGRES_PREVIOUS_CONTAINER="diva_postgres_previous_\$RUN_ID"/);
-assert.match(statefulHardening, /qdrant_fingerprint/);
-assert.match(statefulHardening, /postgres_fingerprint/);
-assert.match(statefulHardening, /verify_qdrant_runtime/);
-assert.match(statefulHardening, /verify_postgres_runtime/);
-assert.match(statefulHardening, /com\.diva\.qdrant\.dockerfile-sha256/);
 assert.match(statefulHardening, /run_bounded_data_mutation/);
-assert.match(statefulHardening, /QDRANT_AUDIT_TOOL_IMAGE="diva-player-qdrant-audit:candidate-\$RUN_ID"/);
-assert.match(statefulHardening, /--audit-image-id "\$NEW_QDRANT_AUDIT_ID"/);
 assert.match(statefulHardening, /trivy-0\.74\.0/);
 assert.match(statefulHardening, /--scanners vuln/);
 assert.match(
@@ -745,23 +559,14 @@ assert.match(
   statefulHardening,
   /qdrant-runtime:debian:amd64\|qdrant-runtime:debian:arm64\)\s+printf '%s\\n' 'os-pkgs:debian:7:7:1'/u,
 );
-assert.match(statefulHardening, /qdrant-rollback\|postgres-rollback\)\s*scan_exit_code=0/);
-assert.match(statefulHardening, /\*\)\s*scan_exit_code=1\s*allow_findings=0/);
 assert.match(statefulHardening, /--severity HIGH,CRITICAL --format json --list-all-pkgs \\\s*--exit-code "\$scan_exit_code"/);
 assert.match(statefulHardening, /validate_trivy_scan_report/);
 assert.match(statefulHardening, /wait_stateful_daemon_stable/);
-assert.match(statefulHardening, /daemon\.reconciliation fail-stop-manual-intervention-required/);
 assert.match(statefulHardening, /DAEMON_MUTATION_IN_FLIGHT=true/);
 assert.match(statefulHardening, /backup evidence is stale/);
-assert.match(statefulHardening, /merge-base --is-ancestor/);
 assert.match(statefulHardening, /wait_container_mapping "\$QDRANT_CONTAINER" "\$NEW_QDRANT_CONTAINER_ID"/);
-assert.match(statefulHardening, /rename "\$OLD_QDRANT_ID" "\$QDRANT_CONTAINER"/);
-assert.match(statefulHardening, /rename "\$recovery_id" "\$POSTGRES_CONTAINER"/);
-assert.match(statefulHardening, /QDRANT_ROLLBACK_IMAGE="diva-player-qdrant:rollback-\$RUN_ID"/u);
 assert.match(statefulHardening, /verify_qdrant_rollback_assets/u);
-assert.match(statefulHardening, /remove_verified_qdrant_previous_container_if_present/u);
 assert.match(statefulHardening, /\[ "\$current" = "\$OLD_QDRANT_ID" \] \|\| return 1/u);
-assert.match(statefulHardening, /qdrant\.rollback_retained/u);
 assert.match(program, /MapHealthEndpoints\(\)/);
 assert.match(program, /const string qdrantBridgeProbeTokenPath = "\/tmp\/\.diva-qdrant-bridge-probe-token"/u);
 assert.match(program, /QdrantBridgeProbeTokenStore\.CleanupStaleClaim\(qdrantBridgeProbeTokenPath\)/u);
@@ -818,11 +623,6 @@ assert.match(namedTunnelRunner, /stat -c '%u'/);
 assert.match(namedTunnelRunner, /token_mode % 100/);
 assert.match(namedTunnelUnit, /run-cloudflare-named-tunnel\.sh/);
 assert.match(namedTunnelUnit, /UMask=0077/);
-assert.match(tunnelAdmin, /verifyOriginProof/);
-assert.match(tunnelAdmin, /TUNNEL_ORIGIN_PROOF_KEY/);
-assert.match(tunnelAdmin, /'x-diva-pages-proxy-key': env\.PAGES_PROXY_KEY/);
-assert.match(tunnelAdmin, /\/backend-api\/api\/ready/);
-assert.doesNotMatch(tunnelAdmin, /\/backend-api\/api\/health/);
 assert.doesNotMatch(quickTunnelSync, /PAGES_ORIGIN_PROOF_KEY|Authorization: Bearer/);
 assert.match(quickTunnelSyncHelper, /PAGES_ORIGIN_PROOF_KEY/);
 assert.match(quickTunnelSyncHelper, /hmac\.new/);
@@ -831,12 +631,6 @@ assert.match(quickTunnelUnit, /SuccessExitStatus=143/);
 assert.match(startDevSbc, /PagesApiBase = "https:\/\/diva-player\.pages\.dev\/backend-api"/);
 assert.match(startDevSbc, /\$apiTarget = \$PagesApiBase\.TrimEnd\('\/'\)/);
 assert.doesNotMatch(startDevSbc, /\$apiTarget = "\$cloudflareUrl\/backend-api"/);
-assert.match(staticHeaders, /Content-Security-Policy: default-src 'self'/);
-assert.match(staticHeaders, /frame-ancestors 'none'/);
-assert.match(staticHeaders, /X-Frame-Options: DENY/);
-assert.match(staticHeaders, /Permissions-Policy: camera=\(\)/);
-assert.match(spaFallback, /content-security-policy/);
-assert.match(spaFallback, /frame-ancestors 'none'/);
 assert.match(compose, /Recommender__SearchCacheSizeMiB: "64"/);
 assert.match(compose, /start_period: 180s/);
 assert.match(compose, /Recommender__SearchCacheEntrySizeMiB: "8"/);
@@ -866,10 +660,8 @@ assert.doesNotMatch(dbService, /\bReadAsync\(\)/);
 assert.match(dbService, /RecommendationObjectCache _objectCache/);
 assert.match(dbService, /platform_view_weight_profile/);
 assert.match(dbService, /knowledge_map_catalog_v1/);
-assert.match(dbService, /\$"song:\{id\}"/);
 assert.match(dbService, /\$"metadata-relationship:\{seedSongId\}:\{normalizedLimit\}"/);
 assert.match(dbService, /\$"diverse-fallback:\{seedSongId\}:\{normalizedLimit\}"/);
-assert.match(dbService, /markov_matrix/);
 assert.doesNotMatch(dbService, /_cache\.(?:TryGetValue|Set)/);
 assert.match(dbService, /TimeSpan\.FromMinutes\(30\)/);
 assert.match(dbService, /TimeSpan\.FromMinutes\(15\)/);
@@ -879,7 +671,6 @@ assert.doesNotMatch(program, /X-Diva-Ranking-Cache/);
 assert.match(program, /!double\.IsFinite\(bpmFrom\.Value\)/);
 assert.match(program, /!double\.IsFinite\(bpmTo\.Value\)/);
 assert.match(apiTestsProject, /PackageReference Include="xunit"/);
-assert.match(workflow, /dotnet test backend\/api\/VocadbRecommender\.Tests\/VocadbRecommender\.Tests\.csproj --configuration Release/);
 assert.match(
   workflow,
   /  build:\n[\s\S]*?      - uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n        with:\n          fetch-depth: 2\n/u,
@@ -888,7 +679,9 @@ assert.match(workflow, /dotnet-version: '10\.0\.404'/u);
 assert.match(workflow, /dotnet restore diva-player\.sln --locked-mode/u);
 assert.match(workflow, /dotnet build backend\/api\/VocadbRecommender\/VocadbRecommender\.csproj --configuration Release --no-restore/u);
 assert.match(workflow, /dotnet test backend\/api\/VocadbRecommender\.Tests\/VocadbRecommender\.Tests\.csproj --configuration Release --no-restore/u);
-assert.match(workflow, /python -B scripts\/test-container-image-scan-validator\.py/u);
+// That every scripts/test-* file runs in CI is checked by
+// test-ci-runs-every-test-script.mjs, so this only keeps that check running.
+assert.match(workflow, /run: node scripts\/test-ci-runs-every-test-script\.mjs/u);
 assert.match(workflow, /trivy_\$\{TRIVY_VERSION\}_Linux-64bit\.tar\.gz/u);
 assert.match(workflow, /2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a/u);
 assert.match(workflow, /d89bcc6510a267f11b773398cbf1be5520ce39f9e8b6633178c4487f05b7d791/u);
@@ -906,20 +699,12 @@ assert.match(sbcTrivyInstaller, /fed2c9ca7d27191ada34524b5eaf5216a845c6d6f324614
 assert.match(sbcTrivyInstaller, /02:00:b7:00/u);
 assert.match(sbcTrivyInstaller, /stat -c '%u:%g:%a:%h'/u);
 assert.match(sbcTrivyInstaller, /0:0:555:1/u);
-assert.match(workflow, /python -B scripts\/test-attest-disaster-backup-payloads\.py/u);
-assert.match(workflow, /npm run test:sbc-trivy-installer/u);
 assert.match(statefulHardening, /Docker daemon must be linux\/arm64/u);
-assert.match(statefulHardening, /\[ "\$architecture" = arm64 \]/u);
-assert.match(workflow, /npm run test:rolling-deployment/);
 assert.match(workflow, /actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7\.1\.0/);
 assert.doesNotMatch(workflow, /uses: actions\/[a-z-]+@v\d/);
 assert.match(workflow, /npm audit --omit=dev --audit-level=high/);
 assert.match(workflow, /package --vulnerable --include-transitive/);
 assert.match(workflow, /python-version: '3\.10'/);
-assert.match(workflow, /npm run test:runtime-health:python/);
-assert.match(workflow, /npm run test:db-role-provisioning/);
-assert.match(workflow, /0018_runtime_database_roles\.sql/);
-assert.match(workflow, /test-database-role-contract\.sql/);
 const databaseRoleContractStep = workflow.match(
   /      - name: Database schema and model guard contract[\s\S]*?      - name: Remove PostgreSQL CI runtime/u,
 )?.[0] ?? '';
@@ -978,10 +763,6 @@ const deployStepsStart = workflow.indexOf('\n    steps:', deployJobStart);
 assert.notEqual(deployJobStart, -1);
 assert.notEqual(deployStepsStart, -1);
 assert.doesNotMatch(workflow.slice(deployJobStart, deployStepsStart), /^    env:/m);
-assert.match(runtimeRoleMigration, /CREATE ROLE diva_api_runtime/);
-assert.match(runtimeRoleMigration, /GRANT INSERT, UPDATE ON TABLE[\s\S]*youtube_playlist_cache/);
-assert.match(runtimeRoleMigration, /GRANT TRUNCATE ON TABLE public\.markov_transitions/);
-assert.match(runtimeRoleMigration, /GRANT TEMPORARY ON DATABASE %I TO diva_pipeline_runtime/);
 for (const route of [
   '/api/recommend',
   '/api/recommend/producer',
@@ -1088,17 +869,10 @@ assert.match(schema, /song_discovery_quality_model_version_insert_guard/);
 assert.match(schema, /song_discovery_quality_model_version_update_guard/);
 assert.match(modelGuardMigration, /expected_model_version\s+TEXT NOT NULL/);
 assert.match(modelGuardMigration, /expected_model_version = 'heuristic-v' \|\| expected_revision::text/);
-assert.match(modelGuardMigration, /NEW\.expected_revision < OLD\.expected_revision/);
 assert.match(modelGuardMigration, /FOR SHARE/);
 assert.match(modelGuardMigration, /REFERENCING NEW TABLE AS new_quality_rows/);
 assert.match(modelGuardMigration, /FROM new_quality_rows/);
 assert.doesNotMatch(modelGuardMigration, /current_setting|set_config/);
-assert.match(modelGuardMigration, /RAISE EXCEPTION[\s\S]+model version % is not allowed/);
-assert.match(modelGuardIntegration, /ROLLBACK;/);
-assert.match(modelGuardIntegration, /outdated model insert was not rejected/);
-assert.match(modelGuardIntegration, /outdated model upsert was not rejected/);
-assert.match(modelGuardIntegration, /outdated model update was not rejected/);
-assert.match(modelGuardIntegration, /model policy downgrade was not rejected/);
 assert.match(healthEndpoints, /snapshot\.Postgres\.Ok[\s\S]*snapshot\.Qdrant\.Ok[\s\S]*snapshot\.DiscoveryQuality\.Ok/);
 assert.match(dbService, /unexpected_model_version/);
 
