@@ -1,8 +1,9 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:4181/diva-player/';
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', ...offlineBrowserArgs(baseUrl)] });
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 
 // The standard mini player (YouTube's Required Minimum Functionality): the embedded player is at

@@ -3,6 +3,7 @@ import puppeteer from 'puppeteer';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:4177/diva-player/';
 const screenshotDir = process.env.DIVA_PLAYLIST_SCREENSHOTS;
@@ -57,7 +58,7 @@ async function fixtures(page) {
     } else void request.continue();
   });
 }
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 try {
   for (const width of [1440, 1024, 390]) {
     const context = await browser.createBrowserContext();

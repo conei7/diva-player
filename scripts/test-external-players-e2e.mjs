@@ -1,8 +1,9 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:5173/diva-player/';
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 // The mini player's play / pause toggle (its aria-label tells the state).
 const PLAY_BUTTON = '[data-testid="global-mini-player-toggle"][aria-label="再生"]';
 const PAUSE_BUTTON = '[data-testid="global-mini-player-toggle"][aria-label="一時停止"]';

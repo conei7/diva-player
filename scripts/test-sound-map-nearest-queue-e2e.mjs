@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:4173/diva-player/');
 const ORIGIN = 950000;
@@ -71,7 +72,7 @@ async function respondJson(request, body, status = 200) {
 const storedQueue = page => page.evaluate(() => JSON.parse(localStorage.getItem('diva_playerQueue') || 'null'));
 const storedIds = stored => stored?.songIds ?? stored?.queue?.map(song => song.id) ?? [];
 
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 try {
   const page = await browser.newPage();
   const pageErrors = [];
