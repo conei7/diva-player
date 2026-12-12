@@ -20,6 +20,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readOperatorFiles, readOperatorSource } from './sbc-operator-source.mjs';
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const projectDirectory = join(scriptsDirectory, '..');
@@ -142,6 +143,7 @@ if (process.platform === 'win32' && !existsSync(bashCommand)) {
   throw new Error(`Git Bash is required for this contract: ${bashCommand}`);
 }
 
+const hardeningOperator = await readOperatorFiles(hardeningScript);
 const [
   hardeningSource,
   rollingDeploymentSource,
@@ -159,8 +161,8 @@ const [
   imageScanValidatorSource,
   arm64ImageScanContractFixtureSource,
 ] = await Promise.all([
-  readFile(hardeningScript, 'utf8'),
-  readFile(rollingDeploymentScript, 'utf8'),
+  readOperatorSource(hardeningScript),
+  readOperatorSource(rollingDeploymentScript),
   readFile(backupAttester, 'utf8'),
   readFile(qdrantUpgradeController, 'utf8'),
   readFile(apiBridgeReceiptHelper, 'utf8'),
@@ -3558,7 +3560,11 @@ async function createScenario(name) {
     mkdir(fixtureGithubSsh, { recursive: true }),
   ]);
   await Promise.all([
-    writeExecutable(fixtureHardeningScript, hardeningSource),
+    writeExecutable(fixtureHardeningScript, hardeningOperator.script),
+    ...hardeningOperator.parts.map(async (part) => {
+      await mkdir(dirname(join(fixtureProject, part.path)), { recursive: true });
+      await writeFile(join(fixtureProject, part.path), part.text, 'utf8');
+    }),
     writeExecutable(fixtureBackupAttester, backupAttesterSource),
     writeExecutable(fixtureQdrantUpgradeController, qdrantUpgradeControllerSource),
     writeExecutable(fixtureApiBridgeReceiptHelper, apiBridgeReceiptHelperSource),

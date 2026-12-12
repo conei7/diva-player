@@ -5,11 +5,12 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readOperatorSource } from './sbc-operator-source.mjs';
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const projectDirectory = join(scriptsDirectory, '..');
 const deploymentScript = join(scriptsDirectory, 'deploy-sbc-api-rolling.sh');
-const deploymentSource = await readFile(deploymentScript, 'utf8');
+const deploymentSource = await readOperatorSource(deploymentScript);
 const retiredAllInOneUpdaterSource = await readFile(
   join(scriptsDirectory, 'sbc_update.sh'),
   'utf8',
