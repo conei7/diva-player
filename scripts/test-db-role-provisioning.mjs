@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -27,12 +27,6 @@ const dockerArguments = join(temporaryRoot, 'docker-arguments');
 const dockerStdin = join(temporaryRoot, 'docker-stdin');
 
 try {
-  const scriptSource = await readFile(scriptPath, 'utf8');
-  assert.match(scriptSource, /\[\[ -f "\$secret_file" && ! -L "\$secret_file" \]\]/);
-  assert.match(scriptSource, /stat -c '%u' -- "\$secret_file"/);
-  assert.match(scriptSource, /file_owner_uid.*current_uid/s);
-  assert.match(scriptSource, /8#\$file_mode & 077/);
-
   await mkdir(fakeBin);
   const fakeDocker = join(fakeBin, 'docker');
   await writeFile(fakeDocker, `#!/usr/bin/env bash
@@ -334,6 +328,104 @@ fi
   assert(!`${shortAdminSecret.stdout}\n${shortAdminSecret.stderr}`.includes('too-short-admin'));
 
   console.log('PASS database role expand/contract/admin-rotation secret contract');
+
+  // read_secret checks a secret file only when `uname -s` is Linux, as on the
+  // SBC. Git Bash has no POSIX file modes and no unprivileged symlinks, so
+  // these scenarios run on Linux (CI) only.
+  if (process.platform === 'linux') {
+    const secretDirectory = join(temporaryRoot, 'secrets');
+    await mkdir(secretDirectory, { mode: 0o700 });
+    const fileSecret = 'api-file-Secret-Value-1357924680';
+    const secretFile = join(secretDirectory, 'postgres-api-password');
+    await writeFile(secretFile, fileSecret, { mode: 0o600 });
+    await chmod(secretFile, 0o600);
+
+    // An `id` that reports another uid, so the file is not owned by the caller.
+    const otherUidBin = join(temporaryRoot, 'other-uid-bin');
+    await mkdir(otherUidBin);
+    const fakeId = join(otherUidBin, 'id');
+    await writeFile(fakeId, `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == '-u' ]]; then
+  printf '%s\\n' "$(( $(command -p id -u) + 1 ))"
+else
+  command -p id "$@"
+fi
+`, { mode: 0o700 });
+    await chmod(fakeId, 0o700);
+
+    const secretFileEnvironment = { ...environment };
+    delete secretFileEnvironment.DIVA_DB_API_PASSWORD;
+    const createWithSecretFile = async (secretPath, binPaths = [fakeBin]) => {
+      await writeFile(dockerArguments, '');
+      await writeFile(dockerStdin, '');
+      return spawnSync(
+        bash,
+        [
+          '-c',
+          'PATH="$1:$PATH"; export PATH; exec "$2" "$3"',
+          'diva-db-role-test',
+          binPaths.map(toShellPath).join(':'),
+          toShellPath(scriptPath),
+          'create',
+        ],
+        {
+          env: { ...secretFileEnvironment, DIVA_DB_API_PASSWORD_FILE: toShellPath(secretPath) },
+          encoding: 'utf8',
+        },
+      );
+    };
+    const assertRefused = async (result, message, label) => {
+      assert.equal(result.status, 1, `${label} was not refused:\n${result.stderr}`);
+      assert.match(result.stderr, message, label);
+      assert.equal(await readFile(dockerArguments, 'utf8'), '', `${label}: docker was invoked`);
+      assert(!`${result.stdout}\n${result.stderr}`.includes(fileSecret), `${label}: secret leaked`);
+    };
+
+    // Control: an owner-only regular file is read and sent only over stdin.
+    const accepted = await createWithSecretFile(secretFile);
+    assert.equal(accepted.status, 0, `owner-only secret file was refused:\n${accepted.stderr}`);
+    assert((await readFile(dockerStdin, 'utf8')).includes(fileSecret), 'secret file was not sent over stdin');
+    const acceptedArguments = await readFile(dockerArguments, 'utf8');
+    assert(
+      !`${accepted.stdout}\n${accepted.stderr}\n${acceptedArguments}`.includes(fileSecret),
+      'file secret leaked to argv/output',
+    );
+
+    const secretLink = join(secretDirectory, 'postgres-api-password-link');
+    await symlink(secretFile, secretLink);
+    await assertRefused(
+      await createWithSecretFile(secretLink),
+      /must be a regular, non-symlink file/,
+      'symlinked secret file',
+    );
+
+    await assertRefused(
+      await createWithSecretFile(secretFile, [otherUidBin, fakeBin]),
+      /must be owned by the current user/,
+      'secret file owned by another uid',
+    );
+
+    // Every group/other bit (mask 077) is refused on its own.
+    for (const mode of [0o644, 0o640, 0o620, 0o610, 0o604, 0o602, 0o601]) {
+      await chmod(secretFile, mode);
+      await assertRefused(
+        await createWithSecretFile(secretFile),
+        /must not be readable or writable by group\/other/,
+        `mode ${mode.toString(8)} secret file`,
+      );
+    }
+    await chmod(secretFile, 0o400);
+    const ownerReadOnly = await createWithSecretFile(secretFile);
+    assert.equal(ownerReadOnly.status, 0, `mode 400 secret file was refused:\n${ownerReadOnly.stderr}`);
+
+    console.log('PASS database role secret file must be an owner-only, non-symlink regular file');
+  } else {
+    console.log(
+      `SKIP secret-file symlink/owner/mode scenarios on ${process.platform}: `
+        + 'provision-sbc-db-roles.sh checks the secret file only on Linux',
+    );
+  }
 } finally {
   await rm(temporaryRoot, { recursive: true, force: true });
 }
