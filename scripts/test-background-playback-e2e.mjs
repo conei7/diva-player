@@ -1,9 +1,10 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = process.argv[2] || 'http://127.0.0.1:5173/diva-player/';
 const minimizeWindow = process.argv.includes('--minimized-window');
-const browser = await puppeteer.launch({ headless: !minimizeWindow, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: !minimizeWindow, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 
 const songs = [
   {

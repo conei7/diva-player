@@ -1,5 +1,6 @@
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 /**
  * サビ発掘: each song starts at its chorus and the next one follows when the chorus ends.
@@ -7,7 +8,7 @@ import { pinAppLanguage } from './pin-app-language.mjs';
  * is still loading is lost when the load completes (position back to 0).
  */
 const baseUrl = process.argv[2] || 'http://127.0.0.1:4173/diva-player/';
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 
 const songs = [
   { id: 905001, chorusStartSeconds: 60, chorusEndSeconds: 66 },

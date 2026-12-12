@@ -2,13 +2,14 @@ import { installSavedLibraryReader } from './saved-library-fixture.mjs';
 import puppeteer from 'puppeteer';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = process.argv[2] || 'https://diva-player.pages.dev/';
 const base = new URL(baseUrl);
 const normalizePath = path => path.replace(/\/+$/, '') || '/';
 const expectedRoot = normalizePath(new URL(base.pathname, base.origin).pathname);
 const expectedWatch = normalizePath(new URL('watch', base).pathname);
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=en-US'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=en-US', ...offlineBrowserArgs(baseUrl)] });
 
 // The shell/navigation assertions must be reproducible on pull requests and
 // should not depend on VocaDB or the SBC being reachable from a GitHub runner.

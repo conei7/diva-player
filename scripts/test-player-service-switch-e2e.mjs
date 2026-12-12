@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
 import { pinAppLanguage } from './pin-app-language.mjs';
+import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 // The fake Nico embed page below defines these on its window; the frame
 // callbacks read them there.
@@ -16,7 +17,7 @@ const songs = ['Youtube', 'NicoNicoDouga', 'Youtube', 'NicoNicoDouga'].map((serv
     name: 'fixture', pvId: `fixture-${index}`, service, pvType: 'Original',
     url: service === 'Youtube' ? `https://youtu.be/fixture-${index}` : `https://www.nicovideo.jp/watch/fixture-${index}` }],
 }));
-const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP'] });
+const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--lang=ja-JP', ...offlineBrowserArgs(baseUrl)] });
 try {
   const page = await browser.newPage();
   await pinAppLanguage(page);
