@@ -418,8 +418,6 @@ jobs:
         run: python -B scripts/test-sbc-qdrant-storage-upgrade.py
       - name: SBC API bridge receipt consumption crash recovery
         run: python -B scripts/test-sbc-api-bridge-consumption.py
-      - name: Runtime health collector contract
-        run: npm run test:runtime-health
       - name: Python runtime health collector contract
         run: npm run test:runtime-health:python
       - name: Remaining Python script contracts

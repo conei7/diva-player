@@ -1,9 +1,7 @@
 #!/usr/bin/python3
 """Collect a bounded DIVA Player runtime-health snapshot on the SBC.
 
-This is the dependency-free Python counterpart of collect-sbc-runtime-health.mjs.
-It intentionally keeps the same JSON schema, thresholds, history files, webhook
-payload, and exit-code contract while avoiding a Node.js runtime dependency.
+diva-runtime-health.service runs this file. It needs no Node.js runtime on the SBC.
 """
 
 from __future__ import annotations

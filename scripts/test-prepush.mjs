@@ -122,7 +122,6 @@ async function main() {
   }
   await npmScripts([
     'test:stateful-hardening',
-    'test:runtime-health',
   ]);
   const python = resolvePython();
   const pythonContracts = [
