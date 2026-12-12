@@ -5,7 +5,6 @@ import {
   link,
   mkdtemp,
   mkdir,
-  readFile,
   rm,
   symlink,
   unlink,
@@ -15,11 +14,11 @@ import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readOperatorSource } from './sbc-operator-source.mjs';
 
 const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
-const deploySource = (await readFile(
+const deploySource = (await readOperatorSource(
   join(scriptsDirectory, 'deploy-sbc-api-rolling.sh'),
-  'utf8',
 )).replaceAll('\r\n', '\n');
 
 const extractEmbeddedPython = (anchor, invocationSuffix) => {
