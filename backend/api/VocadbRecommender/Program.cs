@@ -383,6 +383,8 @@ app.MapGet("/api/recommend/metadata", async (
     int? offset,
     QdrantService qdrant,
     DbService db,
+    RecommendationResultCache resultCache,
+    HttpContext httpContext,
     bool? cards,
     CancellationToken cancellationToken) =>
 {
@@ -393,59 +395,31 @@ app.MapGet("/api/recommend/metadata", async (
         return Results.BadRequest("offset must be between 0 and 10000");
 
     int skip = offset ?? 0;
-    const int vectorCandidateCount = 400;
-    const int tagCandidateCount = 600;
-    var vectorTask = qdrant.SearchMetadataSimilarAsync(
+    var timing = Stopwatch.StartNew();
+    var (candidates, hit) = await MetadataRelatedCandidates.GetAsync(
+        qdrant,
+        db,
+        resultCache,
         songId,
-        vectorCandidateCount,
-        cancellationToken,
-        null,
-        0);
-    var tagTask = db.GetMetadataRelationshipCandidateIdsAsync(
-        songId,
-        tagCandidateCount,
         cancellationToken);
-    var seedTask = db.GetSongInfoAsync(songId, cancellationToken);
-    await Task.WhenAll(vectorTask, tagTask, seedTask);
+    ServerTiming.Append(httpContext, "metadata-candidates", timing.Elapsed, hit ? "hit" : "miss");
+    EdgeCache.MarkPublic(httpContext);
+    if (candidates.Candidates.Length == 0)
+        return Results.Ok(new { items = Array.Empty<object>() });
 
-    var seed = await seedTask;
+    // Both reads come from the song cache that gathering the candidates filled.
+    timing.Restart();
+    var seed = await db.GetSongInfoAsync(songId, cancellationToken);
     if (seed is null)
         return Results.Ok(new { items = Array.Empty<object>() });
-
-    var versionRelatedIds = await db.GetVersionRelatedCandidateIdsAsync(
-        seed.Id,
-        seed.OriginalVersionId,
-        cancellationToken);
-
-    var vectorCandidates = await vectorTask;
-    var candidateScores = vectorCandidates
-        .ToDictionary(candidate => candidate.SongId, candidate => candidate.Score);
-    foreach (var candidateId in await tagTask)
-        candidateScores.TryAdd(candidateId, -1);
-    foreach (var candidateId in versionRelatedIds)
-        candidateScores[candidateId] = 1;
-    foreach (var candidateId in await db.GetSongsByProducersAsync(
-        seed.ProducerIds,
-        seed.Id,
-        100,
-        cancellationToken))
-        candidateScores.TryAdd(candidateId, -1);
-
-    var results = candidateScores
-        .Select(candidate => (SongId: candidate.Key, Score: candidate.Value))
-        .ToList();
-
     var infos = await db.GetSongInfoBatchAsync(
-        results.Select(r => r.SongId),
+        candidates.Candidates.Select(candidate => candidate.SongId),
         cancellationToken);
-    if (results.Count == 0)
-        return Results.Ok(new { items = Array.Empty<object>() });
     var infoMap = infos.ToDictionary(i => i.Id);
-    results = results
-        .Where(result => infoMap.TryGetValue(result.SongId, out var info)
-            && DiscoveryEligibility.IsEligible(info)
-            && MetadataRelationshipRanking.HasExplicitRelatedEvidence(seed, info))
+    var results = candidates.Candidates
+        .Where(candidate => infoMap.ContainsKey(candidate.SongId))
         .ToList();
+    var versionRelatedIds = candidates.VersionRelatedIds;
 
     var versionResults = results.Where(result => versionRelatedIds.Contains(result.SongId));
     var otherResults = results.Where(result => !versionRelatedIds.Contains(result.SongId));
@@ -481,13 +455,16 @@ app.MapGet("/api/recommend/metadata", async (
             relatedEvidence = GetRelatedEvidence(seed, infoMap[r.SongId]),
         })
         .ToList();
+    ServerTiming.Append(httpContext, "metadata-rank", timing.Elapsed);
 
     if (cards == true)
     {
+        timing.Restart();
         var compactCards = await BuildCompactSongCardsAsync(
             db,
             items.Select(item => item.songId),
             cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
         return Results.Ok(new { items, cards = compactCards });
     }
     return Results.Ok(new { items });
