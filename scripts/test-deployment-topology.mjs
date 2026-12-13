@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { readOperatorSource } from './sbc-operator-source.mjs';
@@ -32,7 +34,6 @@ const [
   nginx,
   deploy,
   program,
-  qdrantBridgeTokenStore,
   healthEndpoints,
   songReadEndpoints,
   warmup,
@@ -61,8 +62,6 @@ const [
   bulkheadMiddleware,
   startDevSbc,
   bulkheadProbe,
-  statefulHardening,
-  backupAttester,
   qdrantDockerfile,
 ] = (await Promise.all([
   readFile(new URL('../backend/docker-compose.yml', import.meta.url), 'utf8'),
@@ -70,7 +69,6 @@ const [
   readFile(new URL('../nginx.conf', import.meta.url), 'utf8'),
   readOperatorSource(fileURLToPath(new URL('./deploy-sbc-api-rolling.sh', import.meta.url))),
   readFile(new URL('../backend/api/VocadbRecommender/Program.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/QdrantBridgeProbeTokenStore.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/HealthEndpoints.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Endpoints/SongReadEndpoints.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiWarmupService.cs', import.meta.url), 'utf8'),
@@ -99,21 +97,11 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Middleware/ApiBulkheadMiddleware.cs', import.meta.url), 'utf8'),
   readFile(new URL('./start-dev-sbc.ps1', import.meta.url), 'utf8'),
   readFile(new URL('./probe-api-bulkhead.mjs', import.meta.url), 'utf8'),
-  readOperatorSource(fileURLToPath(new URL('./harden-sbc-stateful-services.sh', import.meta.url))),
-  readFile(new URL('./attest-disaster-backup-payloads.py', import.meta.url), 'utf8'),
   readFile(new URL('../backend/qdrant/Dockerfile', import.meta.url), 'utf8'),
 ])).map(normalizeNewlines);
 const staticHeaders = normalizeNewlines(await readFile(new URL('../public/_headers', import.meta.url), 'utf8'));
 const sbcTrivyInstaller = normalizeNewlines(await readFile(
   new URL('./install-sbc-trivy.sh', import.meta.url),
-  'utf8',
-));
-const sbcBridgePublisher = normalizeNewlines(await readFile(
-  new URL('./sbc-api-bridge-publication.py', import.meta.url),
-  'utf8',
-));
-const sbcBridgeProducer = normalizeNewlines(await readFile(
-  new URL('./sbc-api-bridge-receipt.py', import.meta.url),
   'utf8',
 ));
 const [
@@ -308,11 +296,6 @@ assert.match(
   /catch \(RpcException exception\) when \(IsLegacyQueryApiUnavailable\(exception\)\)[\s\S]*?var points = await _client\.SearchAsync\([\s\S]*?return \(points, "legacy-search-fallback"\);/,
 );
 assert.match(qdrantService, /exception\.StatusCode == StatusCode\.Unimplemented/);
-assert.match(qdrantService, /ProbeReadCompatibilityAsync/);
-assert.match(qdrantService, /ListCollectionsAsync\(cancellationToken\)/);
-assert.match(qdrantService, /GetCollectionInfoAsync\(collection, cancellationToken\)/);
-assert.match(qdrantService, /withoutPayloadFieldCount/i);
-assert.match(qdrantService, /"named-audio"[\s\S]*"named-meta"[\s\S]*"hybrid-default"[\s\S]*"metadata-default"[\s\S]*"audio-default"/);
 const audioOnlySearch = qdrantService.match(
   /public async Task<List<\(int SongId, double Score\)>> SearchAudioOnlyAsync[\s\S]*?public async Task<List<\(int SongId, double Score\)>> SearchMetadataSimilarAsync/,
 )?.[0];
@@ -421,7 +404,7 @@ assert.match(deploy, /deterministic deployment test mode refuses uid 0/u);
 assert.match(deploy, /ROOT_DIR=\$\(CDPATH= cd -- "\$\(\/usr\/bin\/dirname -- "\$0"\)\/\.\." && pwd\)/u);
 assert.match(
   deploy,
-  /STATE_ROOT=\/var\/lib\/diva-player-deploy[\s\S]*DEPLOY_LOCK_DIR="\$STATE_ROOT\/deploy\.lock"[\s\S]*STATEFUL_RUNTIME_CONTRACT="\$STATE_ROOT\/stateful-runtime-contract"[\s\S]*API_BRIDGE_RECEIPT="\$STATE_ROOT\/api-bridge-receipt\.json"/u,
+  /STATE_ROOT=\/var\/lib\/diva-player-deploy[\s\S]*DEPLOY_LOCK_DIR="\$STATE_ROOT\/deploy\.lock"[\s\S]*STATEFUL_RUNTIME_CONTRACT="\$STATE_ROOT\/stateful-runtime-contract"/u,
 );
 assert.match(
   deploy,
@@ -431,33 +414,6 @@ assert.match(deploy, /HEALTH_ATTEMPTS=\$\{DIVA_DEPLOY_HEALTH_ATTEMPTS:-180\}/);
 assert.match(deploy, /Refusing to enable unhealthy \$slot/);
 assert.match(deploy, /stale-only-postgres-qdrant-ok/);
 assert.match(deploy, /component\.get\("ok"\) is False/);
-const bridgeCommitStart = deploy.indexOf(
-  'record_state "deployment.status" "verifying-pre-stateful-stateless-bridge"',
-);
-const normalCommitStart = deploy.indexOf(
-  '# The new API/gateway/Web topology is fully verified.',
-  bridgeCommitStart,
-);
-assert.ok(bridgeCommitStart > 0 && normalCommitStart > bridgeCommitStart);
-const bridgeCommitBranch = deploy.slice(bridgeCommitStart, normalCommitStart);
-assert.match(bridgeCommitBranch, /verify_bridge_stateful_contract/u);
-assert.match(bridgeCommitBranch, /verify_all_rolling_candidate_scan_receipts/u);
-assert.match(bridgeCommitBranch, /prepare_and_publish_bridge_receipt/u);
-assert.match(bridgeCommitBranch, /exit 0/u);
-assert.doesNotMatch(bridgeCommitBranch, /migrat(?:e|ion) container/iu);
-assert.match(
-  deploy,
-  /\[ "\$computed_binding" = "\$expected_binding" \][\s\S]*\[ "\$computed_generation" = "\$expected_generation" \][\s\S]*before-receipt-publication/u,
-);
-assert.match(
-  deploy,
-  /verify_bridge_attester_source\(\)[\s\S]*\[ "\$current_metadata" = 644:1 \][\s\S]*expected_owner=0:0[\s\S]*\[ "\$snapshot_metadata" = "\$expected_owner:644:1" \][\s\S]*\[ "\$snapshot_sha" = "\$current_sha" \]/u,
-);
-assert.match(
-  deploy,
-  /\[ "\$\(stat -c '%a' "\$attestation_file"\)" = 600 \] \|\| return 1/u,
-);
-assert.doesNotMatch(deploy, /commit_bridge_api_restart_policies/u);
 assert.match(deploy, /COMPOSE_VERSION=5\.3\.1/u);
 assert.match(
   deploy,
@@ -501,11 +457,6 @@ assert.ok(
     .length >= 2,
 );
 assert.match(deploy, /DOCKER_DEFAULT_PLATFORM/u);
-assert.match(sbcBridgePublisher, /info\.st_nlink not in links/u);
-assert.match(sbcBridgePublisher, /links=\{1\}/u);
-assert.match(sbcBridgeProducer, /old Qdrant is not version 1\.9\.4/u);
-assert.match(sbcBridgeProducer, /API A\/B semantics differ/u);
-assert.match(sbcBridgeProducer, /linux\|arm64/u);
 assert.match(qdrantDockerfile, /qdrant\/qdrant:v1\.19\.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e/);
 assert.match(qdrantDockerfile, /FROM scratch AS audit-tools/);
 // CVE-2026-140044: the calibrated audit runtime installs hash-pinned busybox r31 files.
@@ -533,51 +484,390 @@ assert.match(qdrantDockerfile, /\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc6\)
 assert.match(qdrantDockerfile, /\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc-bin\)" = 2\.41-12\+deb13u6 \]/u);
 assert.doesNotMatch(qdrantDockerfile, /apt-get (?:dist-upgrade|upgrade)|dpkg-inventory\.tsv/u);
 assert.match(qdrantDockerfile, /USER 1000:1000/);
+
+// The audit contract helper must render the digest backend/qdrant/Dockerfile
+// expects on each architecture, and the Dockerfile's /lib64, usrmerge and dpkg
+// owner checks must keep their exact contracts.
+const bashCommand = process.platform === 'win32'
+  ? 'C:\\Program Files\\Git\\bin\\bash.exe'
+  : 'bash';
+const shellPath = path => {
+  const normalized = path.replaceAll('\\', '/');
+  return process.platform === 'win32'
+    ? normalized.replace(/^([A-Za-z]):/u, (_, drive) => `/${drive.toLowerCase()}`)
+    : normalized;
+};
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const qdrantAuditContractHelper = fileURLToPath(
+  new URL('../backend/qdrant/audit-contract.sh', import.meta.url),
+);
+for (const [architecture, busyboxSha256, contractSha256] of [
+  [
+    'x86_64',
+    '9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5',
+    '7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84',
+  ],
+  [
+    'aarch64',
+    'b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194',
+    'bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626',
+  ],
+]) {
+  const rendered = spawnSync(bashCommand, [
+    shellPath(qdrantAuditContractHelper), architecture, busyboxSha256,
+  ], { encoding: null, windowsHide: true });
+  assert.equal(rendered.status, 0, `audit contract helper failed for ${architecture}`);
+  assert.equal(sha256(rendered.stdout), contractSha256);
+}
+assert.match(qdrantDockerfile, /ln -snf \/bin\/busybox "\$audit\/bin\/sh"/);
+assert.match(
+  qdrantDockerfile,
+  /\[ "\$\(readlink "\$audit\/bin\/sh"\)" = \/bin\/busybox \]/,
+);
+assert.match(qdrantDockerfile, /install_usrmerge_link \/lib usr\/lib/);
+const optionalLib64ReservationContract = qdrantDockerfile.slice(
+  qdrantDockerfile.indexOf('verify_absent_lib64_reservation() {'),
+  qdrantDockerfile.indexOf('    write_package_inventory() {'),
+);
+assert.match(
+  optionalLib64ReservationContract,
+  /\[ ! -e \/lib64 \] && \[ ! -L \/lib64 \]/,
+  'an absent /lib64 must not be a broken symlink',
+);
+assert.match(
+  optionalLib64ReservationContract,
+  /\[ ! -e \/usr\/lib64 \] && \[ ! -L \/usr\/lib64 \]/,
+  'an absent /lib64 layout must not retain its /usr target',
+);
+assert.match(
+  optionalLib64ReservationContract,
+  /\[ ! -e \/\.lib64\.usr-is-merged \] && \[ ! -L \/\.lib64\.usr-is-merged \]/,
+  'an absent /lib64 layout must not retain the diverted hidden sibling',
+);
+assert.match(
+  optionalLib64ReservationContract,
+  /diversion by base-files from: \/lib64[\s\S]*diversion by base-files to: \/\.lib64\.usr-is-merged/u,
+  'an absent /lib64 must retain the exact base-files reservation pair',
+);
+assert.match(
+  optionalLib64ReservationContract,
+  /dpkg-divert --listpackage \/lib64\)" = base-files[\s\S]*dpkg-divert --truename \/lib64\)" = \/\.lib64\.usr-is-merged/u,
+  'the absent reservation must agree with dpkg-divert owner and truename',
+);
+assert.doesNotMatch(
+  optionalLib64ReservationContract,
+  /record_(?:named_)?package/,
+  'a reservation without copied content must not enter the runtime package inventory',
+);
+
+const optionalLib64MaterializationContract = qdrantDockerfile.slice(
+  qdrantDockerfile.indexOf('install_usrmerge_link /lib usr/lib'),
+  qdrantDockerfile.indexOf('    interpreter=$(ldd /qdrant/qdrant'),
+);
+assert.match(
+  optionalLib64MaterializationContract,
+  /if \[ -e \/lib64 \] \|\| \[ -L \/lib64 \]; then[\s\S]*install_usrmerge_link \/lib64 usr\/lib64[\s\S]*lib64_runtime_link=usr\/lib64;[\s\S]*else[\s\S]*verify_absent_lib64_reservation[\s\S]*lib64_runtime_link=absent;/u,
+  '/lib64 materialization must distinguish an exact link from an exact reservation-only layout',
+);
+assert.match(
+  qdrantDockerfile,
+  /printf '%s\\n' '\/lib=usr\/lib' "\/lib64=\$lib64_runtime_link"/,
+  'runtime link evidence must encode the selected /lib64 layout',
+);
+const finalLib64LayoutContract = qdrantDockerfile.slice(
+  qdrantDockerfile.indexOf('case "$lib64_runtime_link" in'),
+  qdrantDockerfile.indexOf('    test -s "$root/var/lib/dpkg/status"'),
+);
+assert.match(
+  finalLib64LayoutContract,
+  /usr\/lib64\)[\s\S]*test -L "\$root\/lib64"[\s\S]*test -d "\$root\/usr\/lib64" && test ! -L "\$root\/usr\/lib64"/u,
+  'the linked scratch layout must retain one symlink and one real target directory',
+);
+assert.match(
+  finalLib64LayoutContract,
+  /absent\)[\s\S]*test ! -e "\$root\/lib64" && test ! -L "\$root\/lib64";[\s\S]*test ! -e "\$root\/usr\/lib64" && test ! -L "\$root\/usr\/lib64"/u,
+  'the reservation-only scratch layout must retain neither link nor target',
+);
+assert.doesNotMatch(qdrantDockerfile, /record_package "\$source_target"/);
+assert.match(
+  qdrantDockerfile,
+  /--only-upgrade \\\r?\n\s+libc6=2\.41-12\+deb13u6 \\\r?\n\s+libc-bin=2\.41-12\+deb13u6 \\\r?\n[\s\S]*\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc6\)" = 2\.41-12\+deb13u6 \][\s\S]*\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc-bin\)" = 2\.41-12\+deb13u6 \]/u,
+);
+assert.match(qdrantDockerfile, /resolved_interpreter/);
+assert.match(
+  qdrantDockerfile,
+  /case "\$binary_package" in ''\|\*\[!a-z0-9\+\.-\]\*\) exit 1/,
+);
+assert.match(
+  qdrantDockerfile,
+  /owner_field !~ \/\^\[a-z0-9\]\[a-z0-9\+\.-\]\*\(:\[a-z0-9\]\[a-z0-9-\]\*\)\?\(, /,
+);
+assert.match(qdrantDockerfile, /split\(owner_field, package_names, ", "\)/);
+assert.match(
+  qdrantDockerfile,
+  /sub\(\/:\[a-z0-9\]\[a-z0-9-\]\*\$\/, "", package_names\[package_index\]\)/,
+);
+assert.match(qdrantDockerfile, /package_names\[package_index\] in seen_packages/);
+assert.match(qdrantDockerfile, /\[ "\$package_count" = "\$unique_package_count" \]/);
+assert.match(qdrantDockerfile, /for binary_package in \$binary_packages; do/);
+
+const usrmergeDiversionContract = qdrantDockerfile.slice(
+  qdrantDockerfile.indexOf('diversion_package=$(printf'),
+  qdrantDockerfile.indexOf('resolved_path=$(readlink -f "$queried_path")'),
+);
+assert.match(
+  qdrantDockerfile,
+  /\[ "\$ownership_lines" = 2 \]/,
+  'usrmerge diversion ownership must be one exact from/to pair',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /diversion_binary_package=\$\{diversion_package%%:\*\}/,
+  'usrmerge diversion package must be normalized before allow-listing',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /\[ "\$diversion_package" = "\$diversion_binary_package:\$diversion_architecture" \]/,
+  'usrmerge diversion package architecture must have one canonical separator',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /diversion_directory=\$\{queried_path%\/\*\}/,
+  'usrmerge diversion must retain the queried path directory',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /diversion_basename=\$\{queried_path##\*\/\}/,
+  'usrmerge diversion must isolate the queried path basename',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /\[ "\$diversion_directory\/\$diversion_basename" = "\$queried_path" \]/,
+  'usrmerge diversion must reject paths outside the derived sibling-path form',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /case "\$queried_path" in[\s\S]*\/lib\|\/lib64\)[\s\S]*expected_diversion_path="\/\.\$diversion_basename\.usr-is-merged"/u,
+  'top-level usrmerge links must use Debian trixie\'s leading-dot sibling',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /\/lib\/\*\|\/lib64\/\*\)[\s\S]*case "\$diversion_directory" in \/lib\|\/lib64\)[\s\S]*expected_diversion_path="\$queried_path\.usr-is-merged"/u,
+  'direct legacy loader links must use Debian trixie\'s suffix sibling',
+);
+assert.match(
+  usrmergeDiversionContract,
+  /expected_diversion_package=base-files;[\s\S]*expected_diversion_package=libc6;/u,
+  'each usrmerge layout must retain its exact Debian package owner',
+);
+assert.equal(
+  usrmergeDiversionContract.split('$expected_diversion_path').length - 1,
+  2,
+  'the dpkg-query record and dpkg-divert truename must match the one derived path',
+);
+assert.doesNotMatch(
+  usrmergeDiversionContract,
+  /expected_diversion_path="\$diversion_directory\/\.\$diversion_basename\.usr-is-merged"/,
+  'direct legacy links must not be mistaken for top-level leading-dot diversions',
+);
+
+const usrmergeResolvedTargetContract = qdrantDockerfile.slice(
+  qdrantDockerfile.indexOf('case "$diversion_object_type" in'),
+  qdrantDockerfile.indexOf('      for binary_package in $binary_packages; do'),
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /directory\)[\s\S]*\[ "\$resolved_path" = "\/usr\$queried_path" \][\s\S]*\[ -d "\$resolved_path" \] && \[ ! -L "\$resolved_path" \]/u,
+  'top-level usrmerge links must resolve to the exact non-symlink /usr directory',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /file\)[\s\S]*normalized_legacy_path=\/usr\$queried_path;[\s\S]*\[ -L "\$queried_path" \] && \[ -L "\$normalized_legacy_path" \]/u,
+  'legacy loader diversion must retain both lexical symlink aliases',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /stat -c '%u:%g:%a:%h' "\$queried_path"\)" = '0:0:777:1'/,
+  'legacy loader source link metadata must be exact',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /case "\$resolved_path" in \/usr\/lib\/\*\|\/usr\/lib64\/\*\) ;; \*\) exit 1 ;; esac/,
+  'legacy loader must canonically resolve below a system /usr library root',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /\[ -f "\$resolved_path" \] && \[ ! -L "\$resolved_path" \][\s\S]*stat -c '%u:%g:%a:%h' "\$resolved_path"\)" = '0:0:755:1'/u,
+  'legacy loader must resolve to one exact root-owned executable file',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /awk -F ': ' -v expected_path="\$resolved_path"[\s\S]*NF != 2 \|\| \$2 != expected_path \{ exit 1 \}[\s\S]*\$1 !~ \/\^\[a-z0-9\]/u,
+  'resolved object owner must be parsed as one exact dpkg package/path record',
+);
+assert.match(
+  usrmergeResolvedTargetContract,
+  /binary_packages=\$diversion_binary_package;[\s\S]*\[ "\$\{resolved_package%%:\*\}" = "\$binary_packages" \]/u,
+  'diversion and resolved object must have the same binary package owner',
+);
+
+function deriveUsrmergeDiversion(queriedPath) {
+  return spawnSync(bashCommand, [
+    '-c',
+    [
+      'set -e',
+      'queried_path="$1"',
+      'diversion_directory=${queried_path%/*}',
+      'diversion_basename=${queried_path##*/}',
+      '[ -n "$diversion_basename" ]',
+      '[ "$diversion_directory/$diversion_basename" = "$queried_path" ]',
+      'case "$queried_path" in',
+      '  /lib|/lib64)',
+      '    [ -z "$diversion_directory" ]',
+      '    expected_diversion_path="/.$diversion_basename.usr-is-merged"',
+      '    expected_diversion_package=base-files',
+      '    diversion_object_type=directory',
+      '    ;;',
+      '  /lib/*|/lib64/*)',
+      '    case "$diversion_directory" in /lib|/lib64) ;; *) exit 1 ;; esac',
+      '    case "$diversion_basename" in [a-zA-Z0-9]*) ;; *) exit 1 ;; esac',
+      '    case "$diversion_basename" in *[!a-zA-Z0-9+._-]*) exit 1 ;; esac',
+      '    expected_diversion_path="$queried_path.usr-is-merged"',
+      '    expected_diversion_package=libc6',
+      '    diversion_object_type=file',
+      '    ;;',
+      '  *) exit 1 ;;',
+      'esac',
+      'printf "%s\\t%s\\t%s\\n" "$expected_diversion_path" "$expected_diversion_package" "$diversion_object_type"',
+    ].join('\n'),
+    'qdrant-usrmerge-diversion',
+    queriedPath,
+  ], { encoding: 'utf8', windowsHide: true });
+}
+
+for (const [queriedPath, expectedContract] of [
+  ['/lib', '/.lib.usr-is-merged\tbase-files\tdirectory'],
+  ['/lib64', '/.lib64.usr-is-merged\tbase-files\tdirectory'],
+  [
+    '/lib/ld-linux-aarch64.so.1',
+    '/lib/ld-linux-aarch64.so.1.usr-is-merged\tlibc6\tfile',
+  ],
+  [
+    '/lib64/ld-linux-x86-64.so.2',
+    '/lib64/ld-linux-x86-64.so.2.usr-is-merged\tlibc6\tfile',
+  ],
+]) {
+  const derived = deriveUsrmergeDiversion(queriedPath);
+  assert.equal(derived.status, 0, derived.stderr);
+  assert.equal(derived.stdout.trim(), expectedContract);
+}
+for (const malformedPath of [
+  'lib64',
+  '/usr/lib',
+  '/lib/',
+  '/lib/.hidden-loader',
+  '/lib/../ld-linux-aarch64.so.1',
+  '/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1',
+  '/lib/ld linux-aarch64.so.1',
+]) {
+  assert.notEqual(
+    deriveUsrmergeDiversion(malformedPath).status,
+    0,
+    `accepted malformed usrmerge diversion source: ${malformedPath}`,
+  );
+}
+
+const resolvedOwnerParserMatch = qdrantDockerfile.match(
+  /resolved_package=\$\(printf '%s\\n' "\$resolved_ownership" \\\r?\n\s*\| awk -F ': ' -v expected_path="\$resolved_path" ' \\\r?\n([\s\S]*?)'\); \\/u,
+);
+assert.ok(resolvedOwnerParserMatch, 'Qdrant resolved diversion owner parser was not found');
+const resolvedOwnerParserProgram = resolvedOwnerParserMatch[1].replace(/ \\\r?\n/g, '\n');
+
+function parseResolvedDpkgOwner(ownership, expectedPath) {
+  return spawnSync(bashCommand, [
+    '-c',
+    [
+      'set -e',
+      'ownership=$(cat)',
+      '[ "$(printf "%s\\n" "$ownership" | wc -l | tr -d "[:space:]")" = 1 ]',
+      'printf "%s\\n" "$ownership" | awk -F ": " -v expected_path="$1" "$2"',
+    ].join('\n'),
+    'qdrant-resolved-diversion-owner-parser',
+    expectedPath,
+    resolvedOwnerParserProgram,
+  ], {
+    input: ownership,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+}
+
+for (const [ownership, expectedPath, expectedPackage] of [
+  ['base-files: /usr/lib64\n', '/usr/lib64', 'base-files'],
+  [
+    'libc6:arm64: /usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1\n',
+    '/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1',
+    'libc6:arm64',
+  ],
+]) {
+  const parsed = parseResolvedDpkgOwner(ownership, expectedPath);
+  assert.equal(parsed.status, 0, parsed.stderr);
+  assert.equal(parsed.stdout.trim(), expectedPackage);
+}
+for (const [ownership, expectedPath] of [
+  ['libc6:arm64: /usr/lib/not-the-loader\n', '/usr/lib/ld-linux-aarch64.so.1'],
+  ['libc6, base-files: /usr/lib64\n', '/usr/lib64'],
+  ['libc6:arm64: /usr/lib/loader\nbase-files: /usr/lib/loader\n', '/usr/lib/loader'],
+  ['Libc6:arm64: /usr/lib/loader\n', '/usr/lib/loader'],
+  ['libc6:arm64: /usr/lib/loader: forged\n', '/usr/lib/loader'],
+]) {
+  const parsed = parseResolvedDpkgOwner(ownership, expectedPath);
+  assert.notEqual(parsed.status, 0, `accepted malformed resolved ownership: ${ownership}`);
+}
+
+const ownerParserMatch = qdrantDockerfile.match(
+  /\| awk -F ': ' -v expected_path="\$queried_path" ' \\\r?\n([\s\S]*?)'\); \\/,
+);
+assert.ok(ownerParserMatch, 'Qdrant dpkg owner parser was not found');
+const ownerParserProgram = ownerParserMatch[1].replace(/ \\\r?\n/g, '\n');
+
+function parseDpkgPathOwners(ownership, expectedPath = '/usr/lib') {
+  return spawnSync(bashCommand, [
+    '-c',
+    'exec awk -F ": " -v expected_path="$1" "$2"',
+    'qdrant-dpkg-owner-parser',
+    expectedPath,
+    ownerParserProgram,
+  ], {
+    input: ownership,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+}
+
+for (const [ownership, expectedPackages] of [
+  ['openssl: /usr/lib\n', ['openssl']],
+  ['openssl, libunwind8: /usr/lib\n', ['openssl', 'libunwind8']],
+  ['openssl:amd64, libunwind8:amd64: /usr/lib\n', ['openssl', 'libunwind8']],
+]) {
+  const parsed = parseDpkgPathOwners(ownership);
+  assert.equal(parsed.status, 0, parsed.stderr);
+  assert.deepEqual(parsed.stdout.trim().split('\n'), expectedPackages);
+}
+
+for (const malformedOwnership of [
+  'openssl: /usr/share/not-lib\n',
+  'openssl,libunwind8: /usr/lib\n',
+  'openssl, : /usr/lib\n',
+  'openssl, openssl: /usr/lib\n',
+  ', openssl: /usr/lib\n',
+  'OpenSSL: /usr/lib\n',
+]) {
+  const parsed = parseDpkgPathOwners(malformedOwnership);
+  assert.notEqual(parsed.status, 0, `accepted malformed ownership: ${malformedOwnership}`);
+}
 assert.match(workflow, /docker volume create[\s\S]*diva-player-ci-qdrant-audit:current[\s\S]*--user 1000:1000[\s\S]*--read-only/);
-assert.match(statefulHardening, /payloadBytesRehashed/);
-assert.match(statefulHardening, /diva_stateful_maintenance_login_roles/);
-assert.match(statefulHardening, /ALTER ROLE %I NOLOGIN/);
-assert.match(statefulHardening, /Qdrant collection is not green/);
-assert.match(statefulHardening, /"pointsCount": points_count/);
-assert.match(backupAttester, /os\.fstat\(descriptor\)/);
-assert.match(backupAttester, /_reject_reparse_ancestors/);
-assert.match(backupAttester, /payloadBytesRehashed/);
-assert.match(backupAttester, /--postgres-root/);
-assert.match(statefulHardening, /manifest digest is not bound to status/);
-assert.match(statefulHardening, /--mutation-timeout "\$DATA_MUTATION_TIMEOUT_SECONDS"/);
-assert.match(statefulHardening, /trivy-0\.74\.0/);
-assert.match(statefulHardening, /--scanners vuln/);
-assert.match(
-  statefulHardening,
-  /if \[ "\$TEST_MODE" = "1" \]; then\s+case "\$architecture" in amd64\|arm64\) ;; \*\) return 1 ;; esac\s+else\s+\[ "\$architecture" = arm64 \] \|\| return 1\s+fi/u,
-);
-assert.match(
-  statefulHardening,
-  /qdrant-runtime:debian:amd64\|qdrant-runtime:debian:arm64\)\s+printf '%s\\n' 'os-pkgs:debian:7:7:1'/u,
-);
-assert.match(statefulHardening, /--severity HIGH,CRITICAL --format json --list-all-pkgs \\\s*--exit-code "\$scan_exit_code"/);
-assert.match(statefulHardening, /"\$IMAGE_SCAN_VALIDATOR_RELEASE" validate[\s\S]*?--report "\$report"/);
-assert.match(statefulHardening, /wait_stateful_daemon_stable/);
-assert.match(statefulHardening, /DAEMON_MUTATION_IN_FLIGHT=true/);
-assert.match(statefulHardening, /backup evidence is stale/);
-assert.match(statefulHardening, /wait_container_mapping "\$QDRANT_CONTAINER" "\$NEW_QDRANT_CONTAINER_ID"/);
-assert.match(statefulHardening, /verify_qdrant_rollback_assets/u);
-assert.match(statefulHardening, /\[ "\$current" = "\$OLD_QDRANT_ID" \] \|\| return 1/u);
 assert.match(program, /MapHealthEndpoints\(\)/);
-assert.match(program, /const string qdrantBridgeProbeTokenPath = "\/tmp\/\.diva-qdrant-bridge-probe-token"/u);
-assert.match(program, /QdrantBridgeProbeTokenStore\.CleanupStaleClaim\(qdrantBridgeProbeTokenPath\)/u);
-assert.match(program, /MapGet\("\/api\/internal\/qdrant-compatibility-token-status"/u);
-assert.match(program, /MapDelete\("\/api\/internal\/qdrant-compatibility-token"/u);
-assert.match(program, /MapGet\("\/api\/internal\/qdrant-compatibility-matrix"/u);
-assert.match(program, /QdrantBridgeProbeTokenStore\.TryConsume\(qdrantBridgeProbeTokenPath, suppliedToken\)/u);
-assert.doesNotMatch(program, /qdrant-compatibility-matrix[\s\S]{0,400}\.DisableRateLimiting\(\)/u);
-assert.doesNotMatch(compose, /DIVA_QDRANT_BRIDGE_PROBE_TOKEN/u);
-assert.match(qdrantBridgeTokenStore, /private static readonly object ConsumeGate = new\(\)/u);
-assert.match(qdrantBridgeTokenStore, /File\.Move\(path, claimPath, overwrite: false\)/u);
-assert.match(qdrantBridgeTokenStore, /File\.GetUnixFileMode\(path\) != UnixFileMode\.UserRead/u);
-assert.match(qdrantBridgeTokenStore, /enforceUnixFileContract && !OperatingSystem\.IsLinux\(\)/u);
-assert.match(qdrantBridgeTokenStore, /CleanupStaleClaim/u);
-assert.match(qdrantBridgeTokenStore, /DeleteExactClaim/u);
 assert.match(healthEndpoints, /MapGet\("\/api\/ready"/);
 assert.match(healthEndpoints, /DisableRateLimiting\(\)/);
 assert.match(program, /isTrustedGatewayProxy/);
@@ -689,7 +979,6 @@ assert.match(sbcTrivyInstaller, /fed2c9ca7d27191ada34524b5eaf5216a845c6d6f324614
 assert.match(sbcTrivyInstaller, /02:00:b7:00/u);
 assert.match(sbcTrivyInstaller, /stat -c '%u:%g:%a:%h'/u);
 assert.match(sbcTrivyInstaller, /0:0:555:1/u);
-assert.match(statefulHardening, /Docker daemon must be linux\/arm64/u);
 assert.match(workflow, /actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7\.1\.0/);
 assert.doesNotMatch(workflow, /uses: actions\/[a-z-]+@v\d/);
 assert.match(workflow, /npm audit --omit=dev --audit-level=high/);

@@ -117,7 +117,7 @@ services:
     logging: *default-logging
 
   qdrant:
-    # This tag is published once by scripts/harden-sbc-stateful-services.sh.
+    # This tag is published by scripts/sbc-stateful/qdrant-refresh.py.
     # Compose intentionally has no build block so an ordinary deployment
     # cannot replace the audited image through a mutable APT result.
     image: diva-player-qdrant:v1.19.0-hardened-r1

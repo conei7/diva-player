@@ -311,14 +311,12 @@ jobs:
         run: |
           set -euo pipefail
           git ls-files -z -- '*.sh' \
-            ':!scripts/deploy-sbc-api-rolling.sh' ':!scripts/harden-sbc-stateful-services.sh' \
-            ':!scripts/sbc-rolling/*.sh' ':!scripts/sbc-hardening/*.sh' \
+            ':!scripts/deploy-sbc-api-rolling.sh' ':!scripts/sbc-rolling/*.sh' \
             | xargs -0 shellcheck --severity=warning
-          # The two SBC root operators run under dash. Their function files share
+          # The SBC rolling operator runs under dash. Its function files share
           # variables with each other, often through eval, so unused (SC2034) and
           # unassigned (SC2154) variables are not reported for them.
-          git ls-files -z -- scripts/deploy-sbc-api-rolling.sh scripts/harden-sbc-stateful-services.sh \
-            'scripts/sbc-rolling/*.sh' 'scripts/sbc-hardening/*.sh' \
+          git ls-files -z -- scripts/deploy-sbc-api-rolling.sh 'scripts/sbc-rolling/*.sh' \
             | xargs -0 shellcheck --severity=warning --shell=dash --exclude=SC2034,SC2154
       - name: Test with coverage
         shell: bash
@@ -396,8 +394,6 @@ jobs:
         run: npm run test:public-health-notifications
       - name: Recommendation history evaluation contract
         run: npm run test:recommendation-history
-      - name: Backup payload attester trustee policy
-        run: python -B scripts/test-attest-disaster-backup-payloads.py
       - name: Deployment topology contract
         run: npm run test:deployment-topology
       - name: Source snapshot archive validation
@@ -410,18 +406,12 @@ jobs:
         run: npm run test:primary-topology
       - name: Transactional rolling deployment failures
         run: npm run test:rolling-deployment
-      - name: Stateful service hardening transaction failures
-        run: npm run test:stateful-hardening
       - name: SBC runtime contract
         run: python -B scripts/test-sbc-runtime-contract.py
       - name: Container image scan receipt contract
         run: python -B scripts/test-container-image-scan-validator.py
       - name: PostgreSQL container image contract
         run: python -B scripts/test-postgres-container-images.py
-      - name: SBC Qdrant upgrade controller contract
-        run: python -B scripts/test-sbc-qdrant-storage-upgrade.py
-      - name: SBC API bridge receipt consumption crash recovery
-        run: python -B scripts/test-sbc-api-bridge-consumption.py
       - name: Python runtime health collector contract
         run: npm run test:runtime-health:python
       - name: Remaining Python script contracts

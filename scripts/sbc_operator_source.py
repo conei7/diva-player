@@ -1,14 +1,14 @@
-"""Read an SBC root operator with its function files inlined.
+"""Read the SBC rolling operator with its function files inlined.
 
-The operators source scripts/sbc-rolling/*.sh and scripts/sbc-hardening/*.sh
-where those functions used to be. Tests that read an operator's text read
-the whole script in the order the shell runs it.
+The operator sources scripts/sbc-rolling/*.sh where those functions used to
+be. Tests that read the operator's text read the whole script in the order
+the shell runs it.
 """
 
 import re
 from pathlib import Path
 
-PART_LINE = re.compile(r'\. "\$ROOT_DIR/(scripts/sbc-(?:rolling|hardening)/[a-z0-9-]+\.sh)"\r?')
+PART_LINE = re.compile(r'\. "\$ROOT_DIR/(scripts/sbc-rolling/[a-z0-9-]+\.sh)"\r?')
 
 
 def read_operator_source(script: Path) -> str:

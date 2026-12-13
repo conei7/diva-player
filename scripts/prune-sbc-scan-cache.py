@@ -18,8 +18,7 @@ ROOT = Path('/var/lib/diva-player-deploy')
 RUN = re.compile(r'^(?:stateful-)?\d{8}T\d{6}Z-\d+$')
 TERMINAL = {'completed', 'completed-pre-stateful-stateless-bridge',
             'failed-manual-reconciliation-completed', 'rolled-back', 'rollback-completed'}
-CONTROLS = ('stateful-runtime-contract', 'api-bridge-receipt.json',
-            'rolling-deployment-active', 'stateful-hardening-active')
+CONTROLS = ('stateful-runtime-contract', 'rolling-deployment-active', 'stateful-hardening-active')
 
 
 def size(path: Path) -> int:

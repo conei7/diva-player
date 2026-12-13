@@ -62,15 +62,12 @@ assert.equal(packageJson.scripts['test:dr-standby-topology'], undefined);
 assert.equal(packageJson.scripts['test:wsl-dr-deployment'], undefined);
 assert.match(prepush, /['"]test:primary-topology['"]/);
 assert.doesNotMatch(prepush, /test:dr-standby-topology|test:wsl-dr-deployment/);
-assert.doesNotMatch(
-  prepush,
-  /test-wsl-dr-api-bridge-receipt\.py|test-wsl-dr-lock-guardian\.py/,
-);
+assert.doesNotMatch(prepush, /test-wsl-dr-lock-guardian\.py/);
 assert.match(deployWorkflow, /Primary-only public topology contract/);
 assert.match(deployWorkflow, /npm run test:primary-topology/);
 assert.doesNotMatch(
   deployWorkflow,
-  /test:dr-standby-topology|test:wsl-dr-deployment|test-wsl-dr-api-bridge-receipt\.py|test-wsl-dr-lock-guardian\.py/,
+  /test:dr-standby-topology|test:wsl-dr-deployment|test-wsl-dr-lock-guardian\.py/,
 );
 
 const healthyProbes = [1, 2].flatMap(round => [

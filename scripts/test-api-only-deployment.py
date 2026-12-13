@@ -14,7 +14,7 @@ SCRIPT = Path(__file__).with_name('deploy-sbc-api-rolling.sh')
 TEXT = read_operator_source(SCRIPT)
 BASH = shutil.which('bash') if __import__('os').name != 'nt' else r'C:\Program Files\Git\bin\bash.exe'
 PYTHON = Path(__import__('sys').executable).as_posix()
-OPERATOR_PARTS = {'deploy-sbc-api-rolling.sh': 'sbc-rolling', 'harden-sbc-stateful-services.sh': 'sbc-hardening'}
+OPERATOR_PARTS = {'deploy-sbc-api-rolling.sh': 'sbc-rolling'}
 
 
 def functions():
@@ -77,8 +77,8 @@ PRESERVED_WEB_SHA256=$(preserved_runtime_fingerprint web-id)
         self.assertNotIn('gateway-id', result.stdout)
         self.assertNotIn('web-id', result.stdout)
 
-    def test_combined_modes_are_rejected_before_side_effects(self):
-        result = subprocess.run([BASH, SCRIPT.as_posix(), '--api-only', '--bootstrap-legacy-qdrant-bridge'], capture_output=True)
+    def test_extra_arguments_are_rejected_before_side_effects(self):
+        result = subprocess.run([BASH, SCRIPT.as_posix(), '--api-only', '--api-only'], capture_output=True)
         self.assertEqual(result.returncode, 64)
 
     def test_shell_syntax(self):
@@ -100,14 +100,6 @@ PRESERVED_WEB_SHA256=$(preserved_runtime_fingerprint web-id)
                 part = SCRIPT.parent.joinpath(directory, name).read_text(encoding='utf-8')
                 self.assertTrue(part.startswith(
                     f'# shellcheck shell=dash\n# Functions of scripts/{operator}. '), name)
-
-    def test_hardener_checks_its_function_files_against_the_release(self):
-        # The hardener compares each file it runs with the release commit. A
-        # function file missing from either list could change unnoticed.
-        hardener = read_operator_source(SCRIPT.with_name('harden-sbc-stateful-services.sh'))
-        body = re.search(r'^verify_release_sources_unchanged\(\) \{\n.*?^\}', hardener, re.M | re.S).group()
-        for part in sorted(SCRIPT.parent.joinpath('sbc-hardening').glob('*.sh')):
-            self.assertEqual(body.count(f'scripts/sbc-hardening/{part.name} '), 2, part.name)
 
     def test_function_files_only_define_functions(self):
         # Sourcing a part must run nothing: no output, no variables, only the

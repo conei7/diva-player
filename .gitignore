@@ -24,7 +24,6 @@ __pycache__/
 scripts/.rolling-deployment-test-*/
 scripts/.quick-tunnel-sync-test-*/
 scripts/.cloudflare-release-test-*/
-scripts/.stateful-hardening-test-*/
 .cloudflare-release/
 .cloudflare-functions-build*/
 cloudflare-pages-release.tar
