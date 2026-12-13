@@ -842,24 +842,15 @@ assert.match(audioHealthQuery, /sa_orig\.song_id = h\.original_version_id/);
 assert.doesNotMatch(audioHealthQuery, /raw_json/);
 assert.match(warmup, /PeriodicTimer\(RefreshInterval\)/);
 assert.match(warmup, /forceRefresh: true/);
+// TrendingRankingLiveTests runs the ranking on PostgreSQL and checks its
+// numbers. Only what a result cannot show is read here: the planner hints that
+// keep the 21-day history from being written out twice, and the time limit.
 const rankingQuery = memberOf(dbService, 'private async Task<string> ExecuteTrendingSongsJsonAsync(');
 assert.match(rankingQuery, /history_observation_groups AS NOT MATERIALIZED/);
 assert.equal((rankingQuery.match(/FROM history_observation_groups h/g) ?? []).length, 1);
-assert.match(rankingQuery, /CASE WHEN h\.youtube_observed THEN h\.youtube_views END AS youtube_views/);
-assert.match(rankingQuery, /CASE WHEN h\.nico_observed THEN h\.nico_views END AS nico_views/);
 assert.match(rankingQuery, /history_filled AS NOT MATERIALIZED/);
 assert.equal((rankingQuery.match(/FROM history_filled h/g) ?? []).length, 1);
-assert.match(rankingQuery, /MAX\(h\.youtube_views\) OVER \(\s*PARTITION BY h\.song_id\s*ORDER BY h\.recorded_at, h\.observation_id/);
-assert.match(rankingQuery, /MAX\(h\.nico_views\) OVER \(\s*PARTITION BY h\.song_id\s*ORDER BY h\.recorded_at, h\.observation_id/);
-assert.match(rankingQuery, /latest AS \([\s\S]*?FROM history_windows h/);
-assert.doesNotMatch(rankingQuery, /COALESCE\(h\.(?:youtube|nico)_views, 0\) AS (?:youtube|nico)_views/);
-assert.doesNotMatch(rankingQuery, /NULLIF\(h\.(?:youtube|nico)_views, 0\)/);
 assert.match(dbService, /history_windows AS MATERIALIZED/);
-assert.match(dbService, /weekly_candidates AS/);
-assert.match(dbService, /average_daily_growth DESC/);
-assert.match(dbService, /publish_date BETWEEN CURRENT_DATE - interval '7 days' AND CURRENT_DATE/);
-assert.match(dbService, /RANGE BETWEEN interval '10 days' PRECEDING AND interval '7 days' PRECEDING/);
-assert.match(dbService, /baseline\.previous_observed_at IS NULL\s+THEN NULL::double precision/);
 assert.match(dbService, /cmd\.CommandTimeout = normalizedMode is "weekly" or "surge" \? 90 : 30/);
 assert.doesNotMatch(dbService, /surge_debug_sql/);
 assert.ok(
