@@ -1,4 +1,6 @@
 FROM haproxy:3.0-alpine@sha256:34cc7d1f6142464d7d2b73e2a1eef7392556dbf304160aef543e513cfd9e5162
+# Marks every image this build leaves behind; prune-sbc-build-leftovers.py reads it.
+LABEL com.diva.player.build="gateway"
 
 ARG HAPROXY_CONFIG=haproxy.cfg
 USER root
