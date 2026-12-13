@@ -567,6 +567,8 @@ if ! create_deployment_state_directory; then
 fi
 verify_production_docker_platform \
     || { fail "production host/Docker endpoint/daemon platform is not trusted native linux/aarch64"; exit 1; }
+verify_production_buildx \
+    || { fail "Docker buildx plugin is missing; install docker-buildx-plugin before the rolling"; exit 1; }
 if ! acquire_deploy_lock; then
     exit 75
 fi

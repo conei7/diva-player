@@ -49,6 +49,10 @@ compose_payload = ("""#!/usr/bin/python3 -I
 import os
 import sys
 environment = %s
+# Web, API and gateway mount the vendored APKs with RUN --mount: build with BuildKit
+# and without attestation manifests, so each candidate stays a single image.
+environment["DOCKER_BUILDKIT"] = "1"
+environment["BUILDX_NO_DEFAULT_ATTESTATIONS"] = "1"
 for name in ("DIVA_API_IMAGE", "DIVA_GATEWAY_IMAGE", "DIVA_WEB_IMAGE"):
     if name in os.environ:
         environment[name] = os.environ[name]

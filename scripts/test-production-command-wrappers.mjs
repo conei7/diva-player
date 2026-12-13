@@ -170,6 +170,7 @@ try {
   const hostileEnvironment = {
     ...process.env,
     BUILDKIT_HOST: 'tcp://attacker.invalid:1234',
+    BUILDX_NO_DEFAULT_ATTESTATIONS: '0',
     COMPOSE_BAKE: 'true',
     COMPOSE_FILE: 'attacker-compose.yml',
     COMPOSE_PROFILES: 'attacker',
@@ -178,6 +179,7 @@ try {
     DIVA_WEB_IMAGE: 'registry.invalid/diva-web:test',
     DOCKER_CONFIG: join(temporaryRoot, 'attacker-docker-config'),
     DOCKER_CONTEXT: 'attacker',
+    DOCKER_BUILDKIT: '0',
     DOCKER_HOST: 'tcp://attacker.invalid:2375',
     HOME: join(temporaryRoot, 'attacker-home'),
     PATH: join(temporaryRoot, 'attacker-path'),
@@ -254,6 +256,8 @@ try {
   assert.deepEqual(composeRecord.arguments, ['compose', '--version']);
   assert.deepEqual(composeRecord.environment, {
     ...expectedBaseEnvironment,
+    BUILDX_NO_DEFAULT_ATTESTATIONS: '1',
+    DOCKER_BUILDKIT: '1',
     DIVA_API_IMAGE: hostileEnvironment.DIVA_API_IMAGE,
     DIVA_GATEWAY_IMAGE: hostileEnvironment.DIVA_GATEWAY_IMAGE,
     DIVA_WEB_IMAGE: hostileEnvironment.DIVA_WEB_IMAGE,

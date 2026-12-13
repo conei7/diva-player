@@ -1456,5 +1456,14 @@ class BuildPlanTests(unittest.TestCase):
                     self.assertFalse(value in code, value)
 
 
+    def test_stateful_images_keep_the_classic_builder(self):
+        with patch.dict(os.environ, {'DOCKER_BUILDKIT': '1'}):
+            self.assertEqual(build.classic_builder_env()['DOCKER_BUILDKIT'], '0')
+        code = (SCRIPTS / 'sbc-stateful' / 'qdrant-build-stage.py').read_text(encoding='utf-8')
+        call = code[code.index("args = ['docker', 'build'"):]
+        call = call[:call.index('image_id = ')]
+        self.assertIn('env=classic_builder_env()', call)
+
+
 if __name__ == '__main__':
     unittest.main()

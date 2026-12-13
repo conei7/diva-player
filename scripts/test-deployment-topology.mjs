@@ -187,17 +187,19 @@ for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
   assert.match(dockerfile, /echo "\$sha256  \$apk_file" \| sha256sum -c -; \\\n[^\n]*done < \/tmp\/diva-apk\/selected; \\\n\s+apk add --no-network \/tmp\/diva-apk\/install\/\*\.apk;/u);
   assert.doesNotMatch(dockerfile, /apk (?:upgrade|update)|apk add --no-cache|--allow-untrusted|--force-broken-world|--repository|\/edge\//u);
 }
-assert.match(webDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(apiDockerfile, /COPY vendor\/alpine\/v3\.24\/ \/tmp\/diva-apk\//u);
-assert.match(gatewayDockerfile, /COPY vendor\/ \/tmp\/diva-apk\//u);
-// The SBC builds these images with the classic builder: Compose there has no buildx
-// plugin, and the running images carry com.docker.compose.image.builder=classic. CI
-// builds with BuildKit, so BuildKit-only syntax passes CI and then fails the rolling
-// on the SBC. Keep to what the classic builder reads.
+// The vendored APKs are mounted for the install step only, so no layer keeps them.
+assert.match(webDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(apiDockerfile, /RUN --mount=type=bind,source=vendor\/alpine\/v3\.24,target=\/tmp\/diva-apk-vendor \\\n/u);
+assert.match(gatewayDockerfile, /RUN --mount=type=bind,source=vendor,target=\/tmp\/diva-apk-vendor \\\n/u);
+for (const dockerfile of [webDockerfile, apiDockerfile, gatewayDockerfile]) {
+  assert.doesNotMatch(dockerfile, /COPY [^\n]*vendor/u);
+}
+// The rolling builds Web, API and gateway with BuildKit through the buildx plugin and
+// checks for the plugin before it builds. The stateful stage tools build PostgreSQL,
+// migrate and Qdrant with the classic builder (DOCKER_BUILDKIT=0): it also builds the
+// audit stages before the runtime target, which BuildKit would skip. Keep those three
+// to what the classic builder reads.
 for (const [name, dockerfile] of Object.entries({
-  'Dockerfile.web': webDockerfile,
-  'backend/api/Dockerfile': apiDockerfile,
-  'backend/api-gateway/Dockerfile': gatewayDockerfile,
   'backend/database/Dockerfile.pgvector': postgresDockerfile,
   'backend/database/Dockerfile.migrate': postgresMigrateDockerfile,
   'backend/qdrant/Dockerfile': qdrantDockerfile,

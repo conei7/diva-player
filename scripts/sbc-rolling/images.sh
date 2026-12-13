@@ -228,6 +228,25 @@ verify_production_docker_platform() {
     [ "$daemon_platform" = "linux/aarch64" ]
 }
 
+verify_production_buildx() {
+    # Web, API and gateway mount the vendored APKs with RUN --mount, which only
+    # BuildKit reads. Without the buildx plugin Compose falls back to the classic
+    # builder and the build fails after the first daemon mutation, so look for
+    # the plugin before anything changes.
+    if [ "$TEST_MODE" = "1" ]; then
+        case "${DIVA_DEPLOY_TEST_PLATFORM_PROBE:-skip}" in
+            skip) return 0 ;;
+            native) ;;
+            *) return 1 ;;
+        esac
+    fi
+    run_bounded_docker_preflight_query buildx version || return 1
+    case "$DOCKER_QUERY_OUTPUT" in
+        "github.com/docker/buildx v"*) return 0 ;;
+    esac
+    return 1
+}
+
 prepare_candidate_image_scan_database() {
     [ ! -e "$IMAGE_SCAN_ROOT" ] && [ ! -L "$IMAGE_SCAN_ROOT" ] || return 1
     mkdir "$IMAGE_SCAN_ROOT" || return 1
