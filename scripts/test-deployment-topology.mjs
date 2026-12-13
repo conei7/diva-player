@@ -568,6 +568,14 @@ assert.match(qdrantDockerfile, /--only-upgrade \\\r?\n\s+libc6=2\.41-12\+deb13u6
 assert.match(qdrantDockerfile, /\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc6\)" = 2\.41-12\+deb13u6 \]/u);
 assert.match(qdrantDockerfile, /\[ "\$\(dpkg-query -W -f='\$\{Version\}' libc-bin\)" = 2\.41-12\+deb13u6 \]/u);
 assert.doesNotMatch(qdrantDockerfile, /apt-get (?:dist-upgrade|upgrade)|dpkg-inventory\.tsv/u);
+// apt reads Debian's snapshot at one fixed time, so a later Debian release cannot remove the
+// pinned versions; the base image's own sources keep their Signed-By keyring.
+assert.match(qdrantDockerfile, /snapshot=20261213T000000Z; \\\r?\n/u);
+assert.match(qdrantDockerfile, /s#\^URIs: http:\/\/deb\.debian\.org\/debian\\\$#URIs: http:\/\/snapshot\.debian\.org\/archive\/debian\/\$snapshot#/u);
+assert.match(qdrantDockerfile, /s#\^URIs: http:\/\/deb\.debian\.org\/debian-security\\\$#URIs: http:\/\/snapshot\.debian\.org\/archive\/debian-security\/\$snapshot#/u);
+assert.match(qdrantDockerfile, /if grep -rqs '\^\[\^#\]\*deb\\\.debian\\\.org' \/etc\/apt\/sources\.list \/etc\/apt\/sources\.list\.d; then exit 1; fi;/u);
+assert.match(qdrantDockerfile, /apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=3 update;/u);
+assert.doesNotMatch(qdrantDockerfile, /Signed-By|trusted=yes|AllowInsecureRepositories|allow-unauthenticated/u);
 assert.match(qdrantDockerfile, /USER 1000:1000/);
 
 // The audit contract helper must render the digest backend/qdrant/Dockerfile
