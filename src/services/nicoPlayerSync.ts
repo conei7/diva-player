@@ -60,6 +60,38 @@ export function createNicoVolumeMessage(playerId: string, volume: number): NicoC
   });
 }
 
+/** Reports this soon after the app sent a volume can still carry the volume from before it. */
+export const NICO_VOLUME_REPORT_SETTLE_MS = 1_500;
+
+/**
+ * Decides which volume reports from the embed are the user's own change.
+ *
+ * Every playerMetadataChange carries the embed's volume, and the one sent right
+ * after a volumeChange can still carry the volume from before it. When the app
+ * took that as the user's change and sent it back, the app and the embed kept
+ * swapping two volumes: on 12/13 they swapped 55 and 71 every 3 ms, which is
+ * heard as crackling. So for a while after each send, only a report of the sent
+ * volume is taken.
+ */
+export function createNicoVolumeReportGate(now: () => number = () => performance.now()) {
+  let sent: { volume: number; until: number } | null = null;
+  return {
+    /** The app sent this volume (0-100) to the embed. */
+    sent(volume: number) {
+      sent = { volume: Math.round(volume), until: now() + NICO_VOLUME_REPORT_SETTLE_MS };
+    },
+    /** Whether a reported volume (0-100) may be applied to the app. */
+    accepts(reported: number): boolean {
+      if (sent === null) return true;
+      if (now() >= sent.until) {
+        sent = null;
+        return true;
+      }
+      return reported === sent.volume;
+    },
+  };
+}
+
 export function createNicoSeekMessage(playerId: string, seconds: number): NicoControllerMessage {
   const safeSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   return createNicoControllerMessage(playerId, 'seek', { time: safeSeconds * 1000 });

@@ -6,6 +6,8 @@ import {
   createNicoProgressTracker,
   createNicoSeekMessage,
   createNicoVolumeMessage,
+  createNicoVolumeReportGate,
+  NICO_VOLUME_REPORT_SETTLE_MS,
   normalizeNicoProgress,
   normalizeNicoVolume,
   parseNicoPlayerMessage,
@@ -73,6 +75,56 @@ describe('nico player synchronization', () => {
       eventName: 'volumeChange',
       data: { volume: 0.35 },
     });
+  });
+
+  it('does not send back a volume the embed reports from before the last send', () => {
+    // On 12/13 the app had 55 and the embed had 71. The embed reports its old
+    // volume once before the one it was sent, and the app sends back every
+    // report it takes. Without the gate the two swapped volumes for good.
+    let clock = 0;
+    const gate = createNicoVolumeReportGate(() => clock);
+    let appVolume = 55;
+    let embedVolume = 71;
+    const inFlight: number[] = [];
+    let sends = 0;
+    const send = () => {
+      sends += 1;
+      gate.sent(appVolume);
+      inFlight.push(appVolume);
+    };
+    send();
+    for (let step = 0; step < 200; step += 1) {
+      clock += 3;
+      const reports = [embedVolume];
+      const applied = inFlight.shift();
+      if (applied !== undefined) {
+        embedVolume = applied;
+        reports.push(applied);
+      }
+      for (const reported of reports) {
+        if (gate.accepts(reported) && reported !== appVolume) {
+          appVolume = reported;
+          send();
+        }
+      }
+    }
+    expect(sends).toBe(1);
+    expect(appVolume).toBe(55);
+    expect(embedVolume).toBe(55);
+  });
+
+  it('takes a volume changed in the embed once the last send has settled', () => {
+    let clock = 0;
+    const gate = createNicoVolumeReportGate(() => clock);
+    expect(gate.accepts(30)).toBe(true);
+    gate.sent(54.6);
+    expect(gate.accepts(71)).toBe(false);
+    expect(gate.accepts(55)).toBe(true);
+    clock += NICO_VOLUME_REPORT_SETTLE_MS - 1;
+    expect(gate.accepts(71)).toBe(false);
+    clock += 1;
+    expect(gate.accepts(30)).toBe(true);
+    expect(gate.accepts(71)).toBe(true);
   });
 
   it('uses the current Nico connector protocol for playback commands', () => {
