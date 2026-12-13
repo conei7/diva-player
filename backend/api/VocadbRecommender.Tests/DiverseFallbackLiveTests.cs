@@ -56,14 +56,14 @@ public sealed class DiverseFallbackLiveTests : IDisposable
         // query still removes them.
         Assert.Equal(ExpectedOrder, await QualityAsync(db, generation));
         // The restricted query ranks only the given songs, with the same rules.
-        Assert.Equal(
-            [ThirtyDaysAway, SharedVocalist],
-            await RestrictedAsync(
-                db,
-                generation,
-                [SharedVocalist, SharedProducer, ThirtyDaysAway, 900800999]));
+        var restricted = await RestrictedAsync(
+            db,
+            generation,
+            [SharedVocalist, SharedProducer, ThirtyDaysAway, 900800999]);
+        Assert.Equal([ThirtyDaysAway, SharedVocalist], restricted);
         // The limit is part of the cache key.
-        Assert.Equal([Nearest, HigherQuality], await GlobalAsync(db, generation, 2));
+        var firstTwo = await GlobalAsync(db, generation, 2);
+        Assert.Equal([Nearest, HigherQuality], firstTwo);
     }
 
     [LivePostgresFact]
@@ -88,9 +88,11 @@ public sealed class DiverseFallbackLiveTests : IDisposable
         // the exact query runs again and drops the song without a PV.
         Assert.Equal(withoutNearest, await QualityAsync(db, generation));
         // The restricted query keeps nothing.
-        Assert.Equal(
-            [AddedLater, HigherQuality],
-            await RestrictedAsync(db, generation, [Nearest, HigherQuality, AddedLater]));
+        var restricted = await RestrictedAsync(
+            db,
+            generation,
+            [Nearest, HigherQuality, AddedLater]);
+        Assert.Equal([AddedLater, HigherQuality], restricted);
 
         // A new publication reads everything again.
         const string nextGeneration = "diverse-fallback-c";
