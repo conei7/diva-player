@@ -244,18 +244,23 @@ async function preparePage(fixtureSong, savedVolume = 23, queue = [fixtureSong])
     if (url.startsWith('https://embed.nicovideo.jp/watch/')) {
       await request.respond({ contentType: 'text/html', body: `<!doctype html><title>Niconico fixture</title>
         <script>
+          window.__nicoVolumeCommands = 0;
+          const report = volume => window.parent.postMessage({
+            sourceConnectorType: 0,
+            playerId: new URL(location.href).searchParams.get('playerId'),
+            eventName: 'playerMetadataChange', data: { volume },
+          }, '*');
           window.addEventListener('message', event => {
             if (event.source !== window.parent || event.data?.eventName !== 'volumeChange') return;
+            window.__nicoVolumeCommands += 1;
+            // The embed's own saved volume before the app's first command.
+            const previous = window.__nicoAppliedVolume ?? 0.42;
             window.__nicoAppliedVolume = event.data.data?.volume;
-            if (window.__nicoInitialVolume === undefined) {
-              window.__nicoInitialVolume = window.__nicoAppliedVolume;
-              // Native controls can report immediately after the app's first command.
-              window.parent.postMessage({
-                sourceConnectorType: 0,
-                playerId: new URL(location.href).searchParams.get('playerId'),
-                eventName: 'playerMetadataChange', data: { volume: 0.42 },
-              }, '*');
-            }
+            if (window.__nicoInitialVolume === undefined) window.__nicoInitialVolume = window.__nicoAppliedVolume;
+            // Like the real embed, the first report after a command still
+            // carries the volume from before it. The applied volume follows.
+            report(previous);
+            report(window.__nicoAppliedVolume);
           });
         </script>` });
       return;
@@ -559,16 +564,20 @@ try {
   // An attached iframe can precede React's player effects. Wait for the app's
   // initial volume command before testing the reverse (native control) path.
   await nicoFrame.waitForFunction(() => window.__nicoInitialVolume === 0.23, { timeout: 15_000 });
-  try {
-    await nicoPage.waitForFunction(() => localStorage.getItem('diva_volume') === '42', { timeout: 5_000 });
-  } catch (error) {
-    throw new Error(`Immediate Niconico volume was not persisted: ${JSON.stringify({
-      savedVolume: await nicoPage.evaluate(() => localStorage.getItem('diva_volume')),
-      initialVolume: await nicoFrame.evaluate(() => window.__nicoInitialVolume),
-      appliedVolume: await nicoFrame.evaluate(() => window.__nicoAppliedVolume),
-    })}`, { cause: error });
+  // On 12/13 the app took the embed's stale 0.71 as a native change and sent
+  // it back, and the two swapped 55 and 71 every 3 ms. Here the stale report
+  // is 0.42; the app must keep 23 and stop sending.
+  await sleep(3_000);
+  const staleReportState = {
+    savedVolume: await nicoPage.evaluate(() => localStorage.getItem('diva_volume')),
+    appliedVolume: await nicoFrame.evaluate(() => window.__nicoAppliedVolume),
+    volumeCommands: await nicoFrame.evaluate(() => window.__nicoVolumeCommands),
+  };
+  if (staleReportState.savedVolume !== '23' || staleReportState.appliedVolume !== 0.23
+    || staleReportState.volumeCommands > 10) {
+    throw new Error(`A stale Niconico volume report was sent back: ${JSON.stringify(staleReportState)}`);
   }
-  console.log('PASS immediate Niconico volume report during a throttled initial render');
+  console.log('PASS a Niconico report from before the app\'s volume command is not sent back');
   // A provider may create a same-origin blank child frame after the native
   // report. Its document must not rerun the top-level fixture initialization.
   await nicoPage.evaluate(() => new Promise(resolve => {
@@ -581,7 +590,7 @@ try {
     document.body.append(frame);
   }));
   const volumeAfterChildFrame = await nicoPage.evaluate(() => localStorage.getItem('diva_volume'));
-  if (volumeAfterChildFrame !== '42') {
+  if (volumeAfterChildFrame !== '23') {
     throw new Error(`Child-frame initialization overwrote Niconico volume: ${volumeAfterChildFrame}`);
   }
   console.log('PASS child-frame initialization preserves native volume');

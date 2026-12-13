@@ -22,6 +22,7 @@ import {
   createNicoProgressTracker,
   createNicoSeekMessage,
   createNicoVolumeMessage,
+  createNicoVolumeReportGate,
   parseNicoPlayerMessage,
 } from '../../services/nicoPlayerSync';
 import { getPlaybackRecoveryCheckDelayMs, hasReachedPlaybackEnd } from '../../services/playbackEndRecovery';
@@ -123,6 +124,7 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
   const attemptControllerRef = useRef(createPlaybackAttemptController());
   const attemptTokenRef = useRef<PlaybackAttemptToken | null>(null);
   const trackerRef = useRef(createNicoProgressTracker());
+  const volumeReportsRef = useRef(createNicoVolumeReportGate());
   const durationRef = useRef(songDuration);
   const advancedRef = useRef(false);
   // The parent keys this component by the selected playback sequence. Use the
@@ -152,11 +154,19 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
   }, [clearSeekTarget, playerId, setProgress]);
 
   const sendVolume = useCallback(() => {
+    volumeReportsRef.current.sent(volume);
     iframeRef.current?.contentWindow?.postMessage(
       createNicoVolumeMessage(playerId, volume),
       NICO_ORIGIN,
     );
   }, [playerId, volume]);
+
+  // A report taken here is sent back by the volume effect below, so a stale one
+  // must not get through: see createNicoVolumeReportGate.
+  const applyReportedVolume = useCallback((reported: number) => {
+    if (!volumeReportsRef.current.accepts(reported)) return;
+    if (usePlayerStore.getState().volume !== reported && !isVolumeHeldByMute()) setVolume(reported);
+  }, [setVolume]);
 
   const sendPlaybackState = useCallback((playing: boolean) => {
     iframeRef.current?.contentWindow?.postMessage(
@@ -358,9 +368,7 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
           break;
         }
         case 'progress': {
-          if (message.volume !== undefined && usePlayerStore.getState().volume !== message.volume && !isVolumeHeldByMute()) {
-            setVolume(message.volume);
-          }
+          if (message.volume !== undefined) applyReportedVolume(message.volume);
           // App seeks already update the tracker in applySeek. Delayed playback
           // telemetry after a pause must not move the resume position to the end.
           if (!wantsPlayback()) break;
@@ -384,7 +392,7 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
           break;
         }
         case 'volume':
-          if (usePlayerStore.getState().volume !== message.volume && !isVolumeHeldByMute()) setVolume(message.volume);
+          applyReportedVolume(message.volume);
           break;
         case 'playing':
           // A late iframe event must not undo an app pause or a remote claim.
@@ -443,7 +451,7 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [advanceOnce, cancelPlaybackAttempt, clearPlaybackRetry, completePlaybackAttempt, ensurePlaybackAttempt, isCurrentSelection, markCurrentPVHealthy, prepareAndSendPlaybackState, schedulePlaybackRetry, scheduleVolumeSync, sendMuted, sendPlaybackState, setProgress, setDuration, setIsPlaying, setVolume, startTimer, stopTimer, tryNextPV, wantsPlayback]);
+  }, [advanceOnce, applyReportedVolume, cancelPlaybackAttempt, clearPlaybackRetry, completePlaybackAttempt, ensurePlaybackAttempt, isCurrentSelection, markCurrentPVHealthy, prepareAndSendPlaybackState, schedulePlaybackRetry, scheduleVolumeSync, sendMuted, sendPlaybackState, setProgress, setDuration, setIsPlaying, startTimer, stopTimer, tryNextPV, wantsPlayback]);
 
   useEffect(() => {
     const restoreAutoplayAudio = () => {
