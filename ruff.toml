@@ -6,9 +6,6 @@ target-version = "py310"
 select = ["E9", "F"]
 
 [lint.per-file-ignores]
-# Operators whose bytes the SBC hardening and cutover runs record and compare
-# (harden-sbc-stateful-services.sh). They change only with a stateful
-# rollout, not for a lint finding.
-"scripts/sbc-qdrant-storage-upgrade.py" = ["F401"]
-"scripts/wsl-dr-api-bridge-receipt.py" = ["F841"]
+# An operator whose bytes the SBC cutover runs record and compare. It changes
+# only with a stateful rollout, not for a lint finding.
 "scripts/sbc-postgres-cutover.py" = ["F401"]

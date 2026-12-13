@@ -57,7 +57,6 @@
     "test:primary-topology": "node scripts/test-primary-topology.mjs",
     "check:public-primary-health": "node scripts/check-public-dr-health.mjs",
     "test:rolling-deployment": "node scripts/test-rolling-deployment.mjs",
-    "test:stateful-hardening": "node scripts/test-stateful-hardening.mjs",
     "test:db-role-provisioning": "node scripts/test-db-role-provisioning.mjs",
     "test:migration-runner": "node scripts/test-migration-runner.mjs",
     "test:api-availability": "node scripts/test-api-availability.mjs",

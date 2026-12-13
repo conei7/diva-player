@@ -249,6 +249,5 @@ class CutoverTests(unittest.TestCase):
         self.assertIn('"--property=Restart=on-failure"',text)
         self.assertNotIn('["docker","restart","vocadb_qdrant"]',text)
         self.assertNotIn('["docker","volume","rm"',text)
-        self.assertNotIn("harden-sbc-stateful-services.sh",text)
 
 if __name__=="__main__":unittest.main()

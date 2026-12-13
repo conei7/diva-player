@@ -225,42 +225,6 @@ terminal_secret_cleanup() {
     exit "$terminal_exit_code"
 }
 
-cleanup_unpublished_bridge_rollback_tags() {
-    local recovery_result="$1"
-    case "$recovery_result" in ''|*[!0-9]*) return 1 ;; esac
-    if [ "$DEPLOYMENT_SUCCEEDED" = "true" ] \
-        || [ "$API_BRIDGE_PUBLISHED" = "true" ]; then
-        return 0
-    fi
-    # Once any live bridge replacement was attempted, the deployment-unique
-    # rollback image references are part of the durable recovery evidence.
-    # They must also remain when recovery was incomplete, even if no canonical
-    # bridge receipt was published.
-    if [ "$BRIDGE_LIVE_MUTATION_STARTED" = "true" ] \
-        || [ "$recovery_result" -ne 0 ]; then
-        if [ "$API_A_BRIDGE_ROLLBACK_TAG_CREATED" = "true" ] \
-            || [ "$API_B_BRIDGE_ROLLBACK_TAG_CREATED" = "true" ]; then
-            record_state bridge.rollback_image_tags \
-                "retained-live-mutation-or-incomplete-recovery" || true
-        fi
-        return 0
-    fi
-    if [ "$API_A_BRIDGE_ROLLBACK_TAG_CREATED" = "true" ]; then
-        if remove_owned_image_ref "$API_A_BRIDGE_ROLLBACK_IMAGE" "$OLD_API_A_IMAGE"; then
-            API_A_BRIDGE_ROLLBACK_TAG_CREATED=false
-        else
-            return 1
-        fi
-    fi
-    if [ "$API_B_BRIDGE_ROLLBACK_TAG_CREATED" = "true" ]; then
-        if remove_owned_image_ref "$API_B_BRIDGE_ROLLBACK_IMAGE" "$OLD_API_B_IMAGE"; then
-            API_B_BRIDGE_ROLLBACK_TAG_CREATED=false
-        else
-            return 1
-        fi
-    fi
-}
-
 cleanup() {
     local original_exit_code="$1"
     local recovery_result=0
@@ -302,54 +266,6 @@ cleanup() {
         record_state "daemon_mutation.interrupted" \
             "${DAEMON_MUTATION_INTENT:-unknown}-terminal-release-forbidden" || true
     fi
-    if [ "$API_BRIDGE_PUBLICATION_ARMED" = "true" ]; then
-        if [ -f "$API_BRIDGE_RECEIPT" ] && [ ! -L "$API_BRIDGE_RECEIPT" ] \
-            && [ -n "$API_BRIDGE_PREPARED_SHA" ] \
-            && "$PYTHON_COMMAND" -I \
-                "$SOURCE_SNAPSHOT_ROOT/scripts/sbc-api-bridge-publication.py" reconcile \
-                --prepared "$API_BRIDGE_PREPARED_RECEIPT" \
-                --canonical "$API_BRIDGE_RECEIPT" \
-                --expected-sha256 "$API_BRIDGE_PREPARED_SHA" >/dev/null
-        then
-            # Receipt publication is the one-way bridge commit point.  A
-            # signal between link(2) and the in-memory flag update must never
-            # roll the exact APIs back underneath a durable canonical receipt.
-            API_BRIDGE_PUBLISHED=true
-            DEPLOYMENT_SUCCEEDED=true
-            CANONICAL_IMAGES_COMMITTED=true
-            RECOVERY_ARMED=false
-            API_CANDIDATE_TAG_CREATED=false
-            GATEWAY_CANDIDATE_TAG_CREATED=false
-            WEB_CANDIDATE_TAG_CREATED=false
-            record_state "bridge.receipt_reconciled" \
-                "$API_BRIDGE_PREPARED_SHA" || true
-        elif [ -e "$API_BRIDGE_RECEIPT" ] || [ -L "$API_BRIDGE_RECEIPT" ]; then
-            # An unexpected canonical object at the publication boundary is
-            # ambiguous. Preserve the new topology and journal for manual
-            # reconciliation; neither rollback nor unlink is safe.
-            DEPLOYMENT_SUCCEEDED=true
-            CANONICAL_IMAGES_COMMITTED=true
-            RECOVERY_ARMED=false
-            API_CANDIDATE_TAG_CREATED=false
-            GATEWAY_CANDIDATE_TAG_CREATED=false
-            WEB_CANDIDATE_TAG_CREATED=false
-            TOPOLOGY_DRIFT_UNRESOLVED=true
-            recovery_result=1
-            record_state "bridge.receipt_reconciliation" \
-                "unresolved-canonical-object-preserved" || true
-        else
-            API_BRIDGE_PUBLICATION_ARMED=false
-        fi
-    fi
-    if [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_ACTIVE" = "true" ] \
-        && [ "$DEPLOYMENT_SUCCEEDED" = "true" ]; then
-        if ! release_bridge_publication_writer_barrier; then
-            BRIDGE_PUBLICATION_WRITER_BARRIER_UNRESOLVED=true
-            recovery_result=1
-            record_state bridge.publication_writer_barrier \
-                "cleanup-release-unresolved:$BRIDGE_PUBLICATION_WRITER_BARRIER_TOKEN" || true
-        fi
-    fi
     if [ "$GATEWAY_CONFIG_VALIDATION_OWNED" = "true" ] \
         && [ "$DAEMON_MUTATION_IN_FLIGHT" = "false" ] \
         && [ "$DAEMON_MUTATION_UNRESOLVED" = "false" ] \
@@ -359,10 +275,6 @@ cleanup() {
     fi
     if [ "$DAEMON_MUTATION_UNRESOLVED" = "true" ] \
         || [ -e "$DAEMON_UNRESOLVED_FILE" ] || [ -L "$DAEMON_UNRESOLVED_FILE" ]; then
-        if [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_ACTIVE" = "true" ]; then
-            preserve_bridge_publication_writer_gate \
-                "daemon-unresolved-before-rollback" || true
-        fi
         record_state "deployment.status" \
             "daemon-unresolved-fail-stop-manual-reconciliation-required" || true
         record_state "recovery.status" \
@@ -528,17 +440,6 @@ cleanup() {
         && [ "$CANONICAL_IMAGES_COMMITTED" != "true" ]; then
         restore_canonical_image_state || recovery_result=1
     fi
-    if [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_ACTIVE" = "true" ]; then
-        if [ "$recovery_result" -eq 0 ]; then
-            if ! release_bridge_publication_writer_barrier; then
-                BRIDGE_PUBLICATION_WRITER_BARRIER_UNRESOLVED=true
-                recovery_result=1
-            fi
-        else
-            preserve_bridge_publication_writer_gate \
-                "incomplete-stateless-rollback" || true
-        fi
-    fi
     if [ "$WEB_CANDIDATE_TAG_CREATED" = "true" ]; then
         if remove_owned_image_ref "$WEB_CANDIDATE_IMAGE" "$NEW_WEB_IMAGE"; then
             WEB_CANDIDATE_TAG_CREATED=false
@@ -560,18 +461,10 @@ cleanup() {
             recovery_result=1
         fi
     fi
-    cleanup_unpublished_bridge_rollback_tags "$recovery_result" \
-        || recovery_result=1
     if [ "$DAEMON_MUTATION_UNRESOLVED" = "true" ] \
         || [ -e "$DAEMON_UNRESOLVED_FILE" ] || [ -L "$DAEMON_UNRESOLVED_FILE" ]; then
         record_state "deployment.status" \
             "daemon-unresolved-during-final-cleanup-manual-reconciliation-required" || true
-        retire_private_backend_environment_or_mark || true
-        exit 1
-    fi
-    if [ "$BRIDGE_PUBLICATION_WRITER_BARRIER_UNRESOLVED" = "true" ]; then
-        record_state "deployment.interlock" \
-            "active-journal-and-deploy-lock-retained-after-writer-barrier-release-failure" || true
         retire_private_backend_environment_or_mark || true
         exit 1
     fi

@@ -2,13 +2,11 @@
 set -eu
 umask 077
 
-BRIDGE_BOOTSTRAP_MODE=false
 API_DEPLOY_ONLY=false
 case "$#:${1:-}" in
     0:) ;;
-    1:--bootstrap-legacy-qdrant-bridge) BRIDGE_BOOTSTRAP_MODE=true ;;
     1:--api-only) API_DEPLOY_ONLY=true ;;
-    *) printf '%s\n' 'usage: deploy-sbc-api-rolling.sh [--bootstrap-legacy-qdrant-bridge|--api-only]' >&2; exit 64 ;;
+    *) printf '%s\n' 'usage: deploy-sbc-api-rolling.sh [--api-only]' >&2; exit 64 ;;
 esac
 
 # shellcheck disable=SC1007 # CDPATH= clears CDPATH for this cd only.
@@ -25,8 +23,6 @@ WEB_IMAGE="diva-player-web:local"
 QDRANT_STABLE_IMAGE="diva-player-qdrant:v1.19.0-hardened-r1"
 POSTGRES_STABLE_IMAGE="diva-player-postgres:16.16-pgvector-0.8.6-hardened-r1"
 POSTGRES_MIGRATE_STABLE_IMAGE="diva-player-postgres-migrate:16.16-hardened-r1"
-BRIDGE_RECEIPT_PRODUCER="$ROOT_DIR/scripts/sbc-api-bridge-receipt.py"
-BRIDGE_RECEIPT_PUBLISHER="$ROOT_DIR/scripts/sbc-api-bridge-publication.py"
 IMAGE_SCAN_VALIDATOR="$ROOT_DIR/scripts/validate-container-image-scan.py"
 TRIVY_VERSION=0.74.0
 TRIVY_BINARY_SHA256=fed2c9ca7d27191ada34524b5eaf5216a845c6d6f3246143c3b475552ffe5358
@@ -293,10 +289,9 @@ if [ "$TEST_MODE" = "1" ]; then
     fi
     STATE_ROOT=${DIVA_DEPLOY_STATE_DIR:-${DIVA_STATEFUL_STATE_DIR:-"$ROOT_DIR/.deploy-state"}}
 else
-    # This is also the hardener's fixed state root.  Both the one-time bridge
-    # bootstrap and every later normal rolling run therefore consume the same
-    # receipt, locks, journals, and completed stateful runtime contract without
-    # relying on a caller-controlled command-scoped environment variable.
+    # The stateful operators use the same fixed state root.  Every rolling run
+    # therefore reads their locks, journals, and completed stateful runtime
+    # contract without relying on a caller-controlled environment variable.
     STATE_ROOT=/var/lib/diva-player-deploy
 fi
 STATE_ROOT_ID=""
@@ -305,7 +300,6 @@ STATEFUL_LOCK_DIR="$STATE_ROOT/stateful-hardening.lock"
 ACTIVE_JOURNAL="$STATE_ROOT/rolling-deployment-active"
 STATEFUL_ACTIVE_JOURNAL="$STATE_ROOT/stateful-hardening-active"
 STATEFUL_RUNTIME_CONTRACT="$STATE_ROOT/stateful-runtime-contract"
-API_BRIDGE_RECEIPT="$STATE_ROOT/api-bridge-receipt.json"
 DEPLOYMENT_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 DEPLOYMENT_DIR="$STATE_ROOT/$DEPLOYMENT_ID"
 DEPLOYMENT_DIR_ID=""
@@ -361,15 +355,6 @@ API_A_PREVIOUS_CONTAINER="diva_api_a_previous_$DEPLOYMENT_ID"
 API_B_PREVIOUS_CONTAINER="diva_api_b_previous_$DEPLOYMENT_ID"
 GATEWAY_PREVIOUS_CONTAINER="diva_api_gateway_previous_$DEPLOYMENT_ID"
 API_CANDIDATE_IMAGE="diva-player-api:candidate-$DEPLOYMENT_ID"
-API_A_BRIDGE_ROLLBACK_IMAGE="diva-player-api:bridge-rollback-api-a-$DEPLOYMENT_ID"
-API_B_BRIDGE_ROLLBACK_IMAGE="diva-player-api:bridge-rollback-api-b-$DEPLOYMENT_ID"
-API_BRIDGE_PREVIOUS_RECEIPT="$DEPLOYMENT_DIR/api-bridge-previous-api-rollback.receipt"
-API_BRIDGE_PREPARED_RECEIPT="$DEPLOYMENT_DIR/api-bridge-receipt.prepared.json"
-BRIDGE_LIVE_PUBLICATION_EVIDENCE="$DEPLOYMENT_DIR/bridge-live-publication.json"
-BRIDGE_PUBLICATION_WRITER_BARRIER_FIFO="$PRIVATE_RUNTIME_ROOT/bridge-publication-writer-barrier.fifo"
-BRIDGE_PUBLICATION_WRITER_BARRIER_RESULT="$DEPLOYMENT_DIR/bridge-publication-writer-barrier.result"
-BRIDGE_PUBLICATION_WRITER_BARRIER_ERROR="$DEPLOYMENT_DIR/bridge-publication-writer-barrier.error"
-BRIDGE_PUBLICATION_WRITER_BARRIER_EXIT="$DEPLOYMENT_DIR/bridge-publication-writer-barrier.exit"
 GATEWAY_CANDIDATE_IMAGE="diva-player-api-gateway:candidate-$DEPLOYMENT_ID"
 WEB_CANDIDATE_IMAGE="diva-player-web:candidate-$DEPLOYMENT_ID"
 CANDIDATE_CONTAINER="diva_api_gateway_candidate_$DEPLOYMENT_ID"
@@ -407,49 +392,6 @@ WEB_CANDIDATE_TAG_CREATED=false
 API_CANDIDATE_TAG_CREATED=false
 GATEWAY_CANDIDATE_TAG_CREATED=false
 CANDIDATE_SCAN_REVERIFY_SEQUENCE=0
-API_A_BRIDGE_ROLLBACK_TAG_CREATED=false
-API_B_BRIDGE_ROLLBACK_TAG_CREATED=false
-API_BRIDGE_PUBLISHED=false
-API_BRIDGE_PUBLICATION_ARMED=false
-API_BRIDGE_PREPARED_SHA=""
-BRIDGE_LIVE_MUTATION_STARTED=false
-BRIDGE_PUBLICATION_WRITER_BARRIER_TOKEN="diva-bridge-$DEPLOYMENT_ID"
-BRIDGE_PUBLICATION_WRITER_BARRIER_APPLICATION="diva_bridge_$DEPLOYMENT_ID"
-BRIDGE_PUBLICATION_WRITER_BARRIER_ACTIVE=false
-BRIDGE_PUBLICATION_WRITER_BARRIER_UNRESOLVED=false
-BRIDGE_PUBLICATION_WRITER_BARRIER_PID=""
-BRIDGE_PUBLICATION_WRITER_BARRIER_FD_OPEN=false
-BRIDGE_PUBLICATION_WRITER_BARRIER_REFUSAL_RETRYABLE=false
-BRIDGE_PUBLICATION_WRITER_BARRIER_REFUSAL_REASON=""
-BRIDGE_QDRANT_ID=""
-BRIDGE_POSTGRES_ID=""
-BRIDGE_QDRANT_IMAGE_ID=""
-BRIDGE_POSTGRES_IMAGE_ID=""
-BRIDGE_QDRANT_MOUNTS_JSON=""
-BRIDGE_POSTGRES_MOUNTS_JSON=""
-BRIDGE_MIGRATE_IMAGE_STATE=""
-BRIDGE_MIGRATE_SERVICE_IDS=""
-BRIDGE_GATEWAY_IMAGE_ID=""
-BRIDGE_WEB_IMAGE_ID=""
-BRIDGE_QDRANT_CONFIG_HASH=""
-BRIDGE_POSTGRES_CONFIG_HASH=""
-BRIDGE_GATEWAY_CONFIG_HASH=""
-BRIDGE_WEB_CONFIG_HASH=""
-BRIDGE_STATEFUL_RUNTIME_SNAPSHOT=""
-BRIDGE_STATEFUL_MOUNTS_SNAPSHOT=""
-BRIDGE_STATEFUL_PLATFORM_SNAPSHOT=""
-BRIDGE_QDRANT_BACKUP_BINDING=""
-BRIDGE_QDRANT_PUBLICATION_GENERATION=""
-BRIDGE_QDRANT_PUBLICATION_SHA256=""
-BRIDGE_BACKUP_EVIDENCE_SELECTION_SHA256=""
-BRIDGE_BACKUP_CONTRACT_FAILED=false
-BRIDGE_BACKUP_ANCHOR_UTC_EPOCH=""
-BRIDGE_BACKUP_ANCHOR_BOOT_ID=""
-BRIDGE_BACKUP_ANCHOR_BOOTTIME_NS=""
-BRIDGE_BACKUP_LAST_UTC_EPOCH=""
-BRIDGE_BACKUP_LAST_BOOTTIME_NS=""
-BRIDGE_BACKUP_LIFETIME_FAILED=false
-BRIDGE_BACKUP_MAX_ELAPSED_SECONDS=14400
 CANONICAL_IMAGE_STATE_CAPTURED=false
 CANONICAL_IMAGES_COMMITTED=false
 OLD_CANONICAL_API_PRESENT=false
@@ -571,8 +513,6 @@ DOCKER_QUERY_OUTPUT=""
 
 . "$ROOT_DIR/scripts/sbc-rolling/web-and-gateway.sh"
 
-. "$ROOT_DIR/scripts/sbc-rolling/bridge.sh"
-
 . "$ROOT_DIR/scripts/sbc-rolling/lock-and-reconcile.sh"
 
 for positive_setting in "$HEALTH_ATTEMPTS" "$DRAIN_ATTEMPTS" "$ROUTE_ATTEMPTS" \
@@ -597,17 +537,8 @@ for required in "$DOCKER_COMMAND" "$COMPOSE_COMMAND" "$CURL_COMMAND" "$SLEEP_COM
     command -v "$required" >/dev/null 2>&1 \
         || { fail "required deployment command is unavailable: $required"; exit 1; }
 done
-[ -f "$BRIDGE_RECEIPT_PRODUCER" ] && [ ! -L "$BRIDGE_RECEIPT_PRODUCER" ] \
-    || { fail "SBC API bridge receipt producer is unavailable"; exit 1; }
-[ -f "$BRIDGE_RECEIPT_PUBLISHER" ] && [ ! -L "$BRIDGE_RECEIPT_PUBLISHER" ] \
-    || { fail "SBC API bridge receipt publisher is unavailable"; exit 1; }
 [ -f "$IMAGE_SCAN_VALIDATOR" ] && [ ! -L "$IMAGE_SCAN_VALIDATOR" ] \
     || { fail "container image scan validator is unavailable"; exit 1; }
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ] \
-    && { [ -e "$API_BRIDGE_RECEIPT" ] || [ -L "$API_BRIDGE_RECEIPT" ]; }; then
-    fail "A canonical API bridge receipt already exists; bootstrap is one-time and never overwrites it"
-    exit 1
-fi
 
 if startup_reconcile_stale_run; then
     :
@@ -694,12 +625,8 @@ if [ "$TEST_MODE" != "1" ]; then
         exit 1
     fi
 fi
-if [ "$BRIDGE_BOOTSTRAP_MODE" != "true" ]; then
-    if ! validate_stateful_runtime_contract; then
-        exit 1
-    fi
-else
-    record_state "bridge.bootstrap" "explicit-one-time-pre-stateful-contract"
+if ! validate_stateful_runtime_contract; then
+    exit 1
 fi
 
 GATEWAY_WAS_RUNNING=false
@@ -806,30 +733,6 @@ fi
 record_state "api_a.route_state" "$API_A_STATE"
 record_state "api_b.route_state" "$API_B_STATE"
 
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-    [ "$GATEWAY_WAS_RUNNING" = "true" ] \
-        && [ -n "$OLD_API_A_CONTAINER_ID" ] && [ -n "$OLD_API_B_CONTAINER_ID" ] \
-        && [ -z "$LEGACY_CONTAINER_ID" ] \
-        || { fail "Legacy-Qdrant bridge bootstrap requires the healthy A/B/gateway topology"; exit 1; }
-    if [ -n "$LEGACY_CONTAINER_ID" ] && container_running vocadb_api; then
-        fail "Legacy-Qdrant bridge bootstrap refuses a concurrently running legacy API"
-        exit 1
-    fi
-    capture_bridge_legacy_contract \
-        || { fail "Legacy stateful/gateway/Web/backup contract could not be frozen"; exit 1; }
-    for rollback_reference in "$API_A_BRIDGE_ROLLBACK_IMAGE" "$API_B_BRIDGE_ROLLBACK_IMAGE"; do
-        require_image_ref_absent "$rollback_reference" \
-            || { fail "Bridge rollback image tag already exists: $rollback_reference"; exit 1; }
-    done
-    run_bounded_docker_mutation image tag "$OLD_API_A_IMAGE" "$API_A_BRIDGE_ROLLBACK_IMAGE"
-    API_A_BRIDGE_ROLLBACK_TAG_CREATED=true
-    run_bounded_docker_mutation image tag "$OLD_API_B_IMAGE" "$API_B_BRIDGE_ROLLBACK_IMAGE"
-    API_B_BRIDGE_ROLLBACK_TAG_CREATED=true
-    [ "$(image_ref_id "$API_A_BRIDGE_ROLLBACK_IMAGE")" = "$OLD_API_A_IMAGE" ] \
-        && [ "$(image_ref_id "$API_B_BRIDGE_ROLLBACK_IMAGE")" = "$OLD_API_B_IMAGE" ] \
-        || { fail "Bridge rollback image tags did not bind the exact previous images"; exit 1; }
-fi
-
 log "Building immutable deployment candidates"
 record_state "deployment.status" "building"
 if ! capture_canonical_image_state; then
@@ -888,11 +791,6 @@ fi
 record_state "api.new_image" "$NEW_API_IMAGE"
 record_state "gateway.new_image" "$NEW_GATEWAY_IMAGE"
 record_state "web.new_image" "$NEW_WEB_IMAGE"
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-    prepare_bridge_backup_contract "$BRIDGE_QDRANT_BACKUP_BINDING" \
-        "$BRIDGE_QDRANT_PUBLICATION_GENERATION" after-build \
-        || { fail "Backup/attestation contract expired or changed after candidate build"; exit 1; }
-fi
 # Deployment-unique tags are retained as immutable evidence/fallback, while
 # runtime containers use the canonical references expected by future Compose
 # convergence. Every create is followed by an exact image-ID verification.
@@ -907,11 +805,6 @@ if ! scan_all_rolling_candidate_images; then
     fail "An exact rolling candidate failed the local Trivy receipt gate"
     exit 1
 fi
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-    prepare_bridge_backup_contract "$BRIDGE_QDRANT_BACKUP_BINDING" \
-        "$BRIDGE_QDRANT_PUBLICATION_GENERATION" after-scan \
-        || { fail "Backup/attestation contract expired or changed after candidate scans"; exit 1; }
-fi
 if ! capture_resolved_compose_contract; then
     fail "Resolved Compose/environment contract could not be frozen privately"
     exit 1
@@ -920,7 +813,6 @@ fi
 log "Validating the built HAProxy configuration"
 validate_built_gateway_configuration || exit 1
 
-if [ "$BRIDGE_BOOTSTRAP_MODE" != "true" ]; then
 # Migrations are deliberately a separate, forward-only phase. Binary rollback
 # below never claims to undo schema changes; migrations must remain compatible
 # with the prior API image for the duration of a rolling deployment.
@@ -954,11 +846,6 @@ if ! restore_migration_publication; then
     fail "Could not restore the exact pre-migration public API topology"
     exit 1
 fi
-else
-    record_state "migration.status" "forbidden-by-pre-stateful-stateless-bootstrap"
-    verify_bridge_legacy_contract \
-        || { fail "Frozen stateful/stateless prestate drifted during candidate build"; exit 1; }
-fi
 
 # Validate the exact runtime credentials/configuration before draining or
 # replacing either live slot. A missing versioned login therefore leaves both
@@ -971,21 +858,7 @@ if ! verify_all_rolling_candidate_scan_receipts; then
     exit 1
 fi
 
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-    prepare_bridge_backup_contract "$BRIDGE_QDRANT_BACKUP_BINDING" \
-        "$BRIDGE_QDRANT_PUBLICATION_GENERATION" before-first-live-mutation \
-        || { fail "Backup/attestation contract expired or changed before live replacement"; exit 1; }
-fi
-
 if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-    if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-        # From this point onward a failure can require the deployment-unique
-        # API rollback images. Latch this before the first route/container
-        # mutation and never clear it merely because rollback appeared to
-        # complete.
-        BRIDGE_LIVE_MUTATION_STARTED=true
-        record_state bridge.live_mutation "armed-before-first-api-slot-mutation"
-    fi
     RECOVERY_ARMED=true
     record_state "deployment.status" "rolling-api"
 
@@ -998,14 +871,6 @@ if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
         exit 1
     fi
     API_B_UPDATED=true
-
-    if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-        # The explicit pre-stateful path must prove that API replacement did
-        # not mutate Qdrant, PostgreSQL, volumes, migration inventory, or the
-        # still-old gateway/Web before those stateless services are replaced.
-        verify_bridge_legacy_contract \
-            || { fail "Frozen stateful/stateless prestate drifted during API A/B update"; exit 1; }
-    fi
 
     record_state "deployment.status" "updating-gateway"
     if [ "$API_DEPLOY_ONLY" = "true" ]; then
@@ -1151,35 +1016,6 @@ if [ "$(image_ref_id "$API_IMAGE")" != "$NEW_API_IMAGE" ] \
     || [ "$(image_ref_id "$WEB_IMAGE")" != "$NEW_WEB_IMAGE" ]; then
     fail "Canonical image tags changed before deployment commit"
     exit 1
-fi
-
-if [ "$BRIDGE_BOOTSTRAP_MODE" = "true" ]; then
-    # The explicit bootstrap is the only path permitted before the completed
-    # stateful-runtime-contract exists.  Migrations and every stateful identity
-    # stayed frozen while API A/B, HAProxy, and Web were refreshed.  Publish
-    # the bridge receipt only after the whole stateless topology and all three
-    # exact scan receipts have been re-proved; publication is the final commit.
-    record_state "deployment.status" "verifying-pre-stateful-stateless-bridge"
-    verify_bridge_stateful_contract \
-        || { fail "Frozen stateful resources changed during stateless refresh"; exit 1; }
-    verify_all_rolling_candidate_scan_receipts \
-        || { fail "Stateless candidate image or scan receipt changed before bridge publication"; exit 1; }
-    [ "$(image_ref_id "$API_A_BRIDGE_ROLLBACK_IMAGE")" = "$OLD_API_A_IMAGE" ] \
-        && [ "$(image_ref_id "$API_B_BRIDGE_ROLLBACK_IMAGE")" = "$OLD_API_B_IMAGE" ] \
-        || { fail "API bridge rollback image tags drifted before receipt preparation"; exit 1; }
-    run_test_hook "bridge-stateless-verified"
-    prepare_and_publish_bridge_receipt \
-        || { fail "Verified stateless bridge receipt could not be durably published"; exit 1; }
-    record_state "bridge.stateless_candidate_images" \
-        "$API_CANDIDATE_IMAGE=$NEW_API_IMAGE:$GATEWAY_CANDIDATE_IMAGE=$NEW_GATEWAY_IMAGE:$WEB_CANDIDATE_IMAGE=$NEW_WEB_IMAGE" \
-        || true
-    record_state "deployment.status" "completed-pre-stateful-stateless-bridge" || true
-    record_state "bridge.previous_stateless_containers" \
-        "retained-exact-for-explicit-later-cleanup" || true
-    log "Pre-stateful API/gateway/Web bridge bootstrap completed."
-    log "Canonical bridge receipt: $API_BRIDGE_RECEIPT"
-    log "Deployment state: $STATE_FILE"
-    exit 0
 fi
 
 # The new API/gateway/Web topology is fully verified. This is the deployment

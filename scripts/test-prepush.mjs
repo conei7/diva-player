@@ -104,9 +104,6 @@ const npmScripts = async scripts => {
 };
 
 async function main() {
-  const resumeFrom = process.env.DIVA_PREPUSH_RESUME_FROM;
-  if (resumeFrom && resumeFrom !== 'stateful-hardening') throw new Error('Unsupported pre-push resume point.');
-  if (!resumeFrom) {
   await npmScripts(['lint', 'test']);
   await run('dotnet', ['restore', 'diva-player.sln', '--locked-mode'], { label: 'Restore locked API dependencies', env: dotnetEnvironment });
   await run('dotnet', ['build', 'backend/api/VocadbRecommender/VocadbRecommender.csproj', '--configuration', 'Release', '--no-restore'], { label: 'Build API', env: dotnetEnvironment });
@@ -119,13 +116,8 @@ async function main() {
     'test:primary-topology',
     'test:rolling-deployment',
   ]);
-  }
-  await npmScripts([
-    'test:stateful-hardening',
-  ]);
   const python = resolvePython();
   const pythonContracts = [
-    ['scripts/test-attest-disaster-backup-payloads.py', 'Backup payload attester trustee policy'],
     ['scripts/test-container-image-scan-validator.py', 'Container image scan receipt contract'],
     ['scripts/test-postgres-container-images.py', 'PostgreSQL container image contract'],
     ['scripts/test-postgres-restore-preflight.py', 'PostgreSQL restore capacity and backup binding preflight'],
@@ -137,10 +129,8 @@ async function main() {
     ['scripts/test-postgres-restore-recovery.py', 'PostgreSQL checkpoints, snapshot equality and bounded cutover recovery'],
     ['scripts/test-postgres-restore-acls.py', 'PostgreSQL restore runtime ACL reconstruction contract'],
     ['scripts/test-sbc-runtime-contract.py', 'Python SBC runtime contract'],
-    ['scripts/test-sbc-qdrant-storage-upgrade.py', 'Python SBC Qdrant upgrade controller'],
     ['scripts/test-sbc-postgres-refresh.py', 'Python SBC PostgreSQL refresh operator'],
     ['scripts/test-sbc-qdrant-refresh.py', 'Python SBC Qdrant refresh operator'],
-    ['scripts/test-sbc-api-bridge-consumption.py', 'Python SBC API bridge receipt consumption'],
   ];
   for (const [script, label] of pythonContracts) {
     await run(python.command, [...python.prefix, '-B', script], { label });

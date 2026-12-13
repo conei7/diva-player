@@ -320,7 +320,7 @@ startup_reconcile_stale_run() {
     stale_status=$(last_receipt_value "$stale_state" deployment.status 2>/dev/null \
         || printf '%s' none)
     case "$stale_status" in
-        none|preflight|failed|completed|completed-api-only-bridge) ;;
+        none|preflight|failed|completed) ;;
         *) return 1 ;;
     esac
 
