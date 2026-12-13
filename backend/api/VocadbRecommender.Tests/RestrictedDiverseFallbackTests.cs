@@ -556,35 +556,20 @@ public sealed class RestrictedDiverseFallbackTests
     }
 
     [Fact]
-    public void RestrictedQuery_ReusesExactFallbackSqlWithoutSharingGlobalCache()
+    public void QualityReservoir_IsNotCachedAfterCancellation_AndQueriesPassTheToken()
     {
+        // DiverseFallbackLiveTests runs these queries on PostgreSQL and checks
+        // which songs they return and what each one reuses. A cancellation
+        // between two lines cannot be timed from there, so this reads where
+        // the code checks the token.
         var source = DbServiceSource.Read();
-        var globalMethod = DbServiceSource.Member(
-            source,
-            "public async Task<int[]> GetDiverseFallbackCandidateIdsAsync(");
-        var restrictedMethod = DbServiceSource.Member(
-            source,
-            "public async Task<int[]> GetRestrictedDiverseFallbackCandidateIdsAsync(");
         var qualityMethod = DbServiceSource.Member(
             source,
             "public async Task<int[]> GetQualityDiverseFallbackCandidateIdsAsync(");
-        var qualitySourceQuery = DbServiceSource.Member(
-            source,
-            "private async Task<int[]> QueryQualityDiverseFallbackSourceCandidateIdsAsync(");
         var queryCore = DbServiceSource.Member(
             source,
             "private async Task<int[]> QueryDiverseFallbackCandidateIdsAsync(");
 
-        Assert.Contains("QueryDiverseFallbackCandidateIdsAsync(", globalMethod);
-        Assert.Contains("QueryDiverseFallbackCandidateIdsAsync(", restrictedMethod);
-        Assert.Contains("GetRecommendationPublicationGenerationAsync", globalMethod);
-        Assert.Contains("_objectCache", globalMethod);
-        Assert.DoesNotContain("GetRecommendationPublicationGenerationAsync", restrictedMethod);
-        Assert.DoesNotContain("_objectCache", restrictedMethod);
-        Assert.Contains("GetRecommendationPublicationGenerationAsync", qualityMethod);
-        Assert.Contains("_objectCache", qualityMethod);
-        Assert.Contains("QueryDiverseFallbackCandidateIdsAsync(", qualityMethod);
-        Assert.Contains("QueryQualityDiverseFallbackSourceCandidateIdsAsync(", qualityMethod);
         var qualitySourceLoad = qualityMethod.IndexOf(
             "QueryQualityDiverseFallbackSourceCandidateIdsAsync(",
             StringComparison.Ordinal);
@@ -592,42 +577,14 @@ public sealed class RestrictedDiverseFallbackTests
             "_objectCache.Set(",
             qualitySourceLoad,
             StringComparison.Ordinal);
-        var exactHardRecheck = qualityMethod.LastIndexOf(
-            "return await QueryDiverseFallbackCandidateIdsAsync(",
-            StringComparison.Ordinal);
         Assert.True(qualitySourceLoad >= 0);
         Assert.True(qualityCachePublish > qualitySourceLoad);
-        Assert.True(exactHardRecheck > qualityCachePublish);
         Assert.Contains(
             "cancellationToken.ThrowIfCancellationRequested();",
             qualityMethod[qualitySourceLoad..qualityCachePublish]);
-        Assert.DoesNotContain("_objectCache.Set(", qualityMethod[exactHardRecheck..]);
-        Assert.Contains("quality.discovery_eligible = TRUE", qualitySourceQuery);
-        Assert.Contains("candidate.publish_date BETWEEN seed.publish_date - 730", qualitySourceQuery);
-        Assert.Contains("quality.quality_score DESC", qualitySourceQuery);
-        Assert.Contains("LIMIT {QualityDiverseFallbackSourceCount}", qualitySourceQuery);
-        Assert.DoesNotContain("_objectCache", queryCore);
         Assert.Contains("OpenAsync(cancellationToken)", queryCore);
         Assert.Contains("ExecuteReaderAsync(cancellationToken)", queryCore);
         Assert.Contains("ReadAsync(cancellationToken)", queryCore);
-
-        Assert.Contains("AND candidate.id = ANY($3)", queryCore);
-        Assert.Contains("NpgsqlDbType.Array | NpgsqlDbType.Integer", queryCore);
-        Assert.Contains("quality.discovery_eligible = TRUE", queryCore);
-        Assert.Contains("candidate.publish_date BETWEEN seed.publish_date - 730", queryCore);
-        Assert.Contains("FROM pvs playable", queryCore);
-        Assert.Contains("playable.disabled = FALSE", queryCore);
-        Assert.Contains("vocalist.artist_type IN ({VoiceSynthArtistTypesSql})", queryCore);
-        Assert.Contains("FROM song_artists candidate_producer", queryCore);
-        Assert.Contains("JOIN seed_producers seed_producer", queryCore);
-        Assert.Contains("FROM song_artists candidate_vocalist", queryCore);
-        Assert.Contains("JOIN seed_vocalists seed_vocalist", queryCore);
-        Assert.Contains("CASE WHEN candidate.song_type = seed.song_type THEN 0 ELSE 1 END", queryCore);
-        Assert.Contains("features.state_cluster = seed.state_cluster", queryCore);
-        Assert.Contains("ABS(candidate.publish_date - seed.publish_date)", queryCore);
-        Assert.Contains("quality.quality_score DESC", queryCore);
-        Assert.Contains("hashtext(candidate.id::text || ':' || seed.id::text)", queryCore);
-        Assert.Contains("candidate.id\n            LIMIT $2", queryCore);
     }
 
     [Fact]
