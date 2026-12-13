@@ -32,7 +32,7 @@ public sealed class RecommendationSongInfoSqlContractTests
     }
 
     [Fact]
-    public void MetadataRelationshipQuery_PreaggregatesAndProbesEligibilityInRankOrder()
+    public void MetadataRelationshipQuery_ScoresOnceThenProbesEligibilityInRankOrder()
     {
         var schema = ReadRepositoryFile("backend", "database", "schema.sql");
         var relationshipQuery = DbServiceSource.Member(
@@ -45,19 +45,16 @@ public sealed class RecommendationSongInfoSqlContractTests
         var eligibleRanking = relationshipQuery[
             relationshipQuery.IndexOf("            SELECT ranked_candidate.song_id", StringComparison.Ordinal)..];
 
+        // RecommendationSqlLiveTests checks the order and which songs are kept.
+        // This checks only the plan: score every candidate once without the
+        // quality table, then probe eligibility row by row in rank order.
         Assert.Contains("GROUP BY candidate_tag.song_id", scoredCandidates);
-        Assert.Contains("AS relationship_score", scoredCandidates);
-        Assert.Contains("AS matching_tag_count", scoredCandidates);
         Assert.DoesNotContain("song_discovery_quality", scoredCandidates);
 
         Assert.Contains("FROM scored_candidates candidate", eligibleRanking);
         Assert.Contains("JOIN LATERAL (", eligibleRanking);
         Assert.Contains("WHERE quality.song_id = ranked_candidate.song_id", eligibleRanking);
-        Assert.Contains("AND quality.discovery_eligible = TRUE", eligibleRanking);
         Assert.Contains("LIMIT 1\n                OFFSET 0", eligibleRanking);
-        Assert.Contains("ranked_candidate.relationship_score DESC", eligibleRanking);
-        Assert.Contains("ranked_candidate.matching_tag_count DESC", eligibleRanking);
-        Assert.Contains("ranked_candidate.song_id\n            LIMIT $2", eligibleRanking);
         Assert.Equal(
             2,
             eligibleRanking.Split("OFFSET 0", StringSplitOptions.None).Length - 1);
@@ -113,144 +110,6 @@ public sealed class RecommendationSongInfoSqlContractTests
         Assert.True(probeLimit > eligibilityLookup);
         Assert.True(probeFence > probeLimit);
         Assert.True(resultLimit > probeFence);
-    }
-
-    [Fact]
-    public void MetadataRelationshipPreaggregation_PreservesEdgeCaseRanking()
-    {
-        const int seedSongId = 1;
-        const int limit = 4;
-        var matches = new[]
-        {
-            new RelationshipMatch(seedSongId, 20, 500),
-            new RelationshipMatch(2, 20, 500),
-            new RelationshipMatch(2, 5, 25),
-            new RelationshipMatch(3, 20, 500),
-            new RelationshipMatch(3, 5, 25),
-            new RelationshipMatch(4, 20, 2),       // High score, but ineligible.
-            new RelationshipMatch(5, 1, 2),
-            new RelationshipMatch(6, 20, 2),       // Missing quality row.
-            new RelationshipMatch(7, 100, 500),    // Exercises the tag-count cap.
-            new RelationshipMatch(8, 1, 2),        // Ties song 5; song ID breaks it.
-        };
-        var eligibility = new Dictionary<int, bool>
-        {
-            [seedSongId] = true,
-            [2] = true,
-            [3] = true,
-            [4] = false,
-            [5] = true,
-            [7] = true,
-            [8] = true,
-        };
-
-        var filterBeforeAggregate = RankRelationshipMatches(
-            matches.Where(match =>
-                eligibility.TryGetValue(match.SongId, out var eligible) && eligible),
-            seedSongId,
-            limit);
-        var aggregateBeforeFilter = matches
-            .Where(match => match.SongId != seedSongId)
-            .GroupBy(match => match.SongId)
-            .Select(group => new RelationshipRank(
-                group.Key,
-                group.Sum(RelationshipScore),
-                group.LongCount()))
-            .Where(candidate =>
-                eligibility.TryGetValue(candidate.SongId, out var eligible) && eligible)
-            .OrderByDescending(candidate => candidate.Score)
-            .ThenByDescending(candidate => candidate.MatchingTagCount)
-            .ThenBy(candidate => candidate.SongId)
-            .Take(limit)
-            .Select(candidate => candidate.SongId)
-            .ToArray();
-
-        Assert.Equal(filterBeforeAggregate, aggregateBeforeFilter);
-        Assert.Equal([2, 3, 5, 8], aggregateBeforeFilter);
-    }
-
-    [Fact]
-    public void MetadataRelationshipEligibilityProbe_SkipsHighRankedIneligibleAndMissingRows()
-    {
-        const int seedSongId = 1;
-        const int limit = 3;
-        var matches = new[]
-        {
-            new RelationshipMatch(seedSongId, 20, 2),
-            new RelationshipMatch(2, 20, 2),  // Highest candidate, explicitly ineligible.
-            new RelationshipMatch(3, 19, 2),  // Next candidate, missing quality row.
-            new RelationshipMatch(4, 10, 10),
-            new RelationshipMatch(5, 10, 10), // Exact score/count tie; song ID breaks it.
-            new RelationshipMatch(6, 10, 10),
-            new RelationshipMatch(7, 1, 500), // Eligible but beyond the requested limit.
-        };
-        var eligibility = new Dictionary<int, bool>
-        {
-            [seedSongId] = true,
-            [2] = false,
-            [4] = true,
-            [5] = true,
-            [6] = true,
-            [7] = true,
-        };
-
-        var filterThenRank = RankEligibleRelationships(
-            matches,
-            eligibility,
-            seedSongId,
-            limit,
-            filterBeforeOrdering: true);
-        var rankThenProbe = RankEligibleRelationships(
-            matches,
-            eligibility,
-            seedSongId,
-            limit,
-            filterBeforeOrdering: false);
-
-        Assert.Equal(filterThenRank, rankThenProbe);
-        Assert.Equal([4, 5, 6], rankThenProbe);
-    }
-
-    [Fact]
-    public void MetadataRelationshipEligibilityProbe_ReturnsAllEligibleRowsBelowLargeLimit()
-    {
-        const int seedSongId = 1;
-        const int limit = 600;
-        var matches = new[]
-        {
-            new RelationshipMatch(seedSongId, 20, 2),
-            new RelationshipMatch(2, 20, 2),
-            new RelationshipMatch(3, 15, 3),
-            new RelationshipMatch(4, 10, 4),
-            new RelationshipMatch(5, 5, 5),
-            new RelationshipMatch(6, 1, 6),
-        };
-        var eligibility = new Dictionary<int, bool>
-        {
-            [seedSongId] = true,
-            [2] = false,
-            [3] = true,
-            [4] = true,
-            [5] = false,
-            // Song 6 deliberately has no quality row.
-        };
-
-        var filterThenRank = RankEligibleRelationships(
-            matches,
-            eligibility,
-            seedSongId,
-            limit,
-            filterBeforeOrdering: true);
-        var rankThenProbe = RankEligibleRelationships(
-            matches,
-            eligibility,
-            seedSongId,
-            limit,
-            filterBeforeOrdering: false);
-
-        Assert.Equal(filterThenRank, rankThenProbe);
-        Assert.Equal([3, 4], rankThenProbe);
-        Assert.True(rankThenProbe.Length < limit);
     }
 
     [Fact]
@@ -373,67 +232,6 @@ public sealed class RecommendationSongInfoSqlContractTests
         Assert.True(end > start, $"Missing end marker: {endMarker}");
         return source[start..end];
     }
-
-    private static int[] RankRelationshipMatches(
-        IEnumerable<RelationshipMatch> matches,
-        int seedSongId,
-        int limit) =>
-        matches
-            .Where(match => match.SongId != seedSongId)
-            .GroupBy(match => match.SongId)
-            .Select(group => new RelationshipRank(
-                group.Key,
-                group.Sum(RelationshipScore),
-                group.LongCount()))
-            .OrderByDescending(candidate => candidate.Score)
-            .ThenByDescending(candidate => candidate.MatchingTagCount)
-            .ThenBy(candidate => candidate.SongId)
-            .Take(limit)
-            .Select(candidate => candidate.SongId)
-            .ToArray();
-
-    private static int[] RankEligibleRelationships(
-        IEnumerable<RelationshipMatch> matches,
-        IReadOnlyDictionary<int, bool> eligibility,
-        int seedSongId,
-        int limit,
-        bool filterBeforeOrdering)
-    {
-        var candidates = matches
-            .Where(match => match.SongId != seedSongId)
-            .GroupBy(match => match.SongId)
-            .Select(group => new RelationshipRank(
-                group.Key,
-                group.Sum(RelationshipScore),
-                group.LongCount()));
-        Func<RelationshipRank, bool> isEligible = candidate =>
-            eligibility.TryGetValue(candidate.SongId, out var eligible) && eligible;
-
-        return filterBeforeOrdering
-            ? candidates
-                .Where(isEligible)
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenByDescending(candidate => candidate.MatchingTagCount)
-                .ThenBy(candidate => candidate.SongId)
-                .Take(limit)
-                .Select(candidate => candidate.SongId)
-                .ToArray()
-            : candidates
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenByDescending(candidate => candidate.MatchingTagCount)
-                .ThenBy(candidate => candidate.SongId)
-                .Where(isEligible)
-                .Take(limit)
-                .Select(candidate => candidate.SongId)
-                .ToArray();
-    }
-
-    private static double RelationshipScore(RelationshipMatch match) =>
-        (1.0 + Math.Log(1.0 + Math.Min(match.TagCount, 20)))
-        / Math.Log(2.0 + match.TagFrequency);
-
-    private sealed record RelationshipMatch(int SongId, int TagCount, double TagFrequency);
-    private sealed record RelationshipRank(int SongId, double Score, long MatchingTagCount);
 
     private static string ReadRepositoryFile(
         string firstRelativeSegment,
