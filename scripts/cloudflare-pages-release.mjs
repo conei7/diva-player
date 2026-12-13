@@ -92,22 +92,6 @@ function environmentContract(config, environment) {
   return config;
 }
 
-function requireMatchingPlainText(productionVars, previewVars, name) {
-  const productionValue = productionVars[name];
-  const previewValue = previewVars[name];
-  if (!productionValue || !previewValue) {
-    throw new Error(`Cloudflare named origin requires ${name} in production and preview`);
-  }
-  if (productionValue.type !== 'plain_text' || previewValue.type !== 'plain_text') {
-    throw new Error(`Cloudflare named origin ${name} must be plain_text in production and preview`);
-  }
-  if (
-    typeof productionValue.value !== 'string'
-    || productionValue.value.trim() === ''
-    || productionValue.value !== previewValue.value
-  ) throw new Error(`Cloudflare named origin ${name} must be non-empty and match production and preview`);
-}
-
 function compatibilityDate(value, environment) {
   const date = String(value || '');
   if (!COMPATIBILITY_DATE_PATTERN.test(date)) {
@@ -215,20 +199,14 @@ export function inspectProjectContract(project, expectedProductionBranch = 'main
       throw new Error(`Cloudflare preview environment variable ${name} differs from production`);
     }
   }
-  const originMode = productionVars.DIVA_API_ORIGIN_MODE;
-  if (originMode && originMode.type !== 'plain_text') {
-    throw new Error('Cloudflare DIVA_API_ORIGIN_MODE must be plain_text');
-  }
-  const usesNamedOrigin = String(originMode?.value || 'quick').trim().toLowerCase() === 'named';
-  const hasAccessSecret = Object.hasOwn(productionVars, 'CF_ACCESS_CLIENT_SECRET')
-    || Object.hasOwn(previewVars, 'CF_ACCESS_CLIENT_SECRET');
-  if (usesNamedOrigin || hasAccessSecret) {
+  // CF_ACCESS_CLIENT_SECRET is left over from the Named Tunnel mode removed on 2026-12-13.
+  // Nothing reads it now, but while it exists it must stay a secret.
+  if (
+    Object.hasOwn(productionVars, 'CF_ACCESS_CLIENT_SECRET')
+    || Object.hasOwn(previewVars, 'CF_ACCESS_CLIENT_SECRET')
+  ) {
     requireSecretVariable(production, 'production', 'CF_ACCESS_CLIENT_SECRET');
     requireSecretVariable(preview, 'preview', 'CF_ACCESS_CLIENT_SECRET');
-  }
-  if (usesNamedOrigin) {
-    requireMatchingPlainText(productionVars, previewVars, 'CF_ACCESS_CLIENT_ID');
-    requireMatchingPlainText(productionVars, previewVars, 'DIVA_NAMED_TUNNEL_ORIGIN');
   }
 
   const canonical = assertSuccessfulDeployment(project.canonical_deployment, 'production');

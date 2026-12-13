@@ -51,8 +51,6 @@ const [
   readinessProbeService,
   operationalHealthProbeService,
   runtimeTelemetryService,
-  namedTunnelRunner,
-  namedTunnelUnit,
   quickTunnelSync,
   quickTunnelSyncHelper,
   quickTunnelUnit,
@@ -91,8 +89,6 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiReadinessProbeService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiOperationalHealthProbeService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/ApiRuntimeTelemetryService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('./run-cloudflare-named-tunnel.sh', import.meta.url), 'utf8'),
-  readFile(new URL('./diva-cloudflare-named-tunnel.service', import.meta.url), 'utf8'),
   readFile(new URL('./sync-quick-tunnel-to-cloudflare.sh', import.meta.url), 'utf8'),
   readFile(new URL('./sync-quick-tunnel-to-cloudflare.py', import.meta.url), 'utf8'),
   readFile(new URL('./diva-cloudflare-tunnel.service', import.meta.url), 'utf8'),
@@ -617,12 +613,6 @@ const operationalHealthHandler = healthEndpoints.match(
 assert.ok(operationalHealthHandler, 'operational health snapshot handler contract was not found');
 assert.doesNotMatch(operationalHealthHandler, /CheckHealthAsync|CheckDiscoveryQualityAsync|CheckAudioFeatureHealthAsync/);
 assert.match(runtimeTelemetryService, /api_runtime_metrics/);
-assert.match(namedTunnelRunner, /run --token-file "\$TOKEN_FILE"/);
-assert.doesNotMatch(namedTunnelRunner, /(?:^|\s)--token(?:\s|$)/m);
-assert.match(namedTunnelRunner, /stat -c '%u'/);
-assert.match(namedTunnelRunner, /token_mode % 100/);
-assert.match(namedTunnelUnit, /run-cloudflare-named-tunnel\.sh/);
-assert.match(namedTunnelUnit, /UMask=0077/);
 assert.doesNotMatch(quickTunnelSync, /PAGES_ORIGIN_PROOF_KEY|Authorization: Bearer/);
 assert.match(quickTunnelSyncHelper, /PAGES_ORIGIN_PROOF_KEY/);
 assert.match(quickTunnelSyncHelper, /hmac\.new/);
