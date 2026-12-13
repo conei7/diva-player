@@ -1,4 +1,6 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine-extra@sha256:84b15b63c7852525262cc51a5bdd03739fb255c55e42107d8cc314740a83b36a AS base
+# Marks every image a stage leaves behind; prune-sbc-build-leftovers.py reads it.
+LABEL com.diva.player.build="api"
 USER root
 RUN dotnet --list-runtimes | grep -F 'Microsoft.AspNetCore.App 10.0.16 ' && \
     dotnet --list-runtimes | grep -F 'Microsoft.NETCore.App 10.0.16 '
@@ -27,6 +29,7 @@ WORKDIR /app
 EXPOSE 5000
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine@sha256:0294f285d062afacc8b5f6d7febb0cd4ee879320e5585fa15f2f4ebf1feb9ba7 AS build
+LABEL com.diva.player.build="api-build"
 WORKDIR /src
 RUN test "$(dotnet --version)" = "10.0.404"
 COPY ["VocadbRecommender/VocadbRecommender.csproj", "VocadbRecommender/packages.lock.json", "VocadbRecommender/"]
