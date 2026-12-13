@@ -28,6 +28,9 @@ TRIVY_VERSION=0.74.0
 TRIVY_BINARY_SHA256=fed2c9ca7d27191ada34524b5eaf5216a845c6d6f3246143c3b475552ffe5358
 COMPOSE_VERSION=5.3.1
 COMPOSE_BINARY_SHA256=aa611e811d0ea25897839c404bfb5bf93ce706dc51c500a4457890f5d0606a86
+# docker-buildx-plugin 0.37.1-1~ubuntu.22.04~jammy from the signed Docker apt repository.
+BUILDX_VERSION_OUTPUT="github.com/docker/buildx v0.37.1 0b265a9f62db554fa9aba6dd19e1bd5704bc7d8a"
+BUILDX_BINARY_SHA256=63b4d081c18d7ddb5d28b65fe91913541344aff6cb4254fe494ec7cc768c6e45
 DOCKER_CONFIG_FILE_SHA256=ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356
 WEB_CONTAINER="vocadb_web"
 
@@ -113,6 +116,7 @@ else
     export PATH
     DOCKER_BINARY=/usr/bin/docker
     COMPOSE_BINARY=/usr/libexec/docker/cli-plugins/docker-compose
+    BUILDX_BINARY=/usr/libexec/docker/cli-plugins/docker-buildx
     DOCKER_COMMAND=$DOCKER_BINARY
     COMPOSE_COMMAND=$COMPOSE_BINARY
     CURL_COMMAND=/usr/bin/curl
@@ -211,8 +215,24 @@ else
         printf '%s\n' 'ERROR: reviewed native ARM64 Trivy installation is unavailable or changed' >&2
         exit 1
     }
+    verify_reviewed_plugin_binary() {
+        local binary="$1" expected_sha="$2" actual_sha
+        [ -f "$binary" ] && [ ! -L "$binary" ] && [ -x "$binary" ] \
+            && [ "$(/usr/bin/stat -c '%u:%g:%a:%h' "$binary")" = 0:0:755:1 ] \
+            || return 1
+        actual_sha=$(/usr/bin/sha256sum "$binary" | /usr/bin/awk '{print $1}') \
+            || return 1
+        [ "$actual_sha" = "$expected_sha" ] || return 1
+        # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
+        set -- $(/usr/bin/od -An -tx1 -N20 "$binary")
+        [ "$#" -eq 20 ] \
+            && [ "$1:$2:$3:$4" = 7f:45:4c:46 ] \
+            && [ "$5:$6:$7" = 02:01:01 ] || return 1
+        shift 16
+        [ "$1:$2:$3:$4" = 02:00:b7:00 ]
+    }
     verify_reviewed_compose() {
-        local actual_sha entry_count=0 plugin version_output
+        local entry_count=0 plugin version_output
         for absent_plugin_directory in \
             /usr/local/lib/docker/cli-plugins \
             /usr/local/libexec/docker/cli-plugins \
@@ -225,36 +245,35 @@ else
             && [ ! -L /usr/libexec/docker/cli-plugins ] \
             && [ "$(/usr/bin/stat -c '%u:%g:%a' \
                 /usr/libexec/docker/cli-plugins)" = 0:0:755 ] || return 1
+        # Exactly two reviewed plugins: Compose, and buildx, which Compose uses
+        # to build Web, API and gateway with BuildKit.
         for plugin in \
             /usr/libexec/docker/cli-plugins/* \
             /usr/libexec/docker/cli-plugins/.[!.]* \
             /usr/libexec/docker/cli-plugins/..?*; do
             [ -e "$plugin" ] || [ -L "$plugin" ] || continue
             entry_count=$((entry_count + 1))
-            [ "$plugin" = "$COMPOSE_BINARY" ] || return 1
+            case "$plugin" in
+                "$COMPOSE_BINARY"|"$BUILDX_BINARY") ;;
+                *) return 1 ;;
+            esac
         done
-        [ "$entry_count" -eq 1 ] || return 1
-        [ -f "$COMPOSE_BINARY" ] && [ ! -L "$COMPOSE_BINARY" ] \
-            && [ -x "$COMPOSE_BINARY" ] \
-            && [ "$(/usr/bin/stat -c '%u:%g:%a:%h' \
-                "$COMPOSE_BINARY")" = 0:0:755:1 ] || return 1
-        actual_sha=$(/usr/bin/sha256sum "$COMPOSE_BINARY" \
-            | /usr/bin/awk '{print $1}') || return 1
-        [ "$actual_sha" = "$COMPOSE_BINARY_SHA256" ] || return 1
-        # shellcheck disable=SC2046 # Split on purpose; the field count is checked next.
-        set -- $(/usr/bin/od -An -tx1 -N20 "$COMPOSE_BINARY")
-        [ "$#" -eq 20 ] \
-            && [ "$1:$2:$3:$4" = 7f:45:4c:46 ] \
-            && [ "$5:$6:$7" = 02:01:01 ] || return 1
-        shift 16
-        [ "$1:$2:$3:$4" = 02:00:b7:00 ] || return 1
+        [ "$entry_count" -eq 2 ] || return 1
+        verify_reviewed_plugin_binary "$COMPOSE_BINARY" "$COMPOSE_BINARY_SHA256" \
+            || return 1
+        verify_reviewed_plugin_binary "$BUILDX_BINARY" "$BUILDX_BINARY_SHA256" \
+            || return 1
         version_output=$(/usr/bin/env -i HOME=/var/empty PATH=/usr/bin:/bin \
             DOCKER_CONFIG=/var/empty "$COMPOSE_BINARY" version --short) \
             || return 1
-        [ "$version_output" = "$COMPOSE_VERSION" ]
+        [ "$version_output" = "$COMPOSE_VERSION" ] || return 1
+        version_output=$(/usr/bin/env -i HOME=/var/empty PATH=/usr/bin:/bin \
+            DOCKER_CONFIG=/var/empty "$BUILDX_BINARY" version) \
+            || return 1
+        [ "$version_output" = "$BUILDX_VERSION_OUTPUT" ]
     }
     verify_reviewed_compose || {
-        printf '%s\n' 'ERROR: reviewed native ARM64 Docker Compose installation is unavailable or changed' >&2
+        printf '%s\n' 'ERROR: reviewed native ARM64 Docker Compose and buildx installation is unavailable or changed' >&2
         exit 1
     }
     source_repository_metadata=$(/usr/bin/stat -c '%u:%g:%a' \

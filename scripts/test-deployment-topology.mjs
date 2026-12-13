@@ -495,11 +495,32 @@ assert.match(
 );
 assert.match(
   deploy,
-  /COMPOSE_BINARY=\/usr\/libexec\/docker\/cli-plugins\/docker-compose[\s\S]*COMPOSE_COMMAND=\$COMPOSE_BINARY/u,
+  /COMPOSE_BINARY=\/usr\/libexec\/docker\/cli-plugins\/docker-compose\n\s*BUILDX_BINARY=\/usr\/libexec\/docker\/cli-plugins\/docker-buildx[\s\S]*COMPOSE_COMMAND=\$COMPOSE_BINARY/u,
+);
+// The buildx plugin is pinned like Compose: the rolling builds Web, API and gateway with it.
+assert.match(
+  deploy,
+  /BUILDX_VERSION_OUTPUT="github\.com\/docker\/buildx v0\.37\.1 0b265a9f62db554fa9aba6dd19e1bd5704bc7d8a"/u,
 );
 assert.match(
   deploy,
-  /verify_reviewed_compose\(\)[\s\S]*\/usr\/local\/lib\/docker\/cli-plugins[\s\S]*\/usr\/local\/libexec\/docker\/cli-plugins[\s\S]*\/usr\/lib\/docker\/cli-plugins[\s\S]*entry_count[\s\S]*COMPOSE_BINARY_SHA256[\s\S]*02:00:b7:00[\s\S]*version --short[\s\S]*COMPOSE_VERSION/u,
+  /BUILDX_BINARY_SHA256=63b4d081c18d7ddb5d28b65fe91913541344aff6cb4254fe494ec7cc768c6e45/u,
+);
+const reviewedPluginBinary = deploy.match(
+  /\n    verify_reviewed_plugin_binary\(\) \{\n[\s\S]*?\n    \}\n/u,
+)?.[0];
+assert.ok(reviewedPluginBinary, 'verify_reviewed_plugin_binary must exist');
+assert.match(
+  reviewedPluginBinary,
+  /0:0:755:1[\s\S]*\[ "\$actual_sha" = "\$expected_sha" \][\s\S]*7f:45:4c:46[\s\S]*02:01:01[\s\S]*02:00:b7:00/u,
+);
+const reviewedCompose = deploy.match(
+  /\n    verify_reviewed_compose\(\) \{\n[\s\S]*?\n    \}\n/u,
+)?.[0];
+assert.ok(reviewedCompose, 'verify_reviewed_compose must exist');
+assert.match(
+  reviewedCompose,
+  /\/usr\/local\/lib\/docker\/cli-plugins[\s\S]*\/usr\/local\/libexec\/docker\/cli-plugins[\s\S]*\/usr\/lib\/docker\/cli-plugins[\s\S]*"\$COMPOSE_BINARY"\|"\$BUILDX_BINARY"\) ;;\n\s*\*\) return 1 ;;[\s\S]*\[ "\$entry_count" -eq 2 \] \|\| return 1[\s\S]*verify_reviewed_plugin_binary "\$COMPOSE_BINARY" "\$COMPOSE_BINARY_SHA256"[\s\S]*verify_reviewed_plugin_binary "\$BUILDX_BINARY" "\$BUILDX_BINARY_SHA256"[\s\S]*version --short[\s\S]*\[ "\$version_output" = "\$COMPOSE_VERSION" \] \|\| return 1[\s\S]*"\$BUILDX_BINARY" version\)[\s\S]*\[ "\$version_output" = "\$BUILDX_VERSION_OUTPUT" \]/u,
 );
 assert.match(
   deploy,
