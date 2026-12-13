@@ -893,13 +893,49 @@ class BuildPlanTests(unittest.TestCase):
                     self.assertFalse(value in code, value)
 
 
-    def test_stateful_images_keep_the_classic_builder(self):
+    def test_postgres_and_migrate_keep_the_classic_builder_and_gateway_uses_buildkit(self):
         with patch.dict(os.environ, {'DOCKER_BUILDKIT': '1'}):
-            self.assertEqual(build.classic_builder_env()['DOCKER_BUILDKIT'], '0')
-        code = (SCRIPTS / 'sbc-stateful' / 'postgres-build-stage.py').read_text(encoding='utf-8')
-        call = code[code.index("args = ['docker', 'build'"):]
-        call = call[:call.index('image_id = ')]
-        self.assertIn('env=classic_builder_env()', call)
+            self.assertEqual(build.builder_env('postgres')['DOCKER_BUILDKIT'], '0')
+            self.assertEqual(build.builder_env('migrate')['DOCKER_BUILDKIT'], '0')
+        with patch.dict(os.environ, {'DOCKER_BUILDKIT': '0', 'BUILDX_NO_DEFAULT_ATTESTATIONS': '0'}):
+            gateway = build.builder_env('gateway')
+        self.assertEqual((gateway['DOCKER_BUILDKIT'], gateway['BUILDX_NO_DEFAULT_ATTESTATIONS']), ('1', '1'))
+
+    def run_build(self, component, written, inspected, metadata=None):
+        calls = []
+
+        def fake_run(args, **kwargs):
+            calls.append((args, kwargs['env']))
+            pathlib.Path(args[args.index('--iidfile') + 1]).write_text(written + '\n')
+            if metadata is not None:
+                pathlib.Path(args[args.index('--metadata-file') + 1]).write_text(json.dumps(metadata))
+        with tempfile.TemporaryDirectory() as temp:
+            components = {component: (component, 1, 'candidate:' + component, 'Dockerfile', '.')}
+            with patch.object(build, 'STAGE', pathlib.Path(temp)), patch.object(build, 'REV', 'a' * 40), \
+                    patch.object(build, 'COMPONENTS', components), patch.object(build.subprocess, 'run', fake_run), \
+                    patch.object(build, 'image', lambda reference: {'Id': inspected}):
+                return build.build(component, 'd' * 64, 'e' * 64, 'f' * 64, '0' * 64), calls
+
+    def test_gateway_tag_binds_a_digest_its_own_buildkit_build_reported(self):
+        config, manifest = 'sha256:' + '1' * 64, 'sha256:' + '2' * 64
+        metadata = {'containerimage.digest': manifest, 'containerimage.config.digest': config}
+        image_id, calls = self.run_build('gateway', config, manifest, metadata)
+        self.assertEqual(image_id, manifest)
+        args, env = calls[0]
+        self.assertIn('--metadata-file', args)
+        self.assertEqual(env['DOCKER_BUILDKIT'], '1')
+        with self.assertRaisesRegex(RuntimeError, 'does not bind the built image'):
+            self.run_build('gateway', config, 'sha256:' + '3' * 64, metadata)
+
+    def test_postgres_tag_must_be_the_classic_builds_image_id(self):
+        built = 'sha256:' + '4' * 64
+        image_id, calls = self.run_build('postgres', built, built)
+        self.assertEqual(image_id, built)
+        args, env = calls[0]
+        self.assertNotIn('--metadata-file', args)
+        self.assertEqual(env['DOCKER_BUILDKIT'], '0')
+        with self.assertRaisesRegex(RuntimeError, 'does not bind the built image'):
+            self.run_build('postgres', built, 'sha256:' + '5' * 64)
 
 
 if __name__ == '__main__':

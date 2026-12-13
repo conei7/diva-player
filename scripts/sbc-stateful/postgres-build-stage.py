@@ -54,6 +54,7 @@ SANDBOX = ['--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--s
 PLAN_KEYS = {'kind', 'commit', 'date', 'packageCounts', 'packages'}
 COMMIT = re.compile(r'[0-9a-f]{40}')
 DATE = re.compile(r'[0-9]{8}')
+IMAGE_ID = re.compile(r'sha256:[0-9a-f]{64}')
 APK_NAME = re.compile(r'[a-z0-9][a-z0-9+._-]*')
 APK_VERSION = re.compile(r'[0-9][0-9A-Za-z.+_~]*-r[0-9]+')
 # Release values. configure() sets them from a checked plan; names keep the pattern of the 12/09 stage.
@@ -149,6 +150,14 @@ def classic_builder_env():
     return {**os.environ, 'DOCKER_BUILDKIT': '0'}
 
 
+def builder_env(component):
+    # The gateway mounts its vendored APKs with RUN --mount (TECH_DEBT 3-6), which only BuildKit reads.
+    # No attestation manifests, so the candidate stays one image like the rolling's.
+    if component == 'gateway':
+        return {**os.environ, 'DOCKER_BUILDKIT': '1', 'BUILDX_NO_DEFAULT_ATTESTATIONS': '1'}
+    return classic_builder_env()
+
+
 def sha_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -221,12 +230,21 @@ def build(component, df, schema, bundle, md):
     elif component == 'migrate':
         args += ['--build-arg', 'DIVA_POSTGRES_MIGRATE_DOCKERFILE_SHA256=' + md,
                  '--build-arg', 'DIVA_POSTGRES_MIGRATE_BUILD_TIMESTAMP=' + now()]
+    metadata = STAGE / (component + '-build-metadata.json')
+    if component == 'gateway':
+        args += ['--metadata-file', str(metadata)]
     args += ['-t', tag, str(STAGE / 'source' / context)]
     with (STAGE / (component + '-build.log')).open('x') as log:
         subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=5400, cwd=STAGE,
-                       env=classic_builder_env())
-    image_id = (STAGE / (component + '-image-id')).read_text().strip()
-    require(image(tag)['Id'] == image_id, 'Candidate tag does not bind the built image')
+                       env=builder_env(component))
+    built = {(STAGE / (component + '-image-id')).read_text().strip()}
+    if component == 'gateway':
+        # BuildKit's --iidfile names the config digest; with the containerd image store Docker names
+        # the image by its manifest digest. Both come from this build's own metadata.
+        reported = json.loads(metadata.read_text())
+        built |= {reported.get(key) for key in ('containerimage.digest', 'containerimage.config.digest')}
+    image_id = image(tag)['Id']
+    require(IMAGE_ID.fullmatch(image_id or '') and image_id in built, 'Candidate tag does not bind the built image')
     return image_id
 
 
