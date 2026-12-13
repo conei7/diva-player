@@ -132,8 +132,20 @@ USER root
 # Upgrade only pre-existing runtime packages to Debian's fixed builds before
 # selecting files for the final scratch image: OpenSSL for CVE-2026-14456 (now
 # the 3.5.9 point release) and glibc for CVE-2026-136270 (trixie-security).
+# apt reads Debian's permanent snapshot at a fixed time instead of the live
+# mirrors, so a later Debian release cannot remove the pinned versions. Only the
+# URIs change: apt still checks Debian's signatures with the image's own keyring.
 RUN set -eux; \
-    apt-get update; \
+    sources=/etc/apt/sources.list.d/debian.sources; \
+    snapshot=20261213T000000Z; \
+    sed -i \
+      -e "s#^URIs: http://deb.debian.org/debian\$#URIs: http://snapshot.debian.org/archive/debian/$snapshot#" \
+      -e "s#^URIs: http://deb.debian.org/debian-security\$#URIs: http://snapshot.debian.org/archive/debian-security/$snapshot#" \
+      "$sources"; \
+    [ "$(grep -c "^URIs: http://snapshot.debian.org/archive/debian/$snapshot\$" "$sources")" = 1 ]; \
+    [ "$(grep -c "^URIs: http://snapshot.debian.org/archive/debian-security/$snapshot\$" "$sources")" = 1 ]; \
+    if grep -rqs '^[^#]*deb\.debian\.org' /etc/apt/sources.list /etc/apt/sources.list.d; then exit 1; fi; \
+    apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=3 update; \
     apt-get install --yes --no-install-recommends --only-upgrade \
       libc6=2.41-12+deb13u6 \
       libc-bin=2.41-12+deb13u6 \
