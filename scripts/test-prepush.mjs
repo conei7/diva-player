@@ -138,6 +138,8 @@ async function main() {
     ['scripts/test-postgres-restore-acls.py', 'PostgreSQL restore runtime ACL reconstruction contract'],
     ['scripts/test-sbc-runtime-contract.py', 'Python SBC runtime contract'],
     ['scripts/test-sbc-qdrant-storage-upgrade.py', 'Python SBC Qdrant upgrade controller'],
+    ['scripts/test-sbc-postgres-refresh.py', 'Python SBC PostgreSQL refresh operator'],
+    ['scripts/test-sbc-qdrant-refresh.py', 'Python SBC Qdrant refresh operator'],
     ['scripts/test-sbc-api-bridge-consumption.py', 'Python SBC API bridge receipt consumption'],
   ];
   for (const [script, label] of pythonContracts) {
