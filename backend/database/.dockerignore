@@ -2,3 +2,6 @@
 !Dockerfile.pgvector
 !Dockerfile.migrate
 !schema.sql
+# vendor/ holds only the APKs that alpine-packages.lock.json pins and the pgvector archive
+# whose SHA-256 Dockerfile.pgvector checks; the tests fail on any other file there.
+!vendor/

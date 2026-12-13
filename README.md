@@ -40,23 +40,34 @@ VocaDB API を活用したボカロ特化ミュージックプレイヤー SPA�
 
 2026年11月21日・22日（日本時間）は、DIVA Playerの通常ホームにソフトメディア研究会のゲーム起動画面用ロゴと公開版へのQRコードが表示されます。ホームを開くと1回を自動記録してその日の番号を表示します。同じタブでの再読み込みは同じ1回として扱います。QRのリンクは曲を探せる通常表示で開きます。複数端末の日別・合計は `?exhibition=stats` で展示終了後も確認できます。
 
-Web・API・gatewayのimageには、元のimageの上にAlpineのpackageを入れます。版とSHA-256はrepo直下の`alpine-packages.lock.json`だけに書きます。各imageの一覧（`apk-packages.list`）とDockerfileの導入手順は、lockから自動で作ります。作るcommandは`python scripts/alpine-packages.py write`です。
+Web・API・gateway・PostgreSQL・migrateにはAlpineのpackageを足します。Qdrantでは監査用の段だけに足します。版とSHA-256はrepo直下の`alpine-packages.lock.json`だけに書きます。各imageの一覧（`apk-packages.list`）とDockerfileの導入手順は、lockから自動で作ります。作るcommandは`python scripts/alpine-packages.py write`です。
 
-署名済みのAPKは、次の3つのvendorに置きます。
+署名済みのAPKは、次の6つのvendorに置きます。Web・API・gatewayはAlpine v3.24のpackageで、残りの3つはv3.23のpackageです。
 
 - Web: `vendor/alpine/v3.24/`
 - API: `backend/api/vendor/alpine/v3.24/`
 - gateway: `backend/api-gateway/vendor/`
+- PostgreSQL: `backend/database/vendor/alpine/v3.23/postgres/`
+- migrate: `backend/database/vendor/alpine/v3.23/migrate/`
+- Qdrantの監査用の段: `backend/qdrant/vendor/`
 
 配布元から古い版が消えてもbuildは止まりません。buildの途中でpackageを取りに行くこともありません。導入の前にSHA-256を確かめ、Alpineの署名はapkが確かめます。
 
+Web・API・gatewayはBuildKitでbuildし、APKをbind mountで渡します。PostgreSQL・migrate・QdrantはSBCの古いbuilderでbuildします。そのためAPKをCOPYで渡し、同じ手順の中で消します。COPYの層にはAPKが残ります。
+
+pgvectorのsourceは`backend/database/vendor/pgvector/`に置きます。GitHubが固定したcommitから作ったarchiveです。Dockerfile.pgvectorがSHA-256を確かめてから展開します。pgvectorをbuildする段の道具はvendorに置きません。build-baseとpostgresql16-devは依存も含めて59個のAPKです。1つのarchitectureにつき約220〜230 MBあります。実行用のimageには残りません。この2つは版を固定し、buildのときに配布元から入れます。
+
 vendorに置くAPKのlicenseは次のとおりです。brotli-libs・libexpat・libxml2・muslはMITです。curlとlibcurlはcurlです。libcrypto3とlibssl3はApache-2.0、libx11とlibxsltはX11です。libuuidとpcre2はBSD-3-Clause、tiffはlibtiff、zlibはZlibです。busybox・busybox-binsh・ssl_clientはGPL-2.0-onlyです。socatはGPL-2.0-only WITH OpenSSL-Exceptionです。musl-utilsはMIT・BSD-2-Clause・GPL-2.0-or-laterです。
+
+PostgreSQLとmigrateだけが使うpackageのlicenseは次のとおりです。krb5-libs・postgresql-common・su-execはMITです。libpqとpostgresql16-clientはPostgreSQLです。libncurswとncurses-terminfo-baseはX11です。readlineはGPL-3.0-or-laterです。lz4-libsはBSD-2-Clause・GPL-2.0-or-laterです。zstd-libsはBSD-3-ClauseとGPL-2.0-or-laterから選べます。
 
 GPLのpackageは、対応するsourceを`vendor/alpine/source/`に置きます。目録が示すcommitのaportsのdirectoryと、そのAPKBUILDが挙げる元のfileです。元のfileはAPKBUILDのSHA-512で確かめてから置きます。
 
-全packageのlicense文面は`vendor/alpine/licenses/`に置きます。元のfileの上の方にあるLICENSE・COPYING・COPYRIGHT・NOTICEなどです。足りない文面やsourceは`alpine-packages.py fill`で取り直します。
+全packageのlicense文面は`vendor/alpine/licenses/`に置きます。元のfileの上の方にあるLICENSE・COPYING・COPYRIGHT・NOTICEなどです。postgresql-commonには元のarchiveが無いので、aportsのdirectoryをそのまま置きます。足りない文面やsourceは`alpine-packages.py fill`で取り直します。
 
 版を上げるときは`python scripts/alpine-packages.py bump`を実行します。配布元の目録にある版へ上げ、APKを目録のsizeとchecksumで確かめます。そのうえでlock・一覧・vendorを書き換えます。古いAPKは消さず、lockの`retained`に残します。旧OpenSSL 3.5.9-r1と旧Expat 2.9.0-r0もここにある保全物です。新しい版のlicense文面とGPLのsourceを足し、古い版の分も残します。版を変えずに作り直されたpackageは取り込みません。APKの中の`.PKGINFO`にある版・license・commitがlockと合うかもcheckで確かめます。lockと各fileが食い違うときは、CIで`alpine-packages.py check`が失敗します。
+
+packageを足すときは`alpine-packages.py add`を使います。引数はimageの名前と`名前=版`です。配布元の目録にある版と同じときだけ取り込みます。
 
 ## ブラウザの保存データ
 
