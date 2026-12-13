@@ -1,3 +1,6 @@
 *
 !Dockerfile
 !audit-contract.sh
+# Every file under vendor/ is pinned in alpine-packages.lock.json;
+# scripts/alpine-packages.py check fails on any other file there.
+!vendor/

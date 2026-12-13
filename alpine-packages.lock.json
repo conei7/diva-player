@@ -7,6 +7,7 @@
       "context": ".",
       "vendor": "vendor/alpine/v3.24",
       "alpine": "3.24",
+      "render": "mount",
       "packages": {
         "brotli-libs": {
           "repository": "main",
@@ -234,6 +235,7 @@
       "context": "backend/api",
       "vendor": "backend/api/vendor/alpine/v3.24",
       "alpine": "3.24",
+      "render": "mount",
       "packages": {
         "busybox": {
           "repository": "main",
@@ -332,6 +334,7 @@
       "context": "backend/api-gateway",
       "vendor": "backend/api-gateway/vendor",
       "alpine": "3.24",
+      "render": "mount",
       "packages": {
         "busybox": {
           "repository": "main",
@@ -456,9 +459,558 @@
         "aarch64/zlib-1.3.2-r1.apk": "1f77a542ac6634761b9fe38d8bdca19b154071dcfa25432e73f2bc8a0740a33f",
         "x86_64/zlib-1.3.2-r1.apk": "63aeea03c15a2f9018f81805cfc8aa926bdf5cd68921f22149c2fbb5d0ee9f47"
       }
+    },
+    "postgres": {
+      "dockerfile": "backend/database/Dockerfile.pgvector",
+      "context": "backend/database",
+      "vendor": "backend/database/vendor/alpine/v3.23/postgres",
+      "alpine": "3.23",
+      "render": "copy",
+      "unbundled": {
+        "stage": "pgvector-builder",
+        "packages": {
+          "build-base": "0.5-r3",
+          "postgresql16-dev": "16.16-r0"
+        },
+        "note": "Build tools of the pgvector builder stage. The owner decided on 2026-12-10 not to vendor them (59 APKs, about 220 to 230 MB per architecture); they never reach the runtime image."
+      },
+      "packages": {
+        "busybox": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4",
+            "x86_64": "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429"
+          }
+        },
+        "busybox-binsh": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea",
+            "x86_64": "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966"
+          }
+        },
+        "krb5-libs": {
+          "repository": "main",
+          "version": "1.22.3-r0",
+          "origin": "krb5",
+          "license": "MIT",
+          "minimum": "1.22.3-r0",
+          "sha256": {
+            "aarch64": "f594bc10b3689ceb329f57e823cdde1c1d5e30c287f874ede1b787d9b44a2edf",
+            "x86_64": "128cb2591388b2a942f74fd6814d51c902c1b518ec71819ed7fb6eee65149eec"
+          }
+        },
+        "libcrypto3": {
+          "repository": "main",
+          "version": "3.5.10-r0",
+          "origin": "openssl",
+          "license": "Apache-2.0",
+          "minimum": "3.5.10-r0",
+          "sha256": {
+            "aarch64": "233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650",
+            "x86_64": "e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f"
+          }
+        },
+        "libssl3": {
+          "repository": "main",
+          "version": "3.5.10-r0",
+          "origin": "openssl",
+          "license": "Apache-2.0",
+          "minimum": "3.5.10-r0",
+          "sha256": {
+            "aarch64": "ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b",
+            "x86_64": "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3"
+          }
+        },
+        "libuuid": {
+          "repository": "main",
+          "version": "2.41.6-r1",
+          "origin": "util-linux",
+          "license": "BSD-3-Clause",
+          "minimum": "2.41.6-r1",
+          "sha256": {
+            "aarch64": "4dd5ed2791104a0043c4f27e433200117a36421a9bcd65906ce4b5c79284e478",
+            "x86_64": "e428f43397e863243f17aa85c5b1c3a99adfcb9277d2300b1df7759502db4b6c"
+          }
+        },
+        "libxml2": {
+          "repository": "main",
+          "version": "2.13.9-r2",
+          "origin": "libxml2",
+          "license": "MIT",
+          "minimum": "2.13.9-r2",
+          "sha256": {
+            "aarch64": "f21b68c3f42e80886c16777fd9b7a83ddff96ea6c31a60db90f3c52f4936766d",
+            "x86_64": "53cd72242e178e4887431abaf6c04f21307f406d578781f290f691569e8c7f0a"
+          }
+        },
+        "libxslt": {
+          "repository": "main",
+          "version": "1.1.43-r4",
+          "origin": "libxslt",
+          "license": "X11",
+          "minimum": "1.1.43-r4",
+          "sha256": {
+            "aarch64": "25bbedc83e8cc4bcfbf3b8ec7f5cea9d732f0a9c0cc193558952d44b379c07b2",
+            "x86_64": "0469e5c1ebc5f9d07c260f403b8bc7faaf65f8672a1f113fda9d34ab5b6701a0"
+          }
+        },
+        "musl": {
+          "repository": "main",
+          "version": "1.2.5-r24",
+          "origin": "musl",
+          "license": "MIT",
+          "minimum": "1.2.5-r24",
+          "note": "CVE-2026-107891",
+          "sha256": {
+            "aarch64": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
+            "x86_64": "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727"
+          }
+        },
+        "musl-utils": {
+          "repository": "main",
+          "version": "1.2.5-r24",
+          "origin": "musl",
+          "license": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+          "minimum": "1.2.5-r24",
+          "note": "CVE-2026-107891",
+          "sha256": {
+            "aarch64": "df4a9a4bb81a76af36779d2c5ef28ac5a1778670788bb4cd152def522904df8f",
+            "x86_64": "ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945"
+          }
+        },
+        "ssl_client": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4",
+            "x86_64": "513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85"
+          }
+        },
+        "su-exec": {
+          "repository": "main",
+          "version": "0.3-r0",
+          "origin": "su-exec",
+          "license": "MIT",
+          "minimum": "0.3-r0",
+          "sha256": {
+            "aarch64": "4295e2ca267ada2ba04f6096dd66a3b67d577f528d67bf204a7663935ffeccac",
+            "x86_64": "d67034599f5ba80ab44dab9a69892daa55b25637fea7630280420630f6b63f85"
+          }
+        },
+        "zlib": {
+          "repository": "main",
+          "version": "1.4-r0",
+          "origin": "zlib",
+          "license": "Zlib",
+          "minimum": "1.4-r0",
+          "note": "CVE-2026-85091",
+          "sha256": {
+            "aarch64": "c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
+            "x86_64": "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08"
+          }
+        }
+      },
+      "retained": {}
+    },
+    "migrate": {
+      "dockerfile": "backend/database/Dockerfile.migrate",
+      "context": "backend/database",
+      "vendor": "backend/database/vendor/alpine/v3.23/migrate",
+      "alpine": "3.23",
+      "render": "copy",
+      "packages": {
+        "busybox": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4",
+            "x86_64": "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429"
+          }
+        },
+        "busybox-binsh": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea",
+            "x86_64": "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966"
+          }
+        },
+        "libcrypto3": {
+          "repository": "main",
+          "version": "3.5.10-r0",
+          "origin": "openssl",
+          "license": "Apache-2.0",
+          "minimum": "3.5.10-r0",
+          "sha256": {
+            "aarch64": "233e91c5384879545d29a74188591e6e8022936715703ca5bbb39035ef821650",
+            "x86_64": "e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f"
+          }
+        },
+        "libncursesw": {
+          "repository": "main",
+          "version": "6.5_p20251123-r0",
+          "origin": "ncurses",
+          "license": "X11",
+          "minimum": "6.5_p20251123-r0",
+          "sha256": {
+            "aarch64": "7fe332c8af8b97579e89df56466f83f4abda5040a18e1842c07d684320bbef4b",
+            "x86_64": "233f20a6d64d87afbc4b03ad3e7508f5d56af747508c395ba7a6c5f1033b15f0"
+          }
+        },
+        "libpq": {
+          "repository": "main",
+          "version": "18.7-r0",
+          "origin": "postgresql18",
+          "license": "PostgreSQL",
+          "minimum": "18.7-r0",
+          "sha256": {
+            "aarch64": "135ed81b492273e4b50ab88dd64a9cde88cff24d3437c9e8d51aeab0332147b0",
+            "x86_64": "fe00550ca409e073490e61a6d2a043781fe0220953f32d4e4fb1c9c03d4da653"
+          }
+        },
+        "libssl3": {
+          "repository": "main",
+          "version": "3.5.10-r0",
+          "origin": "openssl",
+          "license": "Apache-2.0",
+          "minimum": "3.5.10-r0",
+          "sha256": {
+            "aarch64": "ff7acc47c314b825b88f64b9dcbb79fa59d679bca04a27bb311412adb9b0863b",
+            "x86_64": "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3"
+          }
+        },
+        "lz4-libs": {
+          "repository": "main",
+          "version": "1.10.0-r0",
+          "origin": "lz4",
+          "license": "BSD-2-Clause AND GPL-2.0-or-later",
+          "minimum": "1.10.0-r0",
+          "sha256": {
+            "aarch64": "5e03989d703634faa3222ec1e2a634393fd28a1114cf6d14eaf64a6d4b0354bd",
+            "x86_64": "85766b2ab3e9fdb975e437368af06b22278fbcb1ce935f07cca07fd6611f4c62"
+          }
+        },
+        "musl": {
+          "repository": "main",
+          "version": "1.2.5-r24",
+          "origin": "musl",
+          "license": "MIT",
+          "minimum": "1.2.5-r24",
+          "note": "CVE-2026-107891",
+          "sha256": {
+            "aarch64": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
+            "x86_64": "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727"
+          }
+        },
+        "musl-utils": {
+          "repository": "main",
+          "version": "1.2.5-r24",
+          "origin": "musl",
+          "license": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+          "minimum": "1.2.5-r24",
+          "note": "CVE-2026-107891",
+          "sha256": {
+            "aarch64": "df4a9a4bb81a76af36779d2c5ef28ac5a1778670788bb4cd152def522904df8f",
+            "x86_64": "ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945"
+          }
+        },
+        "ncurses-terminfo-base": {
+          "repository": "main",
+          "version": "6.5_p20251123-r0",
+          "origin": "ncurses",
+          "license": "X11",
+          "minimum": "6.5_p20251123-r0",
+          "sha256": {
+            "aarch64": "6952a6b39abaf7bbc498cb085f0f59bf23619b53b3f7328b08fe50c0198a2bd4",
+            "x86_64": "9392f4d87fd9446c7c35dd1a29abe8e3566174e03bd75c848028e46829403f1f"
+          }
+        },
+        "postgresql-common": {
+          "repository": "main",
+          "version": "1.2-r2",
+          "origin": "postgresql-common",
+          "license": "MIT",
+          "minimum": "1.2-r2",
+          "sha256": {
+            "aarch64": "8c27827ea79b2b131508d70efea4076efac5f88291b25175bbd923f42c1d57f1",
+            "x86_64": "d88dc9d3e638135f335fe2a469fb9de51bbe60bb4d17bb62638aab7d6aa326bc"
+          }
+        },
+        "postgresql16-client": {
+          "repository": "community",
+          "version": "16.16-r0",
+          "origin": "postgresql16",
+          "license": "PostgreSQL",
+          "minimum": "16.16-r0",
+          "sha256": {
+            "aarch64": "59018d28db68d64436e6765c75d556ea8416555dc427f3c066d9608b35998ce9",
+            "x86_64": "5d19cbf92fee7d220bb9a326a26e3d89805e2d72c0d4c6a8df07c03c7ab3c307"
+          }
+        },
+        "readline": {
+          "repository": "main",
+          "version": "8.3.1-r0",
+          "origin": "readline",
+          "license": "GPL-3.0-or-later",
+          "minimum": "8.3.1-r0",
+          "sha256": {
+            "aarch64": "70d288a6c3d8daf19b10fb220120d2ebd6f154011c96ca5bc84923b658cb21f7",
+            "x86_64": "6d29b98eafff4aebaed4e61fca8329fbf7b26489a29fefc1d4462610d687303b"
+          }
+        },
+        "ssl_client": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4",
+            "x86_64": "513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85"
+          }
+        },
+        "zlib": {
+          "repository": "main",
+          "version": "1.4-r0",
+          "origin": "zlib",
+          "license": "Zlib",
+          "minimum": "1.4-r0",
+          "note": "CVE-2026-85091",
+          "sha256": {
+            "aarch64": "c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
+            "x86_64": "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08"
+          }
+        },
+        "zstd-libs": {
+          "repository": "main",
+          "version": "1.6.0-r1",
+          "origin": "zstd",
+          "license": "BSD-3-Clause OR GPL-2.0-or-later",
+          "minimum": "1.6.0-r1",
+          "sha256": {
+            "aarch64": "621c9247644e398fd3d32bba10fbf68c18f05b7941f1d055c4d48311fbfa9673",
+            "x86_64": "6b4ba996d4d41a361bd7d1fd2cd0fedd2436d3cec5fc944d7b489ad7f5621960"
+          }
+        }
+      },
+      "retained": {}
+    },
+    "qdrant-audit": {
+      "dockerfile": "backend/qdrant/Dockerfile",
+      "context": "backend/qdrant",
+      "vendor": "backend/qdrant/vendor",
+      "alpine": "3.23",
+      "render": "copy",
+      "root": "/opt/diva-audit-root",
+      "packages": {
+        "busybox": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4",
+            "x86_64": "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429"
+          }
+        },
+        "busybox-binsh": {
+          "repository": "main",
+          "version": "1.37.0-r31",
+          "origin": "busybox",
+          "license": "GPL-2.0-only",
+          "minimum": "1.37.0-r31",
+          "note": "CVE-2026-140044",
+          "sha256": {
+            "aarch64": "c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea",
+            "x86_64": "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966"
+          }
+        },
+        "musl": {
+          "repository": "main",
+          "version": "1.2.5-r24",
+          "origin": "musl",
+          "license": "MIT",
+          "minimum": "1.2.5-r24",
+          "note": "CVE-2026-107891",
+          "sha256": {
+            "aarch64": "d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
+            "x86_64": "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727"
+          }
+        }
+      },
+      "retained": {}
     }
   },
   "sources": {
+    "v3.23/busybox-1.37.0-r31": {
+      "commit": "8c52e01869b07e2731a88b5744d52829974d0fe9",
+      "files": {
+        "0001-awk-fix-handling-of-literal-backslashes-in-replaceme.patch": "522e48b25b320b854885419f3ee3a092bd58ad2ed111da87a57cafbc8420feae",
+        "0001-blkdiscard-ship-link-to-sbin-instead-of-usr-bin.patch": "f490ce643412a33dfd3c92aaaeff501a10c0f78662172d1cf55e5d632b7f8033",
+        "0001-hexdump-fix-regression-with-n4-e-u.patch": "c289b3ed7096557846069f6814e063226b2552e6d26a959c9e35116469dddf35",
+        "0001-init-add-support-for-separate-reboot-action.patch": "df5b272582ebf19de062341469ade926b1c747278871190855ac0d16c079f519",
+        "0001-mount-fix-parsing-proc-mounts-with-long-lines.patch": "5971026ad9e4b252370bf4be615f7da6ab146cccc58a7e5cb3f21b92c32ae50d",
+        "0001-netstat-sanitize-process-names.patch": "daf4282120acbc4eb1d90721565d2e01c9ddc3eeeabed4c5f5faa04fe3d33dd3",
+        "0001-tar-fix-16018-masking-of-potentially-malicious-tar-cpio-content.patch": "8b4262ffbaaa721d3c1d6a2b1deb84a794a99252b1b15e974ec76ccb9eb3c517",
+        "0001-tar-fix-TOCTOU-symlink-race-condition.patch": "1a65d0870075fc83d58d75e91a2e518d1bee1898083086fb950281eb79b7d3a8",
+        "0001-tunctl-fix-segfault-on-ioctl-failure.patch": "d8488651d7af4450310dce234bc62cf5737a473478f67e298a1ad50c6205a78c",
+        "0001-wget-add-header-Accept.patch": "0edc53c34e0b7f82efb4010ac417c42c182890088f83944f1fb557ba5826968b",
+        "0002-adduser-default-to-sbin-nologin-as-shell-for-system-.patch": "1f7d95849b0cda0a75d608afca994d782f0a67fe0f1cb47578424ebadeb266c7",
+        "0003-ash-add-built-in-BB_ASH_VERSION-variable.patch": "9059fe07e7a872ed16e66f9cb711dbfcf4d5d28308f20dd9a6c36956326911c9",
+        "0004-Avoid-redefined-warnings-when-buiding-with-utmps.patch": "8ac54787fe6bfeb42a6c13e49b39ac7c61e839c4cea243d273c71ba10f1b4a2c",
+        "0005-libbb-sockaddr2str-ensure-only-printable-characters-.patch": "3d16e43c11fa3afeb441c64129071168ce9a7a9e584fc78ccc18bbae99feda87",
+        "0006-modinfo-add-k-option-for-kernel-version.patch": "6832669fa413d9a236a22bb4d0519e6cc89771a0ef24abd723afd99ce52e900f",
+        "0007-nologin-Install-applet-to-sbin-instead-of-usr-sbin.patch": "3bf06e5cdd1a0d4a0ad541c8a838004fd0c4e46e44ad3af6d146ad2f69967d3b",
+        "0008-pgrep-add-support-for-matching-against-UID-and-RUID.patch": "c43b6ede059656adb473481aff2aa29239d232b998f735302e97a324650e77a3",
+        "0009-properly-fix-wget-https-support.patch": "4be0a9d28acaa4c117c694a4816fad4a2d3f78e224676dfc2d1407d3ad0dc17a",
+        "0010-fsck-resolve-LABEL-.-UUID-.-spec-to-device.patch": "f45615c7a985b30465da5d93a3535404636f45a83cbeefafbd0bcb6b0c86371f",
+        "0011-nslookup-sanitize-all-printed-strings-with-printable.patch": "a1f28268047e9e268f9760f3f3c9bf53f41eb5a712e0922f105dd23b96c00dc7",
+        "0012-ash-exec-busybox.static.patch": "813555bb69bc9b97ff3d7ec14569eb2763ec16bfd9650bba5f1f08ba5cd4226c",
+        "0013-app-location-for-cpio-vi-and-lspci.patch": "7f083b5705dac1cfa80953e32e83aaa65e4234c41a59f1578bfc403a1abf4eed",
+        "0014-udhcpc-set-default-discover-retries-to-5.patch": "3e306b052a2df4134de61012de907893aebeb9cd107e9410e81770d60608c41d",
+        "0015-ping-make-ping-work-without-root-privileges.patch": "802827589eb1c04f634ba8f69158cf0ba87e41061935ba5047ccc8322bf20f41",
+        "0016-fbsplash-support-console-switching.patch": "4db1b0fe9178c1a04f8ea63a9915db86159120398e8bd619c0231afa303472d4",
+        "0017-fbsplash-support-image-and-bar-alignment-and-positio.patch": "d128fa633cfad0845d6bd5f0aee634ab9971b2edd6001ad91d99b3c1be8aee91",
+        "0018-depmod-support-generating-kmod-binary-index-files.patch": "6817e14f68dae612a91aa7d75e76b1212a5bba8e9cfdff11336e606bdeed98eb",
+        "0019-Add-flag-for-not-following-symlinks-when-recursing.patch": "a4f0e598874e0229071c6fe59380cd6c739d68ecbc74e1eef2de76e60ea49030",
+        "0020-udhcpc-Don-t-background-if-n-is-given.patch": "3cc2b21429514b57d75e66a48b6e4c2068c931f91e993e8625a8f22d04daad4b",
+        "0021-tests-fix-tarball-creation.patch": "dd4c10e0d2a1479d2367cf116e05bda09f0f2921636f65af99428d0cff542412",
+        "0022-tests-musl-doesn-t-seem-to-recognize-UTC0-as-a-timez.patch": "ab1f225416915acf048a2cce3571dbbe942ecd7b114492401b9e0634567e633a",
+        "0023-Hackfix-to-disable-HW-acceleration-for-MD5-SHA1-on-x.patch": "bb9858725f62c1aec9baeeace4a217a4a216ae8488a4a04e92fc225ef4f063c5",
+        "0024-umount-Implement-O-option-to-unmount-by-mount-option.patch": "fe1b1ed4983c26960bf9d88062e52f6f1f2735a54d15234361d2b2c53eef14ce",
+        "0025-find-fix-xdev-depth-and-delete.patch": "d88146dbec6996345b825805408a8c855e616decb4ad25555012b37d605c6b62",
+        "0026-awk.c-fix-CVE-2023-42366-bug-15874.patch": "34a52455ba3866c43d53558047fa40edba5118218930a3f860d1d343dc7d09a8",
+        "0027-awk-Mark-test-for-handling-of-start-of-word-pattern-.patch": "f478b2c38a12fad318b43839f4aa97c6116087d4c986ed6ce11320e19b8409c1",
+        "0028-od-Skip-od-B-on-big-endian.patch": "83483a14589224a6f7e7c03883abd8b54d68dc46f00628be59a61ecc68d79067",
+        "0029-ash-reject-unknown-long-options.patch": "4ed1b9592b75abb740878804dc8cc48cffc5e6da6cd6d4319a8c35082b6b1a77",
+        "0030-hexdump-Skip-a-single-test-on-big-endian-systems.patch": "a03e66c5768d4fa5acb2778943019c1ccc96c9f7f5b8b56206df917c9d28967c",
+        "0031-syslogd-fix-wrong-OPT_locallog-flag-detection.patch": "a4b8e95aefd53ac360bfc898f0f08ca7d86ef5178058a3499783a99e37247412",
+        "0032-lineedit-fix-some-tab-completions-written-to-stdout.patch": "032a2e416980a21a6dca1b702543b29b675a8ef843998d9c24d31eacb7fc27cb",
+        "0033-lineedit-use-stdout-for-shell-history-builtin.patch": "61265873d32d0d0b12c429a736de6c949f0dbcd434e1ead1765bf3fd19cfc084",
+        "0034-adduser-remove-preconfigured-GECOS-full-name-field.patch": "b1b62318d5b4550c2a4ae6cad74330bbb9159dacdd8f0617759311d9d977dbbf",
+        "0035-cpio-map-F-to-file-long-option.patch": "6a65af49b8497220eb8ef502167d76bf12a30f7cf1a12eb620041e1efd0747b5",
+        "APKBUILD": "209db7555b9b8a1e96268bb386524705b46ef7bfa5a37a1e3ec0230fd93c1d3f",
+        "acpid-poweroff.sh": "745a5f25dd586f7574f5867fdb3d9b0f7cda97224cadc7a178fc72e26b51b7e7",
+        "acpid.initd": "e9a57d04084733e20b57c4f17e94e8d277ef42f2836f33d96be1250e9672b2a8",
+        "acpid.logrotate": "d608a3b7715886b5735def0cc50a6359fd364fac2e0e0a459c588c04be471031",
+        "bbsuid.c": "99f6275a53a4005d8f03d87e5361699419b33a52b2b2e2fe1c45e90ab6d51f58",
+        "busybox-1.37.0.tar.bz2": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+        "busybox-extras.post-install": "d9fc2353305920237a46b75c8b184166e6a2f9b6aaba5c96ed80d5234534141c",
+        "busybox-extras.pre-deinstall": "921289ece87e6a645d15dcd7fea4cd96e3c1a3ad393f7a98f6cad03bb7266aea",
+        "busybox.post-install": "13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+        "busybox.post-upgrade": "3cf0a22d2d6c6ed34be6b77ed3973b7c0b7434525744026c0159f5a76f827f49",
+        "busybox.trigger": "c7840b111dd82669de2074ea3c7e345c063928db2bbff650a81289777b3ff98f",
+        "busyboxconfig": "65b29f6085cd79ab5f032d7e4299534a86c3efad240e78c16186a19bf847fcca",
+        "busyboxconfig-extras": "1d539797a78b17e815acb6afb97e8883fe65d0c094801395c014ac5f7b3a7e98",
+        "crond.confd": "d058d9ed0824f877b4e88158fe25d71ad76fca4b71542c4c6d7991ee2ecd20f8",
+        "crond.initd": "9c7955d5227326ea4a1e55c225606e34d148a831cca3e05b23ad5c58f525c8e0",
+        "dad.if-up": "2fd20d1bc67d9ee711990002b24f156635a73f56b8935b2f76592938817fa4e7",
+        "default.script": "c7b39bba4d7f1ce05dbdeba7d2fd97b96a8c3c0c1ebc0259f641fb8e1c3827d2",
+        "dnsd.initd": "4a2b86475c9a3e06729265093cfc71711575089472b68671fe59158999f829c3",
+        "httpd.confd": "7dfc9491d4ce0c25aa12785932bd83fc4ceba8c9ed58a5b0f0c4579e84c676ea",
+        "httpd.initd": "d29cd14891556fb491481f0e95721573b2ae30b3390b8076540b163c437a1b20",
+        "inetd.initd": "bc35f55a9cb9930f5ffbde4cd93037b29a384b155a45a9bd1e1c7ea0a9139138",
+        "klogd.confd": "f6cd63d6e5f384dcb01a4906c9a0b6c5923794380235dfe0d79b48a686b03c5d",
+        "klogd.initd": "855bf399d4c689dcb8c67a1062e02f1f925297eb18e7ac6942219ab84330a547",
+        "loadkmap.confd": "85de66e8a23c60061d8ddf20075ce89ae3cab368a4b995aa863a6e9ec552a0d0",
+        "loadkmap.initd": "7778397c308a89ab2b49e22be498051808ee97c2918afca6563638c0d9d6aae3",
+        "mdev.initd": "754d37775157f138ed8834e041765ee6aed3a14915a783be480d1f34a6d5783d",
+        "ntpd.confd": "4224e5c6b5ffeb815c15f3e9f17ddaa169d4e6b7da169dbd0939fe06dbe8914d",
+        "ntpd.initd": "7c64ee24b972bee7397407955198d3d336c71deb83a784c7e2656709802c0040",
+        "rdate.confd": "521f5171e20a353e68155620ce7c847c53dcfb7c45ab02d7566efd99cff2dbf2",
+        "rdate.initd": "0c6eb4dc269386472f475cf9c549ba53b73aa33f044fbfb3b6bc6dd2574bb341",
+        "securetty": "713fcea5109728883b9147e822429133fcc8b5e253afd3c2a197b10cd0bc3b4d",
+        "ssl_client.c": "f36fb83637a12fe0706f828a3e9a4181ac6ed452b59d5d30fcf4dbe1884b8aed",
+        "syslog.confd": "47b6e2ae625578903f8cf78410a981ab3103cb6de156a853034c57363bf39e0a",
+        "syslog.initd": "f5e471c5bf96a706655b043516403f7aabe2c893f9597e345aa625b6a6375a7f",
+        "udhcpc.conf": "5b372209e01cda07c87b8afa6d1ab3d7e8daf18a1f2332d744203a6dc289eb1a",
+        "udhcpd.initd": "5c2d05f2cb2a47847c345881ea41de15afe7d1c10f76f8e3cbbadeb0cba4dc50",
+        "watchdog.confd": "77f6f9069afdbb477a7e822aa2c7265d64fd22fdd9338bb3beb0cee901d202ce",
+        "watchdog.initd": "8bf9f4caa14f2e0a1ded5f76130bfec07c325e89045e5ba6fc10f890270b5752"
+      }
+    },
+    "v3.23/lz4-1.10.0-r0": {
+      "commit": "a886e2e46171e6d5991dc91c492ae748a83b40e4",
+      "files": {
+        "APKBUILD": "8ee90d625c0b4be0732750b7547f8d5f6d70023eb6a234f33665e3d10d26e7f9",
+        "lz4-1.10.0.tar.gz": "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b"
+      }
+    },
+    "v3.23/musl-1.2.5-r24": {
+      "commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "files": {
+        "0001-add-stub-for-pthread_mutexattr_setprioceiling.patch": "b2067680c66af9eb9f4fdc1fa5d9337a9fd62bdab2c437b416aa97d79eb884ee",
+        "APKBUILD": "f0002dae236af650ce9003f3c10176a98e8e88e7f2247f43fecef49ab3e4be0d",
+        "CVE-2025-26519.patch": "ab382da2bb5e1cc32d8904be28fb13f8ad3ce813967bd4bf7f5b1c6baee33e17",
+        "CVE-2026-107891.patch": "0cf0090ab433e8f9ed08ae03a0c93aff557c1d3e347260f62a61a10281f5333b",
+        "CVE-2026-40200.patch": "1ee29f64f9ca8e8ad7c349779d661ff6b52126a27575d3586981357a52c406fb",
+        "CVE-2026-6042.patch": "1d0be2e72b9d5bd16546b923aa8af861d271322f01644716a81823bec4065c99",
+        "LoongArch64-add-new-reloc-types-and-NT_LOONGARCH_HW_.patch": "8a9b516a62b5d7f2fd739ac4f67080a6a9137a1074429e23be5d5b69e5cc4280",
+        "__NR_riscv_hwprobe.patch": "8dc4d0771e915149a3b75205e4611f0093a57f1fe0f8365362c697dbec83655c",
+        "__stack_chk_fail_local.c": "299a7d75a09de3e2e11e7fb4acc3182e4a14e868093d2f30938fce9bfcff13da",
+        "backport-posix_getdents.patch": "b49cee4c3c095a30855d788cccb84436868e5c568f821967437c73004f330025",
+        "fix-loongarch64-zero-len-extcontext.patch": "92c8e965798ed516c15cb2a4e7c4ac45ec1eb68b6abff16c73adff2a3bae1b14",
+        "getconf.c": "d87d0cbb3690ae2c5d8cc218349fd8278b93855dd625deaf7ae50e320aad247c",
+        "getent.c": "a6171c2db641cdd99c164169d3c5c6ca323617483cedec4cbbe3eb39c5834df0",
+        "handle-aux-at_base.patch": "2a65e03b94217063d72fe998e5fb2e25cd01716078a3ba1b0ab574ab205111e6",
+        "iconv.c": "f79a2930a2e5bb0624321589edf8b889d1e9b603e01e6b7ae214616605b3fdd7",
+        "isatty-glibc-align.patch": "1321d542b40921a4c248bb2d15dbd03fcbbf008c8725eb2043d3cab62faeba48",
+        "ldconfig": "7065021e04a5060957b5c6907af671a7028230d91927fb0c25892cadd9312b7c",
+        "ldso-fix-non-functional-fix-to-early-dynamic-PAGE_SI.patch": "7f5806124d4a89536e53a07bfe95fcd0a8f1b7a27fc0dfc89c78c724dea1c924",
+        "loongarch64-Add-lsx-and-lasx-vector-structure-defini.patch": "28efacd507c01b89e1725ed33723f3f9fdfe6cb83eb78ffea1e2acb7fda8a52c",
+        "loongarch64-add-TLSDESC-support.patch": "1efb4604e0b28b84e10faf37d17bad448510e73f6a3db89c8be47d38b9e85138",
+        "loongarch64-add-bits-hwcap.h.patch": "8849080b49dff046b1f29db24e54ffe6262b5884078091994db77efdafca2505",
+        "loongarch64-add-fpu-and-simd-context-to-signal.h.patch": "d73f85a90fe52930dd8b5d16cb7f3369a994918c0e41ae3c3dc9a25df4b45099",
+        "musl-1.2.5.tar.gz": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+        "s390x-dont-allow-br-r0-in-crtjmp.patch": "3568d09f086e1d8957542d195e7a5f14d17ae8805e4d793fd30a3b331eafe537",
+        "stdio-skip-empty-iovec-when-buffering-is-disabled.patch": "7b405d6faf271cf13b415bc9688c1fbd728510fdef25d134fbd4a1b93db83e18"
+      }
+    },
+    "v3.23/readline-8.3.1-r0": {
+      "commit": "1d76ecdcac4abea004f7946038405cdb8b214522",
+      "files": {
+        "APKBUILD": "ca182070cb0cc4f4519c501af923be69f1443d042bedad98d0ab80a7677a7cd1",
+        "display-null-prompt.patch": "30e02f4427f7c8df6c266714102181d4acd9d98f7f8e28945dd26b1823971968",
+        "fix-ncurses-underlinking.patch": "4f004abcc9193aea80b4415918120e9dd830c2de99c91bc6a8fd829213df1af0",
+        "inputrc": "1372f6d69c3638d63724c6daecf339c82bb9520a77ead2d497cb66e7114e62bb",
+        "readline-8.3.tar.gz": "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
+        "readline83-001.patch": "21f0a03106dbe697337cd25c70eb0edbaa2bdb6d595b45f83285cdd35bac84de"
+      }
+    },
+    "v3.23/zstd-1.6.0-r1": {
+      "commit": "7977bff716a0f7cf852fc81277b36d6e6e8d47b3",
+      "files": {
+        "APKBUILD": "418873670324cb2f912852991888a3b834d2cd3717050d9a861b1ce3ec9e28b4",
+        "fix-32bit-multithread-tests_patch": "8811df81d040f18c4e38622932327804e2268890d47ff7d95dc365a21dcde54c",
+        "zstd-1.6.0.tar.gz": "289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e"
+      }
+    },
     "v3.24/busybox-1.37.0-r32": {
       "commit": "b52cea3aa8201f39769a614bd1a3d422eafc8a1c",
       "files": {
@@ -574,6 +1126,139 @@
     }
   },
   "licenses": {
+    "v3.23/busybox-1.37.0-r31": {
+      "commit": "8c52e01869b07e2731a88b5744d52829974d0fe9",
+      "files": {
+        "busybox-1.37.0/LICENSE": "bbfc9843646d483c334664f651c208b9839626891d8f17604db2146962f43548"
+      }
+    },
+    "v3.23/krb5-1.22.3-r0": {
+      "commit": "2cb5928755d78bc5381941f16adedf76bfbcde96",
+      "files": {
+        "krb5-1.22.3/NOTICE": "a11085f3471c71bead67a61038d45cb60b306434ccaaaeef2f59ffb4b474077e",
+        "krb5-1.22.3/doc/copyright.rst": "5f0bdbe8d98be3b73752e48b0f1deb57e0573926c6d7d55a44de2b4ac2c181c8",
+        "krb5-1.22.3/doc/notice.rst": "8174f89fd792b92bb75d3d9c1bdddbb1689f8f6b8709c21dc1d08952e24d49e6"
+      }
+    },
+    "v3.23/libxml2-2.13.9-r2": {
+      "commit": "0a3b06bd3e73ef654de3690368854646d50dc466",
+      "files": {
+        "libxml2-2.13.9/Copyright": "c99aae1afe013e50b8b3701e089222b351258043c3025b64053a233fd25b4be7"
+      }
+    },
+    "v3.23/libxslt-1.1.43-r4": {
+      "commit": "8b367fdee54989e3f08a4ce2153d3ad2d25ce42b",
+      "files": {
+        "libxslt-1.1.43/Copyright": "7e48e290b6bfccc2ec1b297023a1d77f2fd87417f71fbb9f50aabef40a851819"
+      }
+    },
+    "v3.23/lz4-1.10.0-r0": {
+      "commit": "a886e2e46171e6d5991dc91c492ae748a83b40e4",
+      "files": {
+        "lz4-1.10.0/LICENSE": "4bc9c403f6b679cc076dee210e0e21c27b4e8f6d3fb43d85364c76657bfaaac5",
+        "lz4-1.10.0/contrib/debian/copyright": "4f6ef9d0e844bf432d6a0abb2623f5a61175ae40f7f0e3665490311d89e3af87",
+        "lz4-1.10.0/contrib/djgpp/LICENSE": "d011d1e02cb32b71c1ce2922ab41a2e2ad30f4ecf8de22c078d53618205abc05",
+        "lz4-1.10.0/examples/COPYING": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3",
+        "lz4-1.10.0/lib/LICENSE": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+        "lz4-1.10.0/programs/COPYING": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3",
+        "lz4-1.10.0/tests/COPYING": "609b910ef05c9c855ecc1da155a36ed0f57514eac452cf93446530b5ea4b3bc3"
+      }
+    },
+    "v3.23/musl-1.2.5-r24": {
+      "commit": "fd05fc094264bce4fb76efc6c7f61ba4abfcb609",
+      "files": {
+        "musl-1.2.5/COPYRIGHT": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+      }
+    },
+    "v3.23/ncurses-6.5_p20251123-r0": {
+      "commit": "f7479f62dcb52ace52d99650c80de275010ec3ac",
+      "files": {
+        "ncurses-6.5-20251123/COPYING": "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226",
+        "ncurses-6.5-20251123/package/debian-mingw/copyright": "0371fd27cc0e7613c6abbf0aed476934ddb0948d9d360b3e5f9424202d6ff1ee",
+        "ncurses-6.5-20251123/package/debian-mingw64/copyright": "0371fd27cc0e7613c6abbf0aed476934ddb0948d9d360b3e5f9424202d6ff1ee",
+        "ncurses-6.5-20251123/package/debian/copyright": "0371fd27cc0e7613c6abbf0aed476934ddb0948d9d360b3e5f9424202d6ff1ee"
+      }
+    },
+    "v3.23/openssl-3.5.10-r0": {
+      "commit": "ca300c84a591f8d66fcc58f99b6d72beb42b04c7",
+      "files": {
+        "openssl-3.5.10/LICENSE.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+      }
+    },
+    "v3.23/postgresql-common-1.2-r2": {
+      "commit": "730f2f5bdc97be98b2beee33f55134c622e6189c",
+      "files": {
+        "APKBUILD": "a47948329d3f08d08706a2da7f1978b597979992b67efdda2db0e45f525fbdbe",
+        "pg_versions": "605bcf560e9b016c25c0c4c49cf994eb31bc599f42a7d4b82d1ce0e006f2140a",
+        "postgresql-common.pre-deinstall": "7b94c64e459a8b8729e5378c8d3942caf616eb5b0cdf66f4a2f71b9e2f27e60c",
+        "postgresql-common.pre-install": "77fc6b379fb16e54ce33763a5c68a652b3c0aa1d9c56307735afefd748990683",
+        "postgresql-common.trigger": "e3aeb0ff9a67c4b61a0f4607acf3d814424f0b3a8137ec29be22c96c3e7e4c15",
+        "postgresql.confd": "e0ff9a8cd295385cb5e659746b667850f6b1010654e7b87435cb65c87b8450b7",
+        "postgresql.initd": "bbdf301acda274a4106509137cd0e3d56fb98b1f55fd7c09243ad162a5a9ce22"
+      }
+    },
+    "v3.23/postgresql16-16.16-r0": {
+      "commit": "859fa0795e895af033fab32094a83301f2b4d8ff",
+      "files": {
+        "postgresql-16.16/COPYRIGHT": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
+      }
+    },
+    "v3.23/postgresql18-18.7-r0": {
+      "commit": "59a1f1d230675807d5a95a0c1e57ba5d640ba039",
+      "files": {
+        "postgresql-18.7/COPYRIGHT": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
+      }
+    },
+    "v3.23/readline-8.3.1-r0": {
+      "commit": "1d76ecdcac4abea004f7946038405cdb8b214522",
+      "files": {
+        "readline-8.3/COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    "v3.23/su-exec-0.3-r0": {
+      "commit": "3fd3d4a8594debe3a34527c531dec7c791bc0ec9",
+      "files": {
+        "su-exec-0.3/LICENSE": "a0f3f75e286f08be153fd2b7a91788f0bbcd7d5155a40cdca6952742c293fb14"
+      }
+    },
+    "v3.23/util-linux-2.41.6-r1": {
+      "commit": "96f05433b217acf92bee031df551b10d8b3a1ec2",
+      "files": {
+        "util-linux-2.41.6/COPYING": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.BSD-2-Clause": "527f738966ca396cd5a68c1509390de2a780c6b614d9ee57f7544a6161938ed1",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.BSD-3-Clause": "9b718a9460fed5952466421235bc79eb49d4e9eacc920d7a9dd6285ab8fd6c6d",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.BSD-4-Clause-UC": "ba7640f00d93e72e92b94b9d71f25ec53bac2f1682f5c4adcccb0018359f60f8",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.EUPL-1.2": "6fc9e709ccbfe0d77fbffa2427a983282be2eb88e47b1cdb49f21a83b4d1e665",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.GPL-2.0-only": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.GPL-2.0-or-later": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.GPL-3.0-or-later": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.ISC": "e53348ce276358e9997014071c5294b36a18c4b34f32f00ee57b9acce0aafd63",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.LGPL-2.1-or-later": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "util-linux-2.41.6/Documentation/licenses/COPYING.MIT": "8555341619542abb48c102afd954e42d4478e5be16ad3d5af7b0ff71009e7348",
+        "util-linux-2.41.6/libblkid/COPYING": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1",
+        "util-linux-2.41.6/libfdisk/COPYING": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1",
+        "util-linux-2.41.6/liblastlog2/COPYING": "d0a359f02d74adc85263c88a1f2e9911e96619fef67067e832ef7936b0606863",
+        "util-linux-2.41.6/libmount/COPYING": "5f12c2408a84be40fbff8ad7e281aa4e884fb92ee3f9a61aedf886a9503d3500",
+        "util-linux-2.41.6/libsmartcols/COPYING": "f03b01c1251bc3bfee959aea99ed7906a0b08a2ff132d55a1ece18ee573a52a1",
+        "util-linux-2.41.6/libuuid/COPYING": "5068749ee9c2f2c545af4a4de9fde3c39dc8d90af47cc0b3a42700116f9b7e71",
+        "util-linux-2.41.6/pam_lastlog2/COPYING": "d0a359f02d74adc85263c88a1f2e9911e96619fef67067e832ef7936b0606863"
+      }
+    },
+    "v3.23/zlib-1.4-r0": {
+      "commit": "0436c6d655a04cbfd7987202a970f5aa7870a901",
+      "files": {
+        "zlib-1.4/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+        "zlib-1.4/contrib/dotzlib/LICENSE_1_0.txt": "36266a8fd073568394cb81cdb2b124f7fdae2c64c1a7ed09db34b4d22efa2951",
+        "zlib-1.4/contrib/minizip/LICENSE.Info-Zip": "fc686023047ce5ce3a18a9b8a777156f0e475929d3de06bac279f3c025d2b2ca"
+      }
+    },
+    "v3.23/zstd-1.6.0-r1": {
+      "commit": "7977bff716a0f7cf852fc81277b36d6e6e8d47b3",
+      "files": {
+        "zstd-1.6.0/COPYING": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
+        "zstd-1.6.0/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+      }
+    },
     "v3.24/brotli-1.2.1-r0": {
       "commit": "8313352127992a9d82e2c2024494f6c38a4dffb4",
       "files": {
