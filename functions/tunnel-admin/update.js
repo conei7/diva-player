@@ -42,9 +42,6 @@ export async function onRequest({ request, env }) {
   const authorization = request.headers.get('authorization');
   if (!env.TUNNEL_SYNC_TOKEN || authorization !== `Bearer ${env.TUNNEL_SYNC_TOKEN}`) return unauthorized();
 
-  if ((env.DIVA_API_ORIGIN_MODE || 'quick').trim().toLowerCase() === 'named') {
-    return Response.json({ error: 'quick tunnel synchronization is disabled' }, { status: 410 });
-  }
   if (!env.TUNNEL_ORIGIN_PROOF_KEY) {
     return Response.json({ error: 'tunnel origin proof is not configured' }, { status: 503 });
   }

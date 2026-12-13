@@ -78,93 +78,26 @@ try {
   assert.equal(missingProxyKey.status, 503);
   assert.equal(calls.length, 1, 'An unauthenticated Pages proxy must fail closed.');
 
-  const namedRequest = new Request('https://diva-player.pages.dev/backend-api/api/health?full=1', {
+  const spoofedAccessRequest = new Request('https://diva-player.pages.dev/backend-api/api/health?full=1', {
     headers: {
       'cf-access-client-id': 'attacker-id',
       'cf-access-client-secret': 'attacker-secret',
     },
   });
-  const namedResponse = await proxyBackend({
-    request: namedRequest,
-    env: {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://api-origin.example.net',
-      CF_ACCESS_CLIENT_ID: 'pages-client-id',
-      CF_ACCESS_CLIENT_SECRET: 'pages-client-secret',
-      PAGES_PROXY_KEY: 'test-proxy-key',
-    },
-  });
-  assert.equal(namedResponse.status, 200);
-  assert.equal(calls[1].target, 'https://api-origin.example.net/api/health?full=1');
-  assert.equal(calls[1].init.headers.get('cf-access-client-id'), 'pages-client-id');
-  assert.equal(calls[1].init.headers.get('cf-access-client-secret'), 'pages-client-secret');
-  assert(calls[1].init.signal instanceof AbortSignal);
-  assert.notEqual(calls[1].init.signal, namedRequest.signal);
-  assert.equal(namedResponse.headers.get('x-diva-origin-role'), 'primary');
-  assert.equal(namedResponse.headers.get('x-diva-standby-state'), 'missing');
+  const spoofedAccessResponse = await proxyBackend({ request: spoofedAccessRequest, env });
+  assert.equal(spoofedAccessResponse.status, 200);
+  assert.equal(calls[1].target, 'https://stable-test.trycloudflare.com/backend-api/api/health?full=1');
+  assert.equal(calls[1].init.headers.get('cf-access-client-id'), null);
+  assert.equal(calls[1].init.headers.get('cf-access-client-secret'), null);
 
-  const doubleSlashRequest = new Request(
-    'https://diva-player.pages.dev/backend-api//attacker.example/steal?x=1',
-  );
-  const doubleSlashResponse = await proxyBackend({
-    request: doubleSlashRequest,
-    env: {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://api-origin.example.net',
-      CF_ACCESS_CLIENT_ID: 'pages-client-id',
-      CF_ACCESS_CLIENT_SECRET: 'pages-client-secret',
-      PAGES_PROXY_KEY: 'test-proxy-key',
-    },
+  // The Named Tunnel mode was removed on 2026-12-13. A leftover setting must not change routing.
+  const leftoverModeResponse = await proxyBackend({
+    request: new Request('https://diva-player.pages.dev/backend-api/api/health'),
+    env: { ...env, DIVA_API_ORIGIN_MODE: 'named', DIVA_NAMED_TUNNEL_ORIGIN: 'https://api-origin.example.net' },
   });
-  assert.equal(doubleSlashResponse.status, 200);
-  assert.equal(new URL(calls[2].target).origin, 'https://api-origin.example.net');
-  assert.equal(new URL(calls[2].target).pathname, '//attacker.example/steal');
-
-  for (const invalidNamedEnv of [
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'http://api-origin.example.net',
-      CF_ACCESS_CLIENT_ID: 'id',
-      CF_ACCESS_CLIENT_SECRET: 'secret',
-    },
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://diva-player.pages.dev',
-      CF_ACCESS_CLIENT_ID: 'id',
-      CF_ACCESS_CLIENT_SECRET: 'secret',
-    },
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://other-project.pages.dev',
-      CF_ACCESS_CLIENT_ID: 'id',
-      CF_ACCESS_CLIENT_SECRET: 'secret',
-    },
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://diva-player.pages.dev.',
-      CF_ACCESS_CLIENT_ID: 'id',
-      CF_ACCESS_CLIENT_SECRET: 'secret',
-    },
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://127.0.0.1',
-      CF_ACCESS_CLIENT_ID: 'id',
-      CF_ACCESS_CLIENT_SECRET: 'secret',
-    },
-    {
-      DIVA_API_ORIGIN_MODE: 'named',
-      DIVA_NAMED_TUNNEL_ORIGIN: 'https://api-origin.example.net',
-      CF_ACCESS_CLIENT_ID: 'id',
-    },
-    { DIVA_API_ORIGIN_MODE: 'unexpected' },
-  ]) {
-    const response = await proxyBackend({
-      request: new Request('https://diva-player.pages.dev/backend-api/api/health'),
-      env: { ...invalidNamedEnv, PAGES_PROXY_KEY: 'test-proxy-key' },
-    });
-    assert.equal(response.status, 503);
-  }
-  assert.equal(calls.length, 3, 'Invalid named tunnel settings must never be fetched.');
+  assert.equal(leftoverModeResponse.status, 200);
+  assert.equal(calls[2].target, 'https://stable-test.trycloudflare.com/backend-api/api/health');
+  assert.equal(calls.length, 3);
 
   const invidiousResponse = await proxyInvidious({
     request: new Request('https://diva-player.pages.dev/invidious-api/api/v1/playlists/PL123456?page=1'),
@@ -343,16 +276,6 @@ try {
     env: updateEnv,
   });
   assert.equal(invalidProof.status, 401);
-
-  const disabledUpdate = await updateTunnel({
-    request: new Request('https://diva-player.pages.dev/tunnel-admin/update', {
-      method: 'POST',
-      headers: { authorization: 'Bearer test-secret', 'content-type': 'application/json' },
-      body: JSON.stringify({ tunnelUrl, timestamp, proof }),
-    }),
-    env: { ...updateEnv, DIVA_API_ORIGIN_MODE: 'named' },
-  });
-  assert.equal(disabledUpdate.status, 410);
 
   const standbyUrl = 'https://standby-origin.trycloudflare.com';
   const standbyProof = createHmac('sha256', proofKey)

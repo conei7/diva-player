@@ -10,7 +10,8 @@ namespace VocadbRecommender.Tests;
 /// <summary>
 /// Runs the weekly and surge rankings over a small view history and checks
 /// the numbers they report. Fixture songs use IDs 9007000xx, which no other
-/// test inserts. No other test writes view history, so the fixture's newest
+/// test inserts. The only other view history comes from ViewHistoryLiveTests,
+/// which writes older samples and deletes them, so the fixture's newest
 /// sample is the ranking's watermark. Niconico counts stay zero, so the
 /// platform weight never changes a number.
 /// </summary>

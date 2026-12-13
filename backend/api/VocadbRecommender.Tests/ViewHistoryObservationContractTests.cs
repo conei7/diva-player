@@ -1,5 +1,9 @@
 namespace VocadbRecommender.Tests;
 
+/// <summary>
+/// The migration that added the observed flags is pinned by hash, so its text
+/// never changes. ViewHistoryLiveTests checks what history reports from them.
+/// </summary>
 public sealed class ViewHistoryObservationContractTests
 {
     private static string RepositoryRoot()
@@ -26,35 +30,5 @@ public sealed class ViewHistoryObservationContractTests
         Assert.Contains("youtube_views > 0", migration);
         Assert.Contains("youtube_observed BOOLEAN NOT NULL DEFAULT FALSE", schema);
         Assert.Contains("nico_observed    BOOLEAN NOT NULL DEFAULT FALSE", schema);
-    }
-
-    [Fact]
-    public void HistoryAndRankingUseFlagsRunningMaximaAndJapanDates()
-    {
-        var source = DbServiceSource.Read();
-
-        Assert.Contains("CASE WHEN h.youtube_observed THEN h.youtube_views END", source);
-        Assert.Contains("CASE WHEN h.nico_observed THEN h.nico_views END", source);
-        Assert.Contains("ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW", source);
-        Assert.DoesNotContain("NULLIF(h.youtube_views, 0)", source);
-        Assert.DoesNotContain("NULLIF(h.nico_views, 0)", source);
-    }
-
-    [Fact]
-    public void AllHistoryDatesUseTheSameConversionForBothPostgresTimestampTypes()
-    {
-        var source = DbServiceSource.Read();
-        var conversion = Services.DbService.ViewHistoryJapanTimestampSql("h.recorded_at");
-
-        Assert.Contains("pg_typeof(h.recorded_at) = 'timestamp without time zone'::regtype", conversion);
-        Assert.Contains("THEN h.recorded_at::timestamp AT TIME ZONE 'UTC'", conversion);
-        Assert.Contains("ELSE h.recorded_at::timestamptz", conversion);
-        Assert.Contains("END AT TIME ZONE 'Asia/Tokyo'", conversion);
-        Assert.Contains("SELECT {ViewHistoryJapanTimestampSql(\"recorded_at\")}::date", source);
-        Assert.Contains("ViewHistoryJapanTimestampSql(\"h.recorded_at\")", source);
-        Assert.Contains("date_trunc('week', {japanTimestamp})::date", source);
-        Assert.Contains("date_trunc('month', {japanTimestamp})::date", source);
-        Assert.Contains("ViewHistoryJapanTimestampSql(\"(l.latest_at - (@days::int * interval '1 day'))\")", source);
-        Assert.Contains("SELECT {baselineJapanTimestamp}::date", source);
     }
 }

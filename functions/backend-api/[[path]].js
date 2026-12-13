@@ -10,35 +10,6 @@ function configurationError(message) {
   return Response.json({ error: message }, { status: 503 });
 }
 
-function parseNamedOrigin(value, incomingHostname) {
-  if (typeof value !== 'string' || value.trim() === '') return null;
-
-  try {
-    const origin = new URL(value.trim());
-    const hostname = origin.hostname.toLowerCase();
-    const isIpLiteral = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
-    if (
-      origin.protocol !== 'https:'
-      || origin.username
-      || origin.password
-      || origin.pathname !== '/'
-      || origin.search
-      || origin.hash
-      || hostname === incomingHostname.toLowerCase()
-      || hostname === 'localhost'
-      || hostname.endsWith('.localhost')
-      || hostname === 'pages.dev'
-      || hostname.endsWith('.pages.dev')
-      || hostname.endsWith('.')
-      || isIpLiteral
-      || QUICK_TUNNEL_PATTERN.test(origin.origin)
-    ) return null;
-    return origin.origin;
-  } catch {
-    return null;
-  }
-}
-
 async function readTunnelRecord(kv, key) {
   if (!kv) return { value: null, metadata: null };
   if (typeof kv.getWithMetadata === 'function') {
@@ -54,21 +25,7 @@ async function readTunnelRecord(kv, key) {
   };
 }
 
-async function resolveOrigin(env, incoming) {
-  const mode = (env.DIVA_API_ORIGIN_MODE || 'quick').trim().toLowerCase();
-  if (mode === 'named') {
-    const origin = parseNamedOrigin(env.DIVA_NAMED_TUNNEL_ORIGIN, incoming.hostname);
-    if (!origin) return { error: 'named tunnel origin is not configured safely' };
-    if (!env.CF_ACCESS_CLIENT_ID || !env.CF_ACCESS_CLIENT_SECRET) {
-      return { error: 'named tunnel access credentials are not configured' };
-    }
-    return {
-      mode,
-      origin,
-    };
-  }
-
-  if (mode !== 'quick') return { error: 'unsupported API origin mode' };
+async function resolveOrigin(env) {
   const [configuredPrimary, legacyPrimary] = await Promise.all([
     readTunnelRecord(env.TUNNEL_CONFIG, PRIMARY_TUNNEL_KEY),
     readTunnelRecord(env.TUNNEL_CONFIG, LEGACY_TUNNEL_KEY),
@@ -77,23 +34,17 @@ async function resolveOrigin(env, incoming) {
   if (!primary || !QUICK_TUNNEL_PATTERN.test(primary)) {
     return { error: 'SBC tunnel is not registered' };
   }
-  return {
-    mode,
-    origin: primary,
-  };
+  return { origin: primary };
 }
 
-function buildTarget(origin, mode, incoming) {
-  const upstreamPath = mode === 'named'
-    ? incoming.pathname.replace(/^\/backend-api(?=\/|$)/, '') || '/'
-    : incoming.pathname;
+function buildTarget(origin, incoming) {
   const target = new URL(origin);
-  target.pathname = upstreamPath;
+  target.pathname = incoming.pathname;
   target.search = incoming.search;
   return target;
 }
 
-function proxyHeaders(request, env, mode) {
+function proxyHeaders(request, env) {
   const headers = new Headers(request.headers);
   headers.delete('host');
   headers.delete('x-diva-client-key');
@@ -109,10 +60,6 @@ function proxyHeaders(request, env, mode) {
   headers.set('x-diva-pages-proxy', '1');
   headers.delete('x-diva-pages-proxy-key');
   headers.set('x-diva-pages-proxy-key', env.PAGES_PROXY_KEY);
-  if (mode === 'named') {
-    headers.set('cf-access-client-id', env.CF_ACCESS_CLIENT_ID);
-    headers.set('cf-access-client-secret', env.CF_ACCESS_CLIENT_SECRET);
-  }
   return headers;
 }
 
@@ -195,11 +142,11 @@ export async function onRequest({ request, env, waitUntil }) {
     if (cached) return withEdgeStatus(cached, 'hit');
   }
 
-  const resolved = await resolveOrigin(env, incoming);
+  const resolved = await resolveOrigin(env);
   if (resolved.error) return configurationError(resolved.error);
 
-  const headers = proxyHeaders(request, env, resolved.mode);
-  const response = await fetchOrigin(buildTarget(resolved.origin, resolved.mode, incoming), {
+  const headers = proxyHeaders(request, env);
+  const response = await fetchOrigin(buildTarget(resolved.origin, incoming), {
     method: request.method,
     headers,
     body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
