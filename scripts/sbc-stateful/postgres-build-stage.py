@@ -143,6 +143,12 @@ def run(args, timeout=300, **kwargs):
                                    **kwargs).strip()
 
 
+def classic_builder_env():
+    # The rolling builds Web, API and gateway with BuildKit through the buildx plugin. The stateful
+    # images stay on the classic builder, which also builds the audit stages before the target.
+    return {**os.environ, 'DOCKER_BUILDKIT': '0'}
+
+
 def sha_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -217,7 +223,8 @@ def build(component, df, schema, bundle, md):
                  '--build-arg', 'DIVA_POSTGRES_MIGRATE_BUILD_TIMESTAMP=' + now()]
     args += ['-t', tag, str(STAGE / 'source' / context)]
     with (STAGE / (component + '-build.log')).open('x') as log:
-        subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=5400, cwd=STAGE)
+        subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=5400, cwd=STAGE,
+                       env=classic_builder_env())
     image_id = (STAGE / (component + '-image-id')).read_text().strip()
     require(image(tag)['Id'] == image_id, 'Candidate tag does not bind the built image')
     return image_id

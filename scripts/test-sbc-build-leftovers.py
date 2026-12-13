@@ -39,12 +39,17 @@ class FakeDocker:
         self.used = set(used)
         self.refuse = set(refuse)
         self.calls = []
+        self.cache_output = 'Deleted build cache objects:\nabc\n\nTotal:\t1.5GB\n'
 
     def children(self, identity):
         return [item for item in self.images.values() if item['Parent'] == identity]
 
-    def __call__(self, *args):
+    def __call__(self, *args, timeout=None):
         self.calls.append(args)
+        if args[:2] == ('builder', 'prune'):
+            if isinstance(self.cache_output, Exception):
+                raise self.cache_output
+            return self.cache_output
         if '-f' in args or '--force' in args:
             raise AssertionError('removal must never force')
         if args[:2] == ('image', 'ls'):
@@ -166,10 +171,10 @@ class RetireTests(unittest.TestCase):
         fake = FakeDocker([image(1)])
         original = fake.__call__
 
-        def tag_first(*args):
+        def tag_first(*args, **kwargs):
             if args[:4] == ('image', 'inspect', '--format', '{{json .RepoTags}}'):
                 fake.images[args[4]]['RepoTags'] = ['diva-player-web:rollback-x']
-            return original(*args)
+            return original(*args, **kwargs)
         with tempfile.TemporaryDirectory() as temp, patch.object(leftovers, 'docker', tag_first):
             receipt = leftovers.retire(Path(temp).resolve(), now=lambda: NOW)
         self.assertEqual(receipt['removed'], [])
@@ -184,6 +189,33 @@ class RetireTests(unittest.TestCase):
             receipt = leftovers.retire(root, now=lambda: NOW)
         self.assertEqual([row['id'] for row in receipt['removed']], [image_id(2)])
         self.assertIn(image_id(1), fake.images)
+
+    def test_build_cache_older_than_three_days_is_dropped_after_the_images(self):
+        fake = FakeDocker([image(1)])
+        with tempfile.TemporaryDirectory() as temp, patch.object(leftovers, 'docker', fake):
+            root = Path(temp).resolve()
+            receipt = leftovers.retire(root, now=lambda: NOW)
+            stored = json.loads((root / 'build-leftover-retention.json').read_text())
+        prune = ('builder', 'prune', '--force', '--filter', 'until=72h')
+        self.assertEqual(fake.calls.count(prune), 1)
+        self.assertGreater(fake.calls.index(prune), fake.calls.index(('image', 'rm', image_id(1))))
+        self.assertEqual(receipt['buildCache'], {'status': 'pruned', 'reclaimed': '1.5GB'})
+        self.assertEqual(stored['buildCache'], receipt['buildCache'])
+
+    def test_classic_cli_total_line_is_read(self):
+        fake = FakeDocker([])
+        fake.cache_output = 'Deleted build cache objects:\nabc\n\nTotal reclaimed space: 12MB\n'
+        with patch.object(leftovers, 'docker', fake):
+            self.assertEqual(leftovers.prune_build_cache(), {'status': 'pruned', 'reclaimed': '12MB'})
+
+    def test_build_cache_failure_is_deferred_and_the_images_still_count(self):
+        fake = FakeDocker([image(1)])
+        fake.cache_output = subprocess.TimeoutExpired(['docker', 'builder', 'prune'], 600)
+        with tempfile.TemporaryDirectory() as temp, patch.object(leftovers, 'docker', fake):
+            receipt = leftovers.retire(Path(temp).resolve(), now=lambda: NOW)
+        self.assertEqual(receipt['status'], 'success')
+        self.assertEqual(receipt['buildCache'], {'status': 'deferred-TimeoutExpired'})
+        self.assertEqual([row['id'] for row in receipt['removed']], [image_id(1)])
 
 
 class WiringTests(unittest.TestCase):

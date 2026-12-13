@@ -345,6 +345,18 @@ if [ "$1" = "info" ]; then
     exit 0
 fi
 
+if [ "$1" = "buildx" ] && [ "__DOLLAR__{2:-}" = "version" ]; then
+    case "__DOLLAR__{FAKE_FAIL_STAGE:-}" in
+        platform_buildx_missing)
+            printf '%s\n' "docker: unknown command: docker buildx" >&2
+            exit 1
+            ;;
+        platform_buildx_unknown) printf '%s\n' 'buildx 0.0.0' ;;
+        *) printf '%s\n' 'github.com/docker/buildx v0.37.1 0123456789abcdef' ;;
+    esac
+    exit 0
+fi
+
 if [ "$1" = "inspect" ]; then
     shift
     format=""
@@ -2016,6 +2028,42 @@ async function testDockerPlatformPreflightFailureCleanup() {
   }
 }
 
+async function testBuildxPreflightFailureCleanup() {
+  for (const failStage of ['platform_buildx_missing', 'platform_buildx_unknown']) {
+    const name = `buildx-preflight-${failStage}`;
+    const scenario = await createScenario(name);
+    try {
+      const result = executeScenario(scenario, name, {
+        failStage,
+        environment: { DIVA_DEPLOY_TEST_PLATFORM_PROBE: 'native' },
+      });
+      assert.equal(result.error, undefined, `${name} failed to execute`);
+      assert.notEqual(result.status, 0, `${name} unexpectedly passed`);
+      assert.match(result.stderr, /Docker buildx plugin is missing; install docker-buildx-plugin before the rolling/u);
+      const state = await readDeploymentState(scenario.deploymentState);
+      assert.match(state, /failure=Docker buildx plugin is missing/u);
+      assert.match(state, /deployment\.status=failed/u);
+      assert.doesNotMatch(state, /daemon_mutation\./u);
+      assert.doesNotMatch(state, /deployment\.interlock/u);
+      const dockerLog = await readFile(join(scenario.fakeState, 'docker.log'), 'utf8');
+      assert.deepEqual(
+        dockerLog.trim().split('\n').map(line => line.split('|', 1)[0]),
+        [
+          'context show',
+          'context inspect --format {{.Endpoints.docker.Host}} default',
+          'info --format {{.OSType}}/{{.Architecture}}',
+          'buildx version',
+        ],
+      );
+      const deploymentEntries = await readdir(scenario.deploymentState, { withFileTypes: true });
+      assert.ok(!deploymentEntries.some(entry => entry.name === 'deploy.lock'));
+      assert.ok(!deploymentEntries.some(entry => entry.name === 'rolling-deployment-active'));
+    } finally {
+      await rm(scenario.root, { recursive: true, force: true });
+    }
+  }
+}
+
 function testTrivyAndExactImageContract() {
   assert.match(
     deploymentSource,
@@ -2877,6 +2925,12 @@ if (process.env.DIVA_ROLLING_TEST_ONLY === 'private-runtime') {
   console.log('PASS private tmpfs runtime signal cleanup and exact journal/lock release');
   process.exit(0);
 }
+if (process.env.DIVA_ROLLING_TEST_ONLY === 'platform') {
+  await testDockerPlatformPreflightFailureCleanup();
+  await testBuildxPreflightFailureCleanup();
+  console.log('PASS rolling Docker platform and buildx preflight');
+  process.exit(0);
+}
 if (process.env.DIVA_ROLLING_TEST_ONLY === 'image-contract') {
   testTrivyAndExactImageContract();
   console.log('PASS rolling Trivy and exact image contract');
@@ -3242,6 +3296,7 @@ await testGatewayAndRouteIdentitySwapsFailClosed();
 await testNormalCandidatePlatformFailsClosed();
 await testPrivateRuntimeSignalCleanup();
 await testDockerPlatformPreflightFailureCleanup();
+await testBuildxPreflightFailureCleanup();
 testTrivyAndExactImageContract();
 await testCandidateScanBatchTimestampContract();
 await testCandidateTrivyScanFailsClosed();

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Remove old untagged DIVA build leftovers; default is dry-run.
+"""Remove old DIVA build leftovers; default is dry-run.
 
-The SBC builds the Web, API and gateway images with the classic builder, which
-keeps every build stage as an untagged image. Each rolling left 2-3 GB behind.
-Those three Dockerfiles label every stage com.diva.player.build. An image is
+Until 2026-12 the SBC built the Web, API and gateway images with the classic
+builder, which keeps every build stage as an untagged image. Each rolling left
+2-3 GB behind. Those three Dockerfiles label every stage com.diva.player.build. An image is
 removed only when it carries that label, has no tag, is older than the
 retention window, is not used by any container, and is not named in the state
 of a recent finished deployment or of any deployment that did not finish
@@ -12,6 +12,10 @@ cleanly. Removal never uses --force, so dockerd still refuses images in use.
 A build stage reused from the cache keeps its original creation time. When no
 rolling builds that stage for the retention window, the next build of it runs
 without the cache.
+
+The rolling now builds those images with BuildKit, which keeps the stages in its
+build cache instead. --apply also drops build cache records that no build has
+used for the retention window; BuildKit never drops a record in use.
 """
 from __future__ import annotations
 
@@ -40,12 +44,13 @@ RETENTION = timedelta(hours=72)
 RECENT_FINISHED_RUNS = 2
 MAX_PASSES = 20
 DOCKER_TIMEOUT_SECONDS = 120
+BUILD_CACHE_TIMEOUT_SECONDS = 600
 IMAGE_ID = re.compile(r'sha256:[0-9a-f]{64}')
 CREATED = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)')
 
 
-def docker(*args: str) -> str:
-    return subprocess.check_output(['docker', *args], text=True, timeout=DOCKER_TIMEOUT_SECONDS)
+def docker(*args: str, timeout: int = DOCKER_TIMEOUT_SECONDS) -> str:
+    return subprocess.check_output(['docker', *args], text=True, timeout=timeout)
 
 
 def created_at(value: str) -> datetime:
@@ -139,6 +144,20 @@ def still_untagged(image_id: str) -> bool:
         return False
 
 
+def prune_build_cache() -> dict:
+    # --force only skips the confirmation prompt.
+    hours = int(RETENTION.total_seconds() // 3600)
+    try:
+        output = docker('builder', 'prune', '--force', '--filter', f'until={hours}h',
+                        timeout=BUILD_CACHE_TIMEOUT_SECONDS)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        return {'status': f'deferred-{type(error).__name__}'}
+    # The classic CLI prints 'Total reclaimed space: X', buildx prints 'Total: X'.
+    totals = [line.split(':', 1)[1].strip() for line in output.splitlines()
+              if line.startswith('Total') and ':' in line]
+    return {'status': 'pruned', 'reclaimed': totals[-1] if totals else '0B'}
+
+
 def retire(root: Path, now=lambda: datetime.now(timezone.utc)) -> dict:
     receipt = {'schemaVersion': 1, 'checkedAt': now().isoformat(), 'status': 'deleting',
                'retentionHours': RETENTION.total_seconds() / 3600,
@@ -165,6 +184,7 @@ def retire(root: Path, now=lambda: datetime.now(timezone.utc)) -> dict:
             else:
                 receipt['removed'].append(row)
         cache.atomic_json(target, receipt)
+    receipt['buildCache'] = prune_build_cache()
     receipt['status'] = 'success'
     receipt['removedCount'] = len(receipt['removed'])
     receipt['removedBytes'] = sum(row['bytes'] for row in receipt['removed'])

@@ -69,7 +69,7 @@ SHA256 = re.compile(r'[0-9a-f]{64}')
 DATE = re.compile(r'[0-9]{8}')
 # Release values. configure() sets them from a checked plan; names keep the pattern of the 12/09 stage.
 REV = STAGE = TAG = OLD_ID = DOCKERFILE_SHA = PACKAGE_COUNT = None
-# The SBC daemon has no buildx, so the legacy builder also builds the audit stages that precede
+# classic_builder_env() keeps the legacy builder, which also builds the audit stages that precede
 # the runtime target; they need the calibrated arm64 values that the Dockerfile itself enforces.
 AUDIT_ARGS = None
 # Old runtime-packages.tsv row -> new row: the only rows that may change; every other evidence file must
@@ -171,6 +171,12 @@ def changed_packages():
 def run(args, timeout=300, **kwargs):
     return subprocess.check_output(args, text=True, timeout=timeout, cwd=STAGE if STAGE.exists() else HOME,
                                    **kwargs).strip()
+
+
+def classic_builder_env():
+    # The rolling builds Web, API and gateway with BuildKit through the buildx plugin. The stateful
+    # images stay on the classic builder, which also builds the audit stages before the target.
+    return {**os.environ, 'DOCKER_BUILDKIT': '0'}
 
 
 def sha_bytes(data):
@@ -395,7 +401,8 @@ def main():
         args += ['--build-arg', key + '=' + value]
     args += ['-t', TAG, str(source / 'backend/qdrant')]
     with (STAGE / 'qdrant-build.log').open('x') as log:
-        subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=5400, cwd=STAGE)
+        subprocess.run(args, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=5400, cwd=STAGE,
+                       env=classic_builder_env())
     image_id = (STAGE / 'qdrant-image-id').read_text().strip()
     require(image(TAG)['Id'] == image_id and image_id != OLD_ID, 'Candidate tag does not bind a new built image')
     free_after_build = os.statvfs(HOME).f_bavail * os.statvfs(HOME).f_frsize
