@@ -319,9 +319,11 @@ assert.deepEqual(Object.keys(JSON.parse(apiPackagesLock).dependencies), ['net10.
 assert.deepEqual(Object.keys(JSON.parse(apiTestPackagesLock).dependencies), ['net10.0']);
 assert.doesNotMatch(apiProject, /PackageReference Include="Microsoft.Extensions.Caching.Memory"/u);
 assert.match(apiProject, /<RestorePackagesWithLockFile>true<\/RestorePackagesWithLockFile>/u);
-assert.match(apiProject, /<RestoreLockedMode>true<\/RestoreLockedMode>/u);
+// Locked restore is enforced on the command line (CI, the API image, pre-push).
+// RestoreLockedMode in the project blocks Dependabot from rewriting the lock files.
+assert.doesNotMatch(apiProject, /<RestoreLockedMode>/u);
 assert.match(apiTestsProject, /<RestorePackagesWithLockFile>true<\/RestorePackagesWithLockFile>/u);
-assert.match(apiTestsProject, /<RestoreLockedMode>true<\/RestoreLockedMode>/u);
+assert.doesNotMatch(apiTestsProject, /<RestoreLockedMode>/u);
 assert.doesNotMatch(compose, /\n  api:\s*\n/);
 assert.match(compose, /image: "\$\{DIVA_API_IMAGE:-diva-player-api:local\}"/);
 assert.match(compose, /image: "\$\{DIVA_GATEWAY_IMAGE:-diva-player-api-gateway:local\}"/);
