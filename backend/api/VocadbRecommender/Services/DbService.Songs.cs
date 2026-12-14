@@ -314,6 +314,10 @@ public partial class DbService
         if (missingIds.Count == 0)
             return [.. result];
 
+        // OFFSET 0 keeps each EXISTS a per-row index probe. Without it the planner
+        // may pick the hashed form for a large batch and read every vocalist
+        // credit (about a million rows), which took a 2,000-song batch from
+        // 0.23 s to 1.0 s on production.
         await using var conn = await OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand($@"
             SELECT s.id, s.name, s.artist_string, s.length_seconds,
@@ -350,10 +354,12 @@ public partial class DbService
                        WHERE sa.song_id = s.id
                          AND sa.is_vocalist = TRUE
                          AND a.artist_type IN ({VoiceSynthArtistTypesSql})
+                       OFFSET 0
                    ) AS has_core_voice_synth,
                    EXISTS (
                        SELECT 1 FROM pvs p
                        WHERE p.song_id = s.id AND p.disabled = FALSE
+                       OFFSET 0
                    ) AS has_playable_pv,
                    COALESCE(q.discovery_eligible, FALSE) AS discovery_eligible
                    ,COALESCE(q.quality_score, 0.5)::double precision AS quality_score
@@ -363,6 +369,7 @@ public partial class DbService
                                WHERE original_pv.song_id = s.id
                                  AND original_pv.disabled = FALSE
                                  AND original_pv.pv_type = 'Original'
+                               OFFSET 0
                            ) AS has_original_pv,
                            s.original_version_id
             FROM songs s
