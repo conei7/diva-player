@@ -183,23 +183,30 @@ public class RecommendService
                 ? 1.0
                 : Math.Max(1e-9, mergedCandidates.Max(candidate => candidate.Value));
             var restrictedCandidatePool = candidateScores.Keys.ToArray();
+            // The loaders run one after another, so each lap is one source.
+            async Task<T> Timed<T>(Task<T> task, string stage)
+            {
+                var value = await task;
+                timer.Lap(stage);
+                return value;
+            }
             var fallbackSelection = await GetDiverseFallbackCandidateIdsRestrictedFirstAsync(
                 DiverseFallbackCandidateCount,
                 candidateInfos,
-                token => _db.GetRestrictedDiverseFallbackCandidateIdsAsync(
+                token => Timed(_db.GetRestrictedDiverseFallbackCandidateIdsAsync(
                     seedSongId,
                     DiverseFallbackCandidateCount,
                     restrictedCandidatePool,
-                    token),
-                token => _db.GetQualityDiverseFallbackCandidateIdsAsync(
+                    token), "fallback_restricted"),
+                token => Timed(_db.GetQualityDiverseFallbackCandidateIdsAsync(
                     seedSongId,
                     DbService.QualityDiverseFallbackPoolCount,
-                    token),
-                (ids, token) => _db.GetSongInfoBatchAsync(ids, token),
-                token => _db.GetDiverseFallbackCandidateIdsAsync(
+                    token), "fallback_quality"),
+                (ids, token) => Timed(_db.GetSongInfoBatchAsync(ids, token), "fallback_quality_infos"),
+                token => Timed(_db.GetDiverseFallbackCandidateIdsAsync(
                     seedSongId,
                     DiverseFallbackCandidateCount,
-                    token),
+                    token), "fallback_global"),
                 cancellationToken);
             MergeDiverseFallbackCandidates(
                 candidateScores,
@@ -214,7 +221,7 @@ public class RecommendService
             candidateInfos = await _db.GetSongInfoBatchAsync(
                 mergedCandidates.Select(candidate => candidate.Key),
                 cancellationToken);
-            timer.Lap("fallback");
+            timer.Lap("fallback_infos");
         }
         var eligibleIds = candidateInfos
             .Where(DiscoveryEligibility.IsEligible)
