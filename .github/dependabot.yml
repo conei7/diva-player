@@ -29,6 +29,10 @@ updates:
       - dependency-name: Qdrant.Client
         # The client is pinned to the running Qdrant server (1.19.0); the topology test checks it.
         # Move it together with the server image in backend/qdrant/Dockerfile.
+      - dependency-name: Npgsql
+        # Npgsql majors follow .NET majors and pull Microsoft.Extensions.* of the same major.
+        # Stay on Npgsql 10 while the API targets net10.0; move both together.
+        versions: [">= 11"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
