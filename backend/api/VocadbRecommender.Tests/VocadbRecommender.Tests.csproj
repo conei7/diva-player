@@ -7,7 +7,9 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <RestoreLockedMode>true</RestoreLockedMode>
+    <!-- Locked restore is enforced by CI, the API image and pre-push (locked-mode restore).
+         Setting RestoreLockedMode here makes Dependabot fail with NU1004 before it can
+         rewrite packages.lock.json, so NuGet updates never arrive. -->
   </PropertyGroup>
 
   <ItemGroup>

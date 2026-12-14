@@ -19,10 +19,12 @@ updates:
       - /backend/api/VocadbRecommender.Tests
     schedule:
       interval: weekly
-    open-pull-requests-limit: 1
+    # Patch and minor updates arrive together; each major update gets its own PR.
+    open-pull-requests-limit: 5
     groups:
       nuget-dependencies:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
