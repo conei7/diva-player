@@ -33,6 +33,9 @@ public partial class DbService
         // intentional planner fences: eligibility only removes rows, so probing
         // the partial index in rank order is exact and can stop once the requested
         // number of eligible songs has been found.
+        // The score uses double precision literals on purpose. With a bare 1.0
+        // PostgreSQL computes LN in arbitrary-precision numeric for every one of
+        // the ~100k matched rows, which made this query about 2.5 times slower.
         await using var conn = await OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(@"
             WITH seed_tags AS (
@@ -51,8 +54,9 @@ public partial class DbService
             scored_candidates AS MATERIALIZED (
                 SELECT candidate_tag.song_id,
                        SUM(
-                           (1.0 + LN(1.0 + LEAST(candidate_tag.tag_count, 20)))
-                           / LN(2.0 + frequency.frequency)
+                           (1.0::double precision
+                               + LN(1.0::double precision + LEAST(candidate_tag.tag_count, 20)))
+                           / LN(2.0::double precision + frequency.frequency)
                        ) AS relationship_score,
                        COUNT(*) AS matching_tag_count
                 FROM song_tags candidate_tag

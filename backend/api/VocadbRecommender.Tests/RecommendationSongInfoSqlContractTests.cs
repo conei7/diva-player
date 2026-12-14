@@ -22,6 +22,43 @@ public sealed class RecommendationSongInfoSqlContractTests
     }
 
     [Fact]
+    public void SongInfoHydration_KeepsEachExistsAPerRowProbe()
+    {
+        var hydration = DbServiceSource.Member(
+            DbServiceSource.Read(),
+            "public async Task<SongInfo[]> GetSongInfoBatchAsync(");
+
+        // A hashed EXISTS reads every vocalist credit for a large batch. The
+        // OFFSET 0 fence keeps the three flags as per-song index probes.
+        foreach (var flag in new[] { "has_core_voice_synth", "has_playable_pv", "has_original_pv" })
+        {
+            var end = hydration.IndexOf($") AS {flag}", StringComparison.Ordinal);
+            Assert.True(end >= 0, $"Missing flag: {flag}");
+            var start = hydration.LastIndexOf("EXISTS (", end, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Missing EXISTS for {flag}");
+            Assert.Contains("OFFSET 0", hydration[start..end]);
+        }
+    }
+
+    [Fact]
+    public void MetadataRelationshipScore_UsesDoublePrecisionLogarithms()
+    {
+        var relationshipQuery = DbServiceSource.Member(
+            DbServiceSource.Read(),
+            "public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(");
+        var scoredCandidates = ExtractBetween(
+            relationshipQuery,
+            "scored_candidates AS MATERIALIZED (",
+            "            SELECT ranked_candidate.song_id");
+
+        // A bare 1.0 is numeric, and LN over numeric is far slower per row.
+        Assert.Contains("LN(1.0::double precision + LEAST(candidate_tag.tag_count, 20))", scoredCandidates);
+        Assert.Contains("LN(2.0::double precision + frequency.frequency)", scoredCandidates);
+        Assert.DoesNotContain("LN(1.0 +", scoredCandidates);
+        Assert.DoesNotContain("LN(2.0 +", scoredCandidates);
+    }
+
+    [Fact]
     public void MetadataRelationshipCache_IsScopedToPublicationGeneration()
     {
         var first = DbService.MetadataRelationshipCacheKey("generation-a", 368, 300);
