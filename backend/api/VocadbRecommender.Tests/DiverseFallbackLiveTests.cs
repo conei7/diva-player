@@ -51,6 +51,8 @@ public sealed class DiverseFallbackLiveTests : IDisposable
         // Left out: the seed, a song by the seed's producer, a song whose only
         // PV is disabled, a song with no voice synth vocalist, an ineligible
         // song, a song with no quality row and one released 762 days earlier.
+        // Fewer than 100 songs avoid the seed's vocalist, so the global result
+        // comes from the exact query.
         Assert.Equal(ExpectedOrder, await GlobalAsync(db, generation, 100));
         // The quality reservoir holds those excluded songs too; the exact
         // query still removes them.
@@ -61,7 +63,9 @@ public sealed class DiverseFallbackLiveTests : IDisposable
             generation,
             [SharedVocalist, SharedProducer, ThirtyDaysAway, 900800999]);
         Assert.Equal([ThirtyDaysAway, SharedVocalist], restricted);
-        // The limit is part of the cache key.
+        // The limit is part of the cache key. Two songs avoid the seed's
+        // vocalist, so this result comes from the row-by-row query and must
+        // match the exact order.
         var firstTwo = await GlobalAsync(db, generation, 2);
         Assert.Equal([Nearest, HigherQuality], firstTwo);
     }

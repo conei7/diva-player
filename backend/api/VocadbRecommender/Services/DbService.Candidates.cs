@@ -172,11 +172,23 @@ public partial class DbService
         if (_objectCache.TryGetValue(cacheKey, out int[]? cached) && cached is not null)
             return cached;
 
-        var ids = await QueryDiverseFallbackCandidateIdsAsync(
+        // The exact query sorts every eligible song within two years of the seed
+        // and took 9.5 s on production. Songs that share a seed vocalist sort
+        // after all others, so when enough other-vocalist songs pass the checks,
+        // the first ones in the remaining order are exactly the exact query's
+        // answer. Only when they run short does the exact query run.
+        var ids = await QueryGlobalDiverseFallbackOtherVocalistIdsAsync(
             seedSongId,
             normalizedLimit,
-            restrictedCandidateIds: null,
             cancellationToken);
+        if (ids.Length < normalizedLimit)
+        {
+            ids = await QueryDiverseFallbackCandidateIdsAsync(
+                seedSongId,
+                normalizedLimit,
+                restrictedCandidateIds: null,
+                cancellationToken);
+        }
         _objectCache.Set(cacheKey, ids, TimeSpan.FromMinutes(15), EstimateIdArrayBytes(ids));
         return ids;
     }
@@ -297,6 +309,122 @@ public partial class DbService
             if (result.Count >= MaxRestrictedDiverseFallbackCandidateCount)
                 break;
         }
+        return result.ToArray();
+    }
+
+    /// <summary>
+    /// The global fallback without songs that share a seed vocalist, in the
+    /// exact query's order. Every song is ranked by the cheap keys first; the
+    /// PV, voice synth, producer and vocalist checks then run row by row in
+    /// that order and stop at the limit. The OFFSET 0 fences keep both steps.
+    /// </summary>
+    private async Task<int[]> QueryGlobalDiverseFallbackOtherVocalistIdsAsync(
+        int seedSongId,
+        int normalizedLimit,
+        CancellationToken cancellationToken)
+    {
+        await using var conn = await OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand($@"
+            WITH seed AS (
+                SELECT s.id, s.song_type, s.publish_date, sf.state_cluster
+                FROM songs s
+                LEFT JOIN song_features sf ON sf.song_id = s.id
+                WHERE s.id = $1
+            ),
+            seed_producers AS (
+                SELECT artist_id
+                FROM song_artists
+                WHERE song_id = $1 AND is_producer = TRUE
+            ),
+            seed_vocalists AS (
+                SELECT artist_id
+                FROM song_artists
+                WHERE song_id = $1 AND is_vocalist = TRUE
+            ),
+            ranked AS (
+                SELECT candidate.id,
+                       CASE WHEN candidate.song_type = seed.song_type THEN 0 ELSE 1 END AS type_rank,
+                       CASE
+                           WHEN seed.state_cluster IS NOT NULL
+                            AND features.state_cluster = seed.state_cluster THEN 0
+                           ELSE 1
+                       END AS cluster_rank,
+                       CASE
+                           WHEN seed.publish_date IS NULL OR candidate.publish_date IS NULL THEN 100000
+                           ELSE ABS(candidate.publish_date - seed.publish_date)
+                       END AS date_distance,
+                       quality.quality_score,
+                       mod(abs(hashtext(candidate.id::text || ':' || seed.id::text))::bigint, 100000) AS tie_break
+                FROM songs candidate
+                CROSS JOIN seed
+                JOIN song_discovery_quality quality
+                  ON quality.song_id = candidate.id
+                 AND quality.discovery_eligible = TRUE
+                LEFT JOIN song_features features ON features.song_id = candidate.id
+                WHERE candidate.id <> $1
+                  AND (
+                      seed.publish_date IS NULL
+                      OR candidate.publish_date BETWEEN seed.publish_date - 730 AND seed.publish_date + 730
+                  )
+                ORDER BY
+                    type_rank,
+                    cluster_rank,
+                    date_distance,
+                    quality.quality_score DESC,
+                    tie_break,
+                    candidate.id
+                OFFSET 0
+            )
+            SELECT ranked.id
+            FROM ranked
+            JOIN LATERAL (
+                SELECT 1
+                WHERE EXISTS (
+                      SELECT 1
+                      FROM pvs playable
+                      WHERE playable.song_id = ranked.id AND playable.disabled = FALSE
+                  )
+                  AND EXISTS (
+                      SELECT 1
+                      FROM song_artists vocalist_credit
+                      JOIN artists vocalist ON vocalist.id = vocalist_credit.artist_id
+                      WHERE vocalist_credit.song_id = ranked.id
+                        AND vocalist_credit.is_vocalist = TRUE
+                        AND vocalist.artist_type IN ({VoiceSynthArtistTypesSql})
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM song_artists candidate_producer
+                      JOIN seed_producers seed_producer
+                        ON seed_producer.artist_id = candidate_producer.artist_id
+                      WHERE candidate_producer.song_id = ranked.id
+                        AND candidate_producer.is_producer = TRUE
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM song_artists candidate_vocalist
+                      JOIN seed_vocalists seed_vocalist
+                        ON seed_vocalist.artist_id = candidate_vocalist.artist_id
+                      WHERE candidate_vocalist.song_id = ranked.id
+                        AND candidate_vocalist.is_vocalist = TRUE
+                  )
+                OFFSET 0
+            ) accepted ON TRUE
+            ORDER BY
+                ranked.type_rank,
+                ranked.cluster_rank,
+                ranked.date_distance,
+                ranked.quality_score DESC,
+                ranked.tie_break,
+                ranked.id
+            LIMIT $2", conn);
+        cmd.Parameters.AddWithValue(seedSongId);
+        cmd.Parameters.AddWithValue(normalizedLimit);
+
+        var result = new List<int>(normalizedLimit);
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+            result.Add(reader.GetInt32(0));
         return result.ToArray();
     }
 
