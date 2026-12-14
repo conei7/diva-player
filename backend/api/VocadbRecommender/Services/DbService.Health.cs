@@ -110,7 +110,7 @@ public partial class DbService
         catch (Exception exception)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return new DiscoveryQualityHealth(false, stopwatch.ElapsedMilliseconds, 0, 0, 0, 0, 0, null, new Dictionary<string, long>(), 0, null, exception.GetType().Name);
+            return new DiscoveryQualityHealth(false, stopwatch.ElapsedMilliseconds, 0, 0, 0, 0, 0, null, new Dictionary<string, long>(), 0, null, AggregateHealthErrorName(exception));
         }
     }
 
@@ -230,7 +230,28 @@ public partial class DbService
         catch (Exception exception)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return new AudioFeatureHealth(false, stopwatch.ElapsedMilliseconds, 0, 0, 0, 0, 0, 0, 0, 0, null, null, exception.GetType().Name);
+            return new AudioFeatureHealth(false, stopwatch.ElapsedMilliseconds, 0, 0, 0, 0, 0, 0, 0, 0, null, null, AggregateHealthErrorName(exception));
         }
+    }
+
+    /// <summary>
+    /// Names a failed diagnostic aggregate. A command timeout or a server-side
+    /// statement cancellation means the database was briefly too busy (for
+    /// example during the off-box disaster backup), not that the aggregate is
+    /// unhealthy. Reporting it as "Timeout" lets the operational probe keep the
+    /// last good sample; the snapshot still fails closed after
+    /// MaximumSnapshotAge, and every other failure keeps its exception name.
+    /// </summary>
+    internal static string AggregateHealthErrorName(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is TimeoutException
+                || current is PostgresException { SqlState: PostgresErrorCodes.QueryCanceled })
+            {
+                return "Timeout";
+            }
+        }
+        return exception.GetType().Name;
     }
 }
