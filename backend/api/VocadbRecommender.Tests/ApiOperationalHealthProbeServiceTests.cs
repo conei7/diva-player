@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using System.Text.Json;
 using VocadbRecommender.Services;
 
@@ -164,6 +165,55 @@ public sealed class ApiOperationalHealthProbeServiceTests
         Assert.True(state.Snapshot.Postgres.Ok);
         Assert.True(state.Snapshot.Qdrant.Ok);
         Assert.Equal(checkedAt, state.Snapshot.CheckedAt);
+    }
+
+    [Fact]
+    public void AggregateHealthErrorName_TreatsDatabaseTimeoutsAsTimeout()
+    {
+        Assert.Equal("Timeout", DbService.AggregateHealthErrorName(
+            new NpgsqlException("Exception while reading from stream", new TimeoutException())));
+        Assert.Equal("Timeout", DbService.AggregateHealthErrorName(
+            new PostgresException(
+                "canceling statement due to user request",
+                "ERROR",
+                "ERROR",
+                PostgresErrorCodes.QueryCanceled)));
+        Assert.Equal("NpgsqlException", DbService.AggregateHealthErrorName(
+            new NpgsqlException("Connection refused")));
+        Assert.Equal("PostgresException", DbService.AggregateHealthErrorName(
+            new PostgresException(
+                "relation does not exist",
+                "ERROR",
+                "ERROR",
+                PostgresErrorCodes.UndefinedTable)));
+    }
+
+    [Fact]
+    public async Task AggregateDatabaseTimeout_PreservesPreviousHealthyAudioSample()
+    {
+        var state = new ApiOperationalHealthProbeState();
+        var checkedAt = DateTimeOffset.UtcNow;
+        state.Publish(
+            new DependencyHealth(true, 1),
+            new DependencyHealth(true, 2),
+            Discovery(),
+            Audio(),
+            checkedAt);
+        var service = CreateService(
+            _ => Task.FromResult(new DependencyHealth(true, 1)),
+            _ => Task.FromResult(new DependencyHealth(true, 2)),
+            _ => Task.FromResult(Discovery()),
+            _ => Task.FromResult(new AudioFeatureHealth(
+                false, 20_000, 0, 0, 0, 0, 0, 0, 0, 0, null, null,
+                DbService.AggregateHealthErrorName(
+                    new NpgsqlException("Exception while reading from stream", new TimeoutException())))),
+            state);
+
+        Assert.True(await service.ProbeOnceAsync().WaitAsync(TimeSpan.FromSeconds(2)));
+
+        Assert.True(state.Snapshot.AudioFeatures.Ok);
+        Assert.Equal(94, state.Snapshot.AudioFeatures.ActionablePendingCount);
+        Assert.Equal(checkedAt, state.Snapshot.AudioFeaturesLastSuccessfulAt);
     }
 
     [Fact]
