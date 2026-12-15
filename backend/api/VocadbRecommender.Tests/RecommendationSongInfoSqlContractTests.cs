@@ -195,6 +195,26 @@ public sealed class RecommendationSongInfoSqlContractTests
     }
 
     [Fact]
+    public void SongsDateTypeCoverMigration_IsConcurrentAndFailClosed()
+    {
+        var schema = ReadRepositoryFile("backend", "database", "schema.sql");
+        var migration = ReadRepositoryFile(
+            "backend", "database", "migrations", "0037_songs_id_date_type_cover_index.sql");
+        var manifest = ReadRepositoryFile(
+            "backend", "database", "migrations", "migration-manifest.tsv");
+
+        // The fallback's per-song date and type lookups stay off the 1 GB heap.
+        Assert.Contains("CREATE INDEX IF NOT EXISTS songs_id_date_type_cover_idx", schema);
+        Assert.Contains(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS songs_id_date_type_cover_idx",
+            migration);
+        foreach (var source in new[] { schema, migration })
+            Assert.Contains("ON songs (id)\n    INCLUDE (publish_date, song_type);", source);
+        Assert.Contains("0037 did not establish a valid songs_id_date_type_cover_idx", migration);
+        Assert.Contains("0037_songs_id_date_type_cover_index.sql|non-transactional|", manifest);
+    }
+
+    [Fact]
     public void CoveringIndexMigration_IsConcurrentAndFailClosed()
     {
         var schema = ReadRepositoryFile("backend", "database", "schema.sql");

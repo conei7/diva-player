@@ -37,6 +37,10 @@ ALTER TABLE songs
     ADD COLUMN IF NOT EXISTS nico_views BIGINT NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS songs_publish_date_idx ON songs (publish_date);
+-- The recommendation fallback reads only these columns per song (migration 0037).
+CREATE INDEX IF NOT EXISTS songs_id_date_type_cover_idx
+    ON songs (id)
+    INCLUDE (publish_date, song_type);
 CREATE INDEX IF NOT EXISTS songs_favorited_idx    ON songs (favorited_times DESC);
 CREATE INDEX IF NOT EXISTS songs_type_idx         ON songs (song_type);
 CREATE INDEX IF NOT EXISTS songs_favorited_search_idx
