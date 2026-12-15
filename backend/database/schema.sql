@@ -167,6 +167,12 @@ CREATE TABLE IF NOT EXISTS song_discovery_quality (
     model_version       TEXT NOT NULL DEFAULT 'heuristic-v3',
     computed_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The pipeline rewrites only changed rows, so vacuum by count to keep the
+-- visibility map current for index-only scans (see migration 0036).
+ALTER TABLE song_discovery_quality SET (
+    autovacuum_vacuum_scale_factor = 0.01,
+    autovacuum_vacuum_threshold = 1000
+);
 
 -- Only the explicitly promoted discovery-quality model may write rows.  This
 -- protects current classifications from scheduled jobs running an old
