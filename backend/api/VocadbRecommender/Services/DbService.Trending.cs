@@ -38,18 +38,112 @@ public partial class DbService
         return _searchCache.GetOrCreateRankingAsync(
             request.CacheKey,
             cacheLoadCancellationToken =>
-                ExecuteTrendingSongsJsonAsync(request, cacheLoadCancellationToken),
+                LoadTrendingPageAsync(request, forceRefresh, cacheLoadCancellationToken),
             forceRefresh,
             cancellationToken);
     }
 
-    private async Task<string> ExecuteTrendingSongsJsonAsync(
+    /// <summary>
+    /// How many ranked songs one ranking computation keeps. Ranking every
+    /// song reads three weeks of view history and takes 7-15 s on the SBC,
+    /// which the page proxy cuts off at 15 s. Pages within this depth are cut
+    /// from one cached ranked list; deeper pages still run the full query.
+    /// </summary>
+    internal const int TrendingRankedListDepth = 1000;
+
+    private async Task<string> LoadTrendingPageAsync(
         RankingRequest request,
+        bool forceRefresh,
+        CancellationToken cacheLoadCancellationToken)
+    {
+        if (request.Start + request.MaxResults > TrendingRankedListDepth)
+        {
+            return await ExecuteTrendingSqlAsync(
+                request,
+                TrendingSqlOutput.Page,
+                request.Start,
+                request.MaxResults,
+                cacheLoadCancellationToken);
+        }
+
+        // The list shares the page cache's single-flight and stale refresh,
+        // so concurrent pages of one ranking wait for one computation.
+        var rankedList = await _searchCache.GetOrCreateRankingAsync(
+            request.RankedListCacheKey,
+            listLoadCancellationToken => ExecuteTrendingSqlAsync(
+                request,
+                TrendingSqlOutput.RankedList,
+                0,
+                TrendingRankedListDepth,
+                listLoadCancellationToken),
+            forceRefresh,
+            cacheLoadCancellationToken);
+        var rankedPage = SliceJsonArray(rankedList, request.Start, request.MaxResults);
+        return rankedPage is null
+            ? "[]"
+            : await HydrateTrendingPageAsync(rankedPage, cacheLoadCancellationToken);
+    }
+
+    internal static string? SliceJsonArray(string json, int start, int count)
+    {
+        using var document = JsonDocument.Parse(json);
+        var items = document.RootElement
+            .EnumerateArray()
+            .Skip(start)
+            .Take(count)
+            .Select(item => item.GetRawText())
+            .ToList();
+        return items.Count == 0 ? null : "[" + string.Join(",", items) + "]";
+    }
+
+    private async Task<string> HydrateTrendingPageAsync(
+        string rankedPageJson,
+        CancellationToken cacheLoadCancellationToken)
+    {
+        await using var conn = await OpenAsync(cacheLoadCancellationToken);
+        await using var cmd = new NpgsqlCommand(@"
+            WITH ranked_page AS (
+                SELECT rank, song_id, extra
+                FROM jsonb_to_recordset($1::jsonb)
+                    AS ranked_row(rank bigint, song_id integer, extra jsonb)
+            )
+            " + TrendingPageSelectSql, conn);
+        cmd.Parameters.AddWithValue(NpgsqlDbType.Jsonb, rankedPageJson);
+        return await ReadTrendingItemsAsync(cmd, cacheLoadCancellationToken);
+    }
+
+    private static async Task<string> ReadTrendingItemsAsync(
+        NpgsqlCommand cmd,
+        CancellationToken cancellationToken)
+    {
+        var items = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(reader.GetString(0));
+        }
+
+        return items.Count > 0 ? "[" + string.Join(",", items) + "]" : "[]";
+    }
+
+    internal enum TrendingSqlOutput
+    {
+        /// <summary>The song JSON of one page.</summary>
+        Page,
+        /// <summary>Rank, song ID and the rank-dependent fields, as JSON rows.</summary>
+        RankedList,
+    }
+
+    internal async Task<string> ExecuteTrendingSqlAsync(
+        RankingRequest request,
+        TrendingSqlOutput output,
+        int start,
+        int limit,
         CancellationToken cacheLoadCancellationToken)
     {
         var clampedDays = request.Days;
-        var normalizedStart = request.Start;
-        var clampedMaxResults = request.MaxResults;
+        var normalizedStart = start;
+        var clampedMaxResults = limit;
         var normalizedMode = request.Mode;
         var normalizedRanking = request.Ranking;
         var normalizedSeed = request.Seed;
@@ -185,7 +279,7 @@ public partial class DbService
         // the normal seven-day + prior-window evidence.
         var baselineMinimumDays = normalizedMode == "surge" ? 3 : clampedDays;
 
-        await using var cmd = new NpgsqlCommand($@"
+        var rankingCtesSql = $@"
             WITH latest_watermark AS (
                 SELECT MAX(recorded_at) AS observed_at
                 FROM view_history
@@ -525,6 +619,48 @@ public partial class DbService
                 ORDER BY rank
                 LIMIT $3
             )
+            ";
+        // The fields that depend on the ranking are built here, with the
+        // ranking's own types, and merged into the song JSON afterwards. A
+        // cached list therefore produces the same JSON as the full query.
+        var rankedPageSql = $@",
+            ranked_page AS (
+                SELECT
+                    ranked.rank,
+                    ranked.song_id,
+                    jsonb_build_object(
+                        'viewGrowth', ranked.view_growth,
+                        'growthRate', ranked.growth_rate{trendFields}{debugFields}
+                    ) AS extra
+                FROM limited_ids ranked
+            )
+            ";
+        var sql = rankingCtesSql + rankedPageSql + (output == TrendingSqlOutput.RankedList
+            ? @"
+            SELECT jsonb_build_object('rank', rank, 'song_id', song_id, 'extra', extra)::text
+            FROM ranked_page
+            ORDER BY rank"
+            : TrendingPageSelectSql);
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        // The surge feed evaluates several million daily history rows. Its
+        // candidate is warmed before readiness and refreshed in the background,
+        // so a cold database must be allowed to finish without exposing that
+        // work to an interactive request or publishing an empty fallback.
+        cmd.CommandTimeout = normalizedMode is "weekly" or "surge" ? 90 : 30;
+        cmd.Parameters.AddWithValue(clampedDays);
+        cmd.Parameters.AddWithValue(normalizedStart);
+        cmd.Parameters.AddWithValue(clampedMaxResults);
+        cmd.Parameters.AddWithValue(normalizedSeed);
+        if (normalizedMinYoutube > 0) cmd.Parameters.AddWithValue(normalizedMinYoutube);
+        if (normalizedMinNico > 0) cmd.Parameters.AddWithValue(normalizedMinNico);
+        if (normalizedExcludedTypes.Length > 0) cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedExcludedTypes, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
+
+        return await ReadTrendingItemsAsync(cmd, cacheLoadCancellationToken);
+    }
+
+    // The song JSON for one page, read from ranked_page (rank, song_id, extra).
+    // Both the full query and a page cut from a cached ranked list use it.
+    private const string TrendingPageSelectSql = @"
             SELECT jsonb_strip_nulls(jsonb_build_object(
                 'id', s.id,
                 'name', COALESCE(s.raw_json->'name', to_jsonb(s.name)),
@@ -545,8 +681,6 @@ public partial class DbService
                 'nicoViews', s.nico_views,
                 'isSelfCover', s.is_self_cover,
                 'hasLyrics', EXISTS (SELECT 1 FROM song_lyrics sl WHERE sl.song_id = s.id),
-                'viewGrowth', ranked.view_growth,
-                'growthRate', ranked.growth_rate,
                 'audioComputed', EXISTS (
                     SELECT 1 FROM song_features sf
                     WHERE sf.song_id = s.id AND sf.audio_computed IS TRUE
@@ -595,32 +729,9 @@ public partial class DbService
                             THEN s.raw_json->'tags' ELSE '[]'::jsonb END
                     ) tag_entry
                     WHERE tag_entry->'tag'->>'name' IS NOT NULL
-                ), '[]'::jsonb){trendFields}{debugFields}
-            ))::text
-            FROM limited_ids ranked
+                ), '[]'::jsonb)
+            ) || ranked.extra)::text
+            FROM ranked_page ranked
             JOIN songs s ON s.id = ranked.song_id
-            ORDER BY ranked.rank", conn);
-        // The surge feed evaluates several million daily history rows. Its
-        // candidate is warmed before readiness and refreshed in the background,
-        // so a cold database must be allowed to finish without exposing that
-        // work to an interactive request or publishing an empty fallback.
-        cmd.CommandTimeout = normalizedMode is "weekly" or "surge" ? 90 : 30;
-        cmd.Parameters.AddWithValue(clampedDays);
-        cmd.Parameters.AddWithValue(normalizedStart);
-        cmd.Parameters.AddWithValue(clampedMaxResults);
-        cmd.Parameters.AddWithValue(normalizedSeed);
-        if (normalizedMinYoutube > 0) cmd.Parameters.AddWithValue(normalizedMinYoutube);
-        if (normalizedMinNico > 0) cmd.Parameters.AddWithValue(normalizedMinNico);
-        if (normalizedExcludedTypes.Length > 0) cmd.Parameters.Add(new NpgsqlParameter { Value = normalizedExcludedTypes, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
-
-        var items = new List<string>();
-        await using var reader = await cmd.ExecuteReaderAsync(cacheLoadCancellationToken);
-        while (await reader.ReadAsync(cacheLoadCancellationToken))
-        {
-            items.Add(reader.GetString(0));
-        }
-
-        var json = items.Count > 0 ? "[" + string.Join(",", items) + "]" : "[]";
-        return json;
-    }
+            ORDER BY ranked.rank";
 }

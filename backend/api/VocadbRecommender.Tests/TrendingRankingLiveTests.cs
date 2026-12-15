@@ -88,6 +88,50 @@ public sealed class TrendingRankingLiveTests : IDisposable
         Assert.Equal(2, row.Number("trendTier"), 6);
     }
 
+    [LivePostgresFact]
+    public async Task PagesCutFromTheRankedList_MatchTheFullQuery()
+    {
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
+        await ExecuteAsync(connectionString, FixtureSql);
+        var db = CreateService(connectionString);
+
+        foreach (var (mode, debug) in new[]
+        {
+            ("weekly", false), ("surge", false), ("surge", true),
+            ("alltime", false), ("pace", false), ("recent", false), ("deep", false),
+        })
+        for (var start = 0; start < 6; start += 2)
+        {
+            var days = mode is "weekly" or "surge" ? 7 : 30;
+            var request = RankingRequest.Create(
+                days, start, 2, mode, null, 0, debug, null, null, null);
+            var full = await db.ExecuteTrendingSqlAsync(
+                request,
+                DbService.TrendingSqlOutput.Page,
+                request.Start,
+                request.MaxResults,
+                _timeout.Token);
+            var fromList = await db.GetTrendingSongsJsonAsync(
+                days,
+                start,
+                2,
+                mode,
+                debug: debug,
+                forceRefresh: start == 0,
+                cancellationToken: _timeout.Token);
+            Assert.Equal(full, fromList);
+        }
+    }
+
+    [Fact]
+    public void SliceJsonArray_KeepsTheRowsAndReturnsNullPastTheEnd()
+    {
+        const string list = "[{\"rank\":1},{\"rank\":2},{\"rank\":3}]";
+        Assert.Equal("[{\"rank\":2},{\"rank\":3}]", DbService.SliceJsonArray(list, 1, 5));
+        Assert.Null(DbService.SliceJsonArray(list, 3, 2));
+        Assert.Null(DbService.SliceJsonArray("[]", 0, 24));
+    }
+
     private static void AssertWeekly(
         RankedRow row,
         double averageDailyGrowth,

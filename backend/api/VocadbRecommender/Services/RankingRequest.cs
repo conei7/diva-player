@@ -18,6 +18,10 @@ internal sealed record RankingRequest(
     public string CacheKey =>
         $"trending:{Mode}:{Ranking}:{Seed}:{Debug}:{Days}:{Start}:{MaxResults}:{MinYoutubeViews}:{MinNicoViews}:{string.Join(',', ExcludedSongTypes)}";
 
+    /// <summary>Every page of one ranking shares this list (no start or size).</summary>
+    public string RankedListCacheKey =>
+        $"trending-list:v1:{Mode}:{Ranking}:{Seed}:{Debug}:{Days}:{MinYoutubeViews}:{MinNicoViews}:{string.Join(',', ExcludedSongTypes)}";
+
     public static RankingRequest Create(
         int days,
         int start,
