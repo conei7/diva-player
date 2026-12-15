@@ -45,18 +45,25 @@ public partial class DbService
 
     /// <summary>
     /// How many ranked songs one ranking computation keeps. Ranking every
-    /// song reads three weeks of view history and takes 7-15 s on the SBC,
+    /// song reads three weeks of view history and takes 5-30 s on the SBC,
     /// which the page proxy cuts off at 15 s. Pages within this depth are cut
     /// from one cached ranked list; deeper pages still run the full query.
     /// </summary>
-    internal const int TrendingRankedListDepth = 1000;
+    internal const int TrendingRankedListDepth = 2000;
 
-    private async Task<string> LoadTrendingPageAsync(
+    private Task<string> LoadTrendingPageAsync(
         RankingRequest request,
+        bool forceRefresh,
+        CancellationToken cacheLoadCancellationToken) =>
+        LoadTrendingPageAsync(request, TrendingRankedListDepth, forceRefresh, cacheLoadCancellationToken);
+
+    internal async Task<string> LoadTrendingPageAsync(
+        RankingRequest request,
+        int depth,
         bool forceRefresh,
         CancellationToken cacheLoadCancellationToken)
     {
-        if (request.Start + request.MaxResults > TrendingRankedListDepth)
+        if (request.Start + request.MaxResults > depth)
         {
             return await ExecuteTrendingSqlAsync(
                 request,
@@ -66,23 +73,86 @@ public partial class DbService
                 cacheLoadCancellationToken);
         }
 
+        // The global filters only drop rows before ROW_NUMBER, so a filtered
+        // ranking is the unfiltered ranking with those rows removed. Every
+        // filter setting therefore reads the one unfiltered list that the
+        // warmup keeps hot, instead of ranking all songs again on first use.
         // The list shares the page cache's single-flight and stale refresh,
         // so concurrent pages of one ranking wait for one computation.
+        var listRequest = request.WithoutGlobalFilters();
         var rankedList = await _searchCache.GetOrCreateRankingAsync(
-            request.RankedListCacheKey,
+            listRequest.RankedListCacheKey(depth),
             listLoadCancellationToken => ExecuteTrendingSqlAsync(
-                request,
+                listRequest,
                 TrendingSqlOutput.RankedList,
                 0,
-                TrendingRankedListDepth,
+                depth,
                 listLoadCancellationToken),
             forceRefresh,
             cacheLoadCancellationToken);
-        var rankedPage = SliceJsonArray(rankedList, request.Start, request.MaxResults);
+        string? rankedPage;
+        if (!request.HasGlobalFilters)
+        {
+            rankedPage = SliceJsonArray(rankedList, request.Start, request.MaxResults);
+        }
+        else
+        {
+            var (rows, listCount) = FilterRankedList(rankedList, request);
+            // A full list holds the top of the filtered ranking only as far
+            // as its filtered rows reach. A shorter list is the whole ranking.
+            if (listCount >= depth && rows.Count < request.Start + request.MaxResults)
+            {
+                return await ExecuteTrendingSqlAsync(
+                    request,
+                    TrendingSqlOutput.Page,
+                    request.Start,
+                    request.MaxResults,
+                    cacheLoadCancellationToken);
+            }
+
+            var pageRows = rows.Skip(request.Start).Take(request.MaxResults).ToList();
+            rankedPage = pageRows.Count == 0 ? null : "[" + string.Join(",", pageRows) + "]";
+        }
+
         return rankedPage is null
             ? "[]"
             : await HydrateTrendingPageAsync(rankedPage, cacheLoadCancellationToken);
     }
+
+    /// <summary>
+    /// Keeps the ranked rows that pass the request's global filters, in rank
+    /// order, with the same tests as the SQL filter. Also returns how many
+    /// rows the list had before filtering.
+    /// </summary>
+    internal static (List<string> Rows, int ListCount) FilterRankedList(string json, RankingRequest request)
+    {
+        using var document = JsonDocument.Parse(json);
+        var rows = new List<string>();
+        var listCount = 0;
+        foreach (var row in document.RootElement.EnumerateArray())
+        {
+            listCount++;
+            if (PassesGlobalFilters(row, request))
+            {
+                rows.Add(row.GetRawText());
+            }
+        }
+
+        return (rows, listCount);
+    }
+
+    private static bool PassesGlobalFilters(JsonElement row, RankingRequest request)
+    {
+        if (request.MinYoutubeViews > 0 && ViewCount(row, "youtube_views") < request.MinYoutubeViews) return false;
+        if (request.MinNicoViews > 0 && ViewCount(row, "nico_views") < request.MinNicoViews) return false;
+        return request.ExcludedSongTypes.Length == 0
+            || Array.IndexOf(request.ExcludedSongTypes, row.GetProperty("song_type").GetString()) < 0;
+    }
+
+    private static long ViewCount(JsonElement row, string name) =>
+        row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
+            ? value.GetInt64()
+            : 0;
 
     internal static string? SliceJsonArray(string json, int start, int count)
     {
@@ -637,9 +707,19 @@ public partial class DbService
             ";
         var sql = rankingCtesSql + rankedPageSql + (output == TrendingSqlOutput.RankedList
             ? @"
-            SELECT jsonb_build_object('rank', rank, 'song_id', song_id, 'extra', extra)::text
-            FROM ranked_page
-            ORDER BY rank"
+            SELECT jsonb_build_object(
+                'rank', ranked.rank,
+                'song_id', ranked.song_id,
+                'extra', ranked.extra,
+                -- The values the global filters test, so a filtered request
+                -- can be cut from this unfiltered list.
+                'song_type', " + songTypeExpression + @",
+                'youtube_views', s.youtube_views,
+                'nico_views', s.nico_views
+            )::text
+            FROM ranked_page ranked
+            JOIN songs s ON s.id = ranked.song_id
+            ORDER BY ranked.rank"
             : TrendingPageSelectSql);
         await using var cmd = new NpgsqlCommand(sql, conn);
         // The surge feed evaluates several million daily history rows. Its

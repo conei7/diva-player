@@ -18,9 +18,19 @@ internal sealed record RankingRequest(
     public string CacheKey =>
         $"trending:{Mode}:{Ranking}:{Seed}:{Debug}:{Days}:{Start}:{MaxResults}:{MinYoutubeViews}:{MinNicoViews}:{string.Join(',', ExcludedSongTypes)}";
 
-    /// <summary>Every page of one ranking shares this list (no start or size).</summary>
-    public string RankedListCacheKey =>
-        $"trending-list:v1:{Mode}:{Ranking}:{Seed}:{Debug}:{Days}:{MinYoutubeViews}:{MinNicoViews}:{string.Join(',', ExcludedSongTypes)}";
+    /// <summary>
+    /// Every page of one ranking shares this list (no start or size). It is
+    /// read through <see cref="WithoutGlobalFilters"/>, so filter settings
+    /// share it too.
+    /// </summary>
+    public string RankedListCacheKey(int depth) =>
+        $"trending-list:v2:{depth}:{Mode}:{Ranking}:{Seed}:{Debug}:{Days}:{MinYoutubeViews}:{MinNicoViews}:{string.Join(',', ExcludedSongTypes)}";
+
+    public bool HasGlobalFilters =>
+        MinYoutubeViews > 0 || MinNicoViews > 0 || ExcludedSongTypes.Length > 0;
+
+    public RankingRequest WithoutGlobalFilters() =>
+        this with { MinYoutubeViews = 0, MinNicoViews = 0, ExcludedSongTypes = [] };
 
     public static RankingRequest Create(
         int days,
