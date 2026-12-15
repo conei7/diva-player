@@ -1050,8 +1050,10 @@ assert.match(
   dbService,
   /cacheLoadCancellationToken\s*=>\s*LoadTrendingPageAsync\(request, forceRefresh, cacheLoadCancellationToken\)/,
 );
-// Pages within the ranked-list depth are cut from one cached ranking.
-assert.match(dbService, /request\.RankedListCacheKey/);
+// Pages within the ranked-list depth are cut from one cached ranking, and
+// every global filter setting is cut from the same unfiltered ranking.
+assert.match(dbService, /listRequest = request\.WithoutGlobalFilters\(\)/);
+assert.match(dbService, /listRequest\.RankedListCacheKey\(depth\)/);
 assert.match(dbService, /TrendingSqlOutput\.RankedList/);
 assert.doesNotMatch(dbService, /\bOpen(?:Async)?\(\)/);
 assert.doesNotMatch(dbService, /\bExecute(?:Reader|Scalar|NonQuery)Async\(\)/);

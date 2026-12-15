@@ -123,6 +123,77 @@ public sealed class TrendingRankingLiveTests : IDisposable
         }
     }
 
+    [LivePostgresFact]
+    public async Task FilteredPagesCutFromTheUnfilteredList_MatchTheFilteredQuery()
+    {
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
+        await ExecuteAsync(connectionString, FixtureSql + @"
+            UPDATE songs SET song_type = 'Cover' WHERE id IN (900700002, 900700004);
+            UPDATE songs SET raw_json = '{""songType"": ""Remix""}'::jsonb WHERE id = 900700005;");
+        var db = CreateService(connectionString);
+        var filters = new (long? MinYoutube, long? MinNico, string[]? Excluded)[]
+        {
+            (null, null, ["Cover"]),
+            (null, null, ["Remix", "Cover"]),
+            (1500, null, null),
+            (1500, null, ["Cover"]),
+            (null, 1, null),
+            (null, null, ["Original"]),
+        };
+
+        foreach (var (mode, debug) in new[]
+        {
+            ("weekly", false), ("surge", false), ("surge", true),
+            ("alltime", false), ("pace", false), ("recent", false), ("deep", false),
+        })
+        foreach (var (minYoutube, minNico, excluded) in filters)
+        foreach (var depth in new[] { DbService.TrendingRankedListDepth, 2 })
+        for (var start = 0; start < 4; start++)
+        {
+            var days = mode is "weekly" or "surge" ? 7 : 30;
+            var request = RankingRequest.Create(
+                days, start, 1, mode, null, 0, debug, minYoutube, minNico, excluded);
+            var full = await db.ExecuteTrendingSqlAsync(
+                request,
+                DbService.TrendingSqlOutput.Page,
+                request.Start,
+                request.MaxResults,
+                _timeout.Token);
+            // Depth 2 leaves the list shorter than the filtered pages, so
+            // those pages must fall back to the full filtered query.
+            var fromList = await db.LoadTrendingPageAsync(
+                request,
+                depth,
+                forceRefresh: start == 0,
+                _timeout.Token);
+            Assert.Equal(full, fromList);
+        }
+    }
+
+    [Fact]
+    public void FilterRankedList_AppliesTheSqlFilterTests()
+    {
+        const string list = """
+            [{"rank":1,"song_id":1,"song_type":"Original","youtube_views":2000,"nico_views":null},
+             {"rank":2,"song_id":2,"song_type":"Cover","youtube_views":5000,"nico_views":10},
+             {"rank":3,"song_id":3,"song_type":"Original","youtube_views":null,"nico_views":300}]
+            """;
+        static int[] Ids(List<string> rows) =>
+            rows.Select(row => JsonDocument.Parse(row).RootElement.GetProperty("song_id").GetInt32()).ToArray();
+        RankingRequest Request(long? minYoutube, long? minNico, string[]? excluded) =>
+            RankingRequest.Create(7, 0, 24, "weekly", null, 0, false, minYoutube, minNico, excluded);
+
+        var (rows, listCount) = DbService.FilterRankedList(list, Request(null, null, ["Cover"]));
+        Assert.Equal(3, listCount);
+        Assert.Equal(new[] { 1, 3 }, Ids(rows));
+        Assert.Equal(new[] { 1, 2 }, Ids(DbService.FilterRankedList(list, Request(2000, null, null)).Rows));
+        Assert.Equal(new[] { 3 }, Ids(DbService.FilterRankedList(list, Request(null, 11, null)).Rows));
+        Assert.Equal(new[] { 2 }, Ids(DbService.FilterRankedList(list, Request(1, 1, null)).Rows));
+        Assert.Empty(DbService.FilterRankedList(list, Request(null, null, ["Original", "Cover"])).Rows);
+        Assert.False(Request(null, null, null).HasGlobalFilters);
+        Assert.False(Request(null, null, ["Cover"]).WithoutGlobalFilters().HasGlobalFilters);
+    }
+
     [Fact]
     public void SliceJsonArray_KeepsTheRowsAndReturnsNullPastTheEnd()
     {
