@@ -1048,8 +1048,11 @@ assert.match(
 );
 assert.match(
   dbService,
-  /cacheLoadCancellationToken\s*=>\s*ExecuteTrendingSongsJsonAsync\(request, cacheLoadCancellationToken\)/,
+  /cacheLoadCancellationToken\s*=>\s*LoadTrendingPageAsync\(request, forceRefresh, cacheLoadCancellationToken\)/,
 );
+// Pages within the ranked-list depth are cut from one cached ranking.
+assert.match(dbService, /request\.RankedListCacheKey/);
+assert.match(dbService, /TrendingSqlOutput\.RankedList/);
 assert.doesNotMatch(dbService, /\bOpen(?:Async)?\(\)/);
 assert.doesNotMatch(dbService, /\bExecute(?:Reader|Scalar|NonQuery)Async\(\)/);
 assert.doesNotMatch(dbService, /\bReadAsync\(\)/);
@@ -1240,7 +1243,7 @@ assert.match(warmup, /forceRefresh: true/);
 // TrendingRankingLiveTests runs the ranking on PostgreSQL and checks its
 // numbers. Only what a result cannot show is read here: the planner hints that
 // keep the 21-day history from being written out twice, and the time limit.
-const rankingQuery = memberOf(dbService, 'private async Task<string> ExecuteTrendingSongsJsonAsync(');
+const rankingQuery = memberOf(dbService, 'internal async Task<string> ExecuteTrendingSqlAsync(');
 assert.match(rankingQuery, /history_observation_groups AS NOT MATERIALIZED/);
 assert.equal((rankingQuery.match(/FROM history_observation_groups h/g) ?? []).length, 1);
 assert.match(rankingQuery, /history_filled AS NOT MATERIALIZED/);
