@@ -32,6 +32,12 @@ public partial class DbService
         }
     }
 
+    /// <summary>
+    /// The sync_state key the pipeline's discovery quality step sets when a
+    /// run finishes, even if no quality row changed.
+    /// </summary>
+    internal const string DiscoveryQualityCompletedAtSyncKey = "discovery_quality_completed_at";
+
     public async Task<DiscoveryQualityHealth> CheckDiscoveryQualityAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -39,7 +45,10 @@ public partial class DbService
         try
         {
             await using var conn = await OpenAsync(cancellationToken);
-            await using var cmd = new NpgsqlCommand(@"
+            // The pipeline rewrites only the quality rows whose values changed,
+            // so MAX(computed_at) can stay old while the daily run still works.
+            // It records each finished run in sync_state; either time counts.
+            await using var cmd = new NpgsqlCommand($@"
                 WITH version_counts AS (
                     SELECT model_version, COUNT(*)::bigint AS song_count
                     FROM song_discovery_quality
@@ -50,12 +59,18 @@ public partial class DbService
                        COALESCE(AVG(CASE WHEN quality.duration_score < 0.5 THEN 1.0 ELSE 0.0 END), 0),
                        COALESCE(AVG(CASE WHEN quality.nico_presence_score > 0 THEN 1.0 ELSE 0.0 END), 0),
                        COALESCE(AVG(CASE WHEN quality.discovery_eligible THEN 1.0 ELSE 0.0 END), 0),
-                       MAX(quality.computed_at),
+                       GREATEST(
+                           MAX(quality.computed_at),
+                           (
+                               SELECT run.updated_at
+                               FROM sync_state run
+                               WHERE run.key = '{DiscoveryQualityCompletedAtSyncKey}'
+                           )),
                        policy.expected_model_version,
                        COALESCE((
                            SELECT jsonb_object_agg(model_version, song_count)
                            FROM version_counts
-                       ), '{}'::jsonb)::text
+                       ), '{{}}'::jsonb)::text
                 FROM discovery_quality_model_policy policy
                 LEFT JOIN song_discovery_quality quality ON TRUE
                 WHERE policy.singleton = TRUE
