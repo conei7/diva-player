@@ -389,6 +389,16 @@ CREATE TABLE IF NOT EXISTS song_tags (
 
 CREATE INDEX IF NOT EXISTS st_tag_idx  ON song_tags (tag_id);
 CREATE INDEX IF NOT EXISTS st_song_idx ON song_tags (song_id);
+-- Tag-similarity candidates read only this index (see migration 0035).
+CREATE INDEX IF NOT EXISTS song_tags_tag_cover_idx
+    ON song_tags (tag_id)
+    INCLUDE (song_id, tag_count);
+-- The daily sync adds few rows, so vacuum by count to keep the visibility
+-- map current for index-only scans.
+ALTER TABLE song_tags SET (
+    autovacuum_vacuum_insert_scale_factor = 0,
+    autovacuum_vacuum_insert_threshold = 1000
+);
 
 -- Search-only lyric index. Full lyrics are not returned by the public API.
 CREATE TABLE IF NOT EXISTS song_lyrics (
