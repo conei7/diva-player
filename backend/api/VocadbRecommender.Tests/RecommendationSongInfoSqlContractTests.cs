@@ -172,6 +172,29 @@ public sealed class RecommendationSongInfoSqlContractTests
     }
 
     [Fact]
+    public void DiscoveryQualityMigration_VacuumsByCount()
+    {
+        var schema = ReadRepositoryFile("backend", "database", "schema.sql");
+        var migration = ReadRepositoryFile(
+            "backend", "database", "migrations", "0036_discovery_quality_autovacuum.sql");
+        var manifest = ReadRepositoryFile(
+            "backend", "database", "migrations", "migration-manifest.tsv");
+
+        // The pipeline rewrites only changed rows, so the default 20% scale
+        // factor would almost never vacuum and the visibility map would stay
+        // empty for the fallback's index-only scans.
+        foreach (var source in new[] { schema, migration })
+        {
+            Assert.Contains(
+                "ALTER TABLE song_discovery_quality SET (\n"
+                + "    autovacuum_vacuum_scale_factor = 0.01,\n"
+                + "    autovacuum_vacuum_threshold = 1000\n);",
+                source);
+        }
+        Assert.Contains("0036_discovery_quality_autovacuum.sql|atomic|", manifest);
+    }
+
+    [Fact]
     public void CoveringIndexMigration_IsConcurrentAndFailClosed()
     {
         var schema = ReadRepositoryFile("backend", "database", "schema.sql");
