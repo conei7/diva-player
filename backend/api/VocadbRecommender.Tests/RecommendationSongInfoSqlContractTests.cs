@@ -150,6 +150,28 @@ public sealed class RecommendationSongInfoSqlContractTests
     }
 
     [Fact]
+    public void SongTagsCoverIndexMigration_IsConcurrentAndKeepsTheVisibilityMapCurrent()
+    {
+        var schema = ReadRepositoryFile("backend", "database", "schema.sql");
+        var migration = ReadRepositoryFile(
+            "backend", "database", "migrations", "0035_song_tags_tag_cover_index.sql");
+        var manifest = ReadRepositoryFile(
+            "backend", "database", "migrations", "migration-manifest.tsv");
+
+        // Index-only scans need both the index and a current visibility map.
+        Assert.Contains("CREATE INDEX IF NOT EXISTS song_tags_tag_cover_idx", schema);
+        Assert.Contains("CREATE INDEX CONCURRENTLY IF NOT EXISTS song_tags_tag_cover_idx", migration);
+        foreach (var source in new[] { schema, migration })
+        {
+            Assert.Contains("ON song_tags (tag_id)\n    INCLUDE (song_id, tag_count);", source);
+            Assert.Contains("autovacuum_vacuum_insert_scale_factor = 0,", source);
+            Assert.Contains("autovacuum_vacuum_insert_threshold = 1000", source);
+        }
+        Assert.Contains("0035 did not establish a valid song_tags_tag_cover_idx", migration);
+        Assert.Contains("0035_song_tags_tag_cover_index.sql|non-transactional|", manifest);
+    }
+
+    [Fact]
     public void CoveringIndexMigration_IsConcurrentAndFailClosed()
     {
         var schema = ReadRepositoryFile("backend", "database", "schema.sql");
