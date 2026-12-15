@@ -15,22 +15,24 @@
 - ユーザーが「次に何ができる」「計画して」「実装手順を示して」と依頼した場合は、コードや文書を変更せず、現状を読み取り確認したうえで、対象ファイル、実装順、データ構造・API・UIの変更、互換性、テスト、配備、注意点を含む詳細な実装手順をチャットで提示する。
 - 計画だけを求められた場合は、ユーザーが続けて実装を依頼するまでcommit、push、配備を行わず、計画用Markdownも作成しない。
 - 通常の可逆な判断は既存仕様とコードから補い、重大な仕様選択、データ破壊、広い権限変更だけユーザーへ確認する。
-- 難しい変更や広範囲な変更へ入る前は、完了済みの作業をcommit・pushし、戻れる地点を作る。
+- 難しい変更や広範囲な変更へ入る前は、完了済みの作業を作業branchへcommit・pushし、戻れる地点を作る。
 - 既存の共通コンポーネント、型、store、utilityを優先して再利用する。
-- ユーザーがローカル作業だけを指定しない限り、検証成功後は変更をcommit・pushする。
+- ユーザーがローカル作業だけを指定しない限り、検証成功後は作業branchへcommit・pushしてPRを作る。mainはrulesetでPRと `CI result` の成功を求めるので、直接pushしない。
 
 ## 配備と確認
 
-- Web変更はmainへpush後、`../diva-data-pipeline/docs/diva-player/ACTIVE/OPERATIONS.md`の手順でSBC Webへ反映する。
+- Web変更はPRがmainへmergeされた後、`../diva-data-pipeline/docs/diva-player/ACTIVE/OPERATIONS.md`の手順でSBC Webへ反映する。
+- SBCのAPI・Webの更新（rolling）はrootが要るので、持ち主が流す。
 - API変更は必要なAPIコンテナだけ、pipeline変更は対象の定期処理だけを更新し、無関係なサービスを再起動しない。
 - SBC反映後は対象commit、WebのHTTP応答、`/api/health`のPostgreSQL / Qdrant状態を確認する。
-- Cloudflare Pagesはmain pushによる自動配備対象だが、workflowを確認していない場合は成功したと断定しない。
+- Cloudflare Pagesはmainへのmergeで自動配備されるが、workflowを確認していない場合は成功したと断定しない。
 
 ## 文書更新
 
 - 実装後、コードと既存文書を照合し、未記載の仕様、運用変更、完了項目、既知の制約があれば同じ作業内で反映する。
 - 新しい仕様書、実装計画、検証ログ用Markdownは増やさない。
-- 現状・検証結果・次の作業は`CURRENT_STATUS.md`、恒久仕様は`SYSTEM_OVERVIEW.md`、運用手順は`OPERATIONS.md`、機能案と完了印は`IDEAS.md`へ統合する。
+- 現状・検証結果・次の作業は`CURRENT_STATUS.md`、恒久仕様は`SYSTEM_OVERVIEW.md`、運用手順は`OPERATIONS.md`、機能案と完了印は`IDEAS.md`、技術的負債は`TECH_DEBT.md`へ統合する。
+- 手元の `docs/status.md`（git管理外）も、段階・止まっている理由・次の一手が変わったら更新する。
 - 軽微なリファクタリングだけで利用者向け挙動や運用が変わらない場合は、文書更新を無理に増やさない。
 
 ## 完了報告
