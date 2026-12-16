@@ -371,26 +371,58 @@ public class QdrantService
         var audioResults = await audioSearchTask;
         var metaResults = await metaSearchTask;
 
-        // スコアをマージ (audio × AudioWeight + meta × MetaWeight)
-        var allIds = audioResults.Keys.Union(metaResults.Keys);
-        var merged = allIds
-            .Where(id => !excludeSet.Contains((int)id))
+        return MergeNamedVectorScores(
+            audioResults,
+            metaResults,
+            excludeSet,
+            _opts.AudioWeight,
+            _opts.MetaWeight,
+            offset,
+            topK);
+    }
+
+    /// <summary>
+    /// Merges the audio and meta searches as audio × AudioWeight + meta × MetaWeight.
+    /// A candidate missing from one searched list scored at most that list's lowest
+    /// returned score, so it is charged that floor. Dropping the missing side instead
+    /// lets whichever vector has the higher score scale fill the pool by itself.
+    /// A vector the seed does not have (empty list) is still left out of the weights.
+    /// </summary>
+    internal static List<(int SongId, double Score)> MergeNamedVectorScores(
+        IReadOnlyDictionary<ulong, double> audioResults,
+        IReadOnlyDictionary<ulong, double> metaResults,
+        IReadOnlySet<int> excludeIds,
+        double audioWeight,
+        double metaWeight,
+        int offset,
+        int topK)
+    {
+        double? audioFloor = audioResults.Count > 0 ? audioResults.Values.Min() : null;
+        double? metaFloor = metaResults.Count > 0 ? metaResults.Values.Min() : null;
+
+        return audioResults.Keys.Union(metaResults.Keys)
+            .Where(id => !excludeIds.Contains((int)id))
             .Select(id =>
             {
                 double score = 0;
                 double w = 0;
-                if (audioResults.TryGetValue(id, out var aScore))
-                { score += aScore * _opts.AudioWeight; w += _opts.AudioWeight; }
-                if (metaResults.TryGetValue(id, out var mScore))
-                { score += mScore * _opts.MetaWeight; w += _opts.MetaWeight; }
-                return ((int)id, w > 0 ? score / w : 0.0);
+                if (audioFloor is { } audioMinimum)
+                {
+                    score += audioResults.GetValueOrDefault(id, audioMinimum) * audioWeight;
+                    w += audioWeight;
+                }
+                if (metaFloor is { } metaMinimum)
+                {
+                    score += metaResults.GetValueOrDefault(id, metaMinimum) * metaWeight;
+                    w += metaWeight;
+                }
+                return (SongId: (int)id, Score: w > 0 ? score / w : 0.0);
             })
-            .OrderByDescending(x => x.Item2)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.SongId)
             .Skip(offset)
             .Take(topK)
             .ToList();
-
-        return merged;
     }
 
     /// <summary>
