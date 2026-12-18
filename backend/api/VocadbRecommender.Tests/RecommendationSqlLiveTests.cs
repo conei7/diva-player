@@ -130,6 +130,26 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     }
 
     [LivePostgresFact]
+    public async Task ProducerSongs_ListTheMostFavoritedEligibleSongsOnce()
+    {
+        var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
+        await ResetFixturesAsync(connectionString);
+        var db = CreateService(connectionString);
+
+        // 309 is by both producers and is listed once. 302 and 304 tie, so the
+        // song ID decides; 303 has no favorites and comes last. Left out: the
+        // seed 310, 305 (not eligible), 306 (no voice synth vocalist), 307 (its
+        // only PV is disabled) and 308 (an Instrumental).
+        var all = await db.GetSongsByProducersAsync(
+            [910000301, 910000302], 900000310, 10, _timeout.Token);
+        Assert.Equal([900000309, 900000302, 900000304, 900000301, 900000303], all);
+
+        var top = await db.GetSongsByProducersAsync(
+            [910000301, 910000302], 900000310, 3, _timeout.Token);
+        Assert.Equal([900000309, 900000302, 900000304], top);
+    }
+
+    [LivePostgresFact]
     public async Task DiscoveryEligibility_FailsClosedForSongsWithoutAQualityRow()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
@@ -189,6 +209,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     // T2 (920000102, no category) and TV (920000103, Vocalists).
     // Songs 9000002xx are an original (201), its covers (202, 203) and a
     // version of a cover (204).
+    // Songs 9000003xx are by producers 910000301 and 910000302 (309 by both).
     private const string FixtureSql = @"
         DELETE FROM songs WHERE id BETWEEN 900000000 AND 900999999;
         DELETE FROM artists WHERE id BETWEEN 910000000 AND 910999999;
@@ -279,5 +300,43 @@ public sealed class RecommendationSqlLiveTests : IDisposable
             (900000201, 'live-version-original', 'Original', NULL),
             (900000202, 'live-version-cover-a', 'Cover', 900000201),
             (900000203, 'live-version-cover-b', 'Cover', 900000201),
-            (900000204, 'live-version-of-cover-a', 'Remix', 900000202);";
+            (900000204, 'live-version-of-cover-a', 'Remix', 900000202);
+
+        INSERT INTO artists (id, name, artist_type)
+        VALUES
+            (910000301, 'live-producer-a', 'Producer'),
+            (910000302, 'live-producer-b', 'Producer');
+
+        INSERT INTO songs (id, name, song_type, favorited_times)
+        VALUES
+            (900000301, 'live-producer-few', 'Original', 5),
+            (900000302, 'live-producer-tie-a', 'Original', 50),
+            (900000303, 'live-producer-none', 'Original', NULL),
+            (900000304, 'live-producer-tie-b', 'Cover', 50),
+            (900000305, 'live-producer-ineligible', 'Original', 100),
+            (900000306, 'live-producer-human', 'Original', 90),
+            (900000307, 'live-producer-no-pv', 'Original', 80),
+            (900000308, 'live-producer-instrumental', 'Instrumental', 70),
+            (900000309, 'live-producer-both', 'Original', 60),
+            (900000310, 'live-producer-seed', 'Original', 1000);
+
+        INSERT INTO song_artists (song_id, artist_id, is_vocalist, is_producer)
+        SELECT id, 910000301, FALSE, TRUE
+        FROM unnest(ARRAY[
+            900000301, 900000302, 900000303, 900000305, 900000306,
+            900000307, 900000308, 900000309, 900000310]) AS id
+        UNION ALL
+        SELECT id, 910000302, FALSE, TRUE
+        FROM unnest(ARRAY[900000304, 900000309]) AS id
+        UNION ALL
+        SELECT id, CASE WHEN id = 900000306 THEN 910000004 ELSE 910000001 END, TRUE, FALSE
+        FROM generate_series(900000301, 900000310) AS id;
+
+        INSERT INTO pvs (song_id, service, pv_id, pv_type, disabled)
+        SELECT id, 'Youtube', 'live-producer-' || id, 'Original', id = 900000307
+        FROM generate_series(900000301, 900000310) AS id;
+
+        INSERT INTO song_discovery_quality (song_id, discovery_eligible)
+        SELECT id, id <> 900000305
+        FROM generate_series(900000301, 900000310) AS id;";
 }
