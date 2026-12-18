@@ -97,6 +97,64 @@ public static class AudioSimilarity
     }
 }
 
+/// <summary>
+/// Hybrid-vector neighbours of one seed after the discovery filter and the
+/// singer/evidence corrections, ranked once per seed so pages are slices.
+/// </summary>
+public static class HybridSimilarity
+{
+    private const int FetchCount = 400;
+
+    public static async Task<(IReadOnlyList<AudioSimilarItem> Items, bool Hit)> GetAsync(
+        QdrantService qdrant,
+        DbService db,
+        RecommendationResultCache results,
+        int songId,
+        CancellationToken cancellationToken)
+    {
+        var generation = await db.GetRecommendationPublicationGenerationAsync(cancellationToken);
+        var key = string.Create(CultureInfo.InvariantCulture, $"recommend-similar:v1:{generation}:{songId}");
+        var (items, hit) = await results.GetOrCreateAsync<AudioSimilarItem[]>(
+            key,
+            async token =>
+            {
+                // Prefer the hybrid collection and fall back to metadata vectors.
+                var found = await qdrant.SearchSimilarAsync(songId, FetchCount, token, null, 0);
+                if (found.Count == 0)
+                    found = await qdrant.SearchMetadataSimilarAsync(songId, FetchCount, token, null, 0);
+                if (found.Count == 0) return [];
+
+                var seed = await db.GetSongInfoAsync(songId, token);
+                var infos = await db.GetSongInfoBatchAsync(found.Select(r => r.SongId), token);
+                var infoMap = infos.ToDictionary(i => i.Id);
+                found = found
+                    .Where(r => infoMap.TryGetValue(r.SongId, out var info) && DiscoveryEligibility.IsEligible(info))
+                    .ToList();
+                if (seed is not null)
+                {
+                    found = MetadataRelationshipRanking.CorrectSingerOnlyBias(found, seed, infos);
+                    found = RecommendationQuality.ApplyEvidencePenalty(found, infos);
+                }
+                return found
+                    .Where(r => infoMap.ContainsKey(r.SongId))
+                    .Select(r =>
+                    {
+                        var info = infoMap[r.SongId];
+                        return new AudioSimilarItem(
+                            r.SongId, info.Name, info.ArtistString, r.Score,
+                            info.ProducerIds, info.VocalistIds, info.YoutubeViews, info.NicoViews);
+                    })
+                    .ToArray();
+            },
+            found => found.Length == 0
+                ? RecommendationResultCache.EmptyResultLifetime
+                : RecommendationResultCache.ResultLifetime,
+            found => found.Length * 256L,
+            cancellationToken);
+        return (items, hit);
+    }
+}
+
 /// <summary>Adds Server-Timing entries so slow requests can be attributed from the browser.</summary>
 public static class ServerTiming
 {
