@@ -14,7 +14,11 @@ public sealed record SongSearchExecution(
     long CountMs,
     long DataMs,
     long TotalMs,
-    bool CacheHit);
+    bool CacheHit)
+{
+    /// <summary>TotalCount when the caller asked for items only and the count was skipped.</summary>
+    public const int NotCounted = -1;
+}
 
 public sealed record SearchTagItem(int Id, string Name, string? Category, int SongCount);
 
@@ -62,6 +66,7 @@ public partial class DbService
         bool selfCoverOnly = false,
         bool chorusOnly = false,
         bool compactCards = false,
+        bool includeTotal = true,
         bool forceRefresh = false,
         CancellationToken cancellationToken = default)
     {
@@ -105,7 +110,8 @@ public partial class DbService
             lyricsQuery,
             selfCoverOnly,
             chorusOnly,
-            compactCards);
+            compactCards,
+            includeTotal);
         return _searchCache.GetOrCreateAsync(
             request.CacheKey,
             cacheLoadCancellationToken =>
@@ -488,7 +494,13 @@ public partial class DbService
         // --- 3. Total Count (フィルターなしは推定値で高速化) ---
         var countStopwatch = Stopwatch.StartNew();
         int totalCount;
-        if (!hasFilter)
+        if (!request.IncludeTotal)
+        {
+            // Home shelves read only the items. On the discovery catalogue the COUNT is
+            // most of a cold request (0.8-1.3 s on the SBC), so it is skipped for them.
+            totalCount = SongSearchExecution.NotCounted;
+        }
+        else if (!hasFilter)
         {
             await using var estCmd = new NpgsqlCommand(
                 "SELECT COALESCE(reltuples, 0)::int FROM pg_class WHERE relname = 'songs'", conn);

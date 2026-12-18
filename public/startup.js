@@ -26,7 +26,7 @@
 
   function startPopularPage(start, count) {
     var url = '/backend-api/api/songs/search?sort=FavoritedTimes&order=desc&start=' + start
-      + '&maxResults=' + count + '&onlyWithPVs=true&discoveryOnly=true&compact=true';
+      + '&maxResults=' + count + '&onlyWithPVs=true&discoveryOnly=true&compact=true&includeTotal=false';
     var response = fetch(url);
     response.catch(function () {});
     var request = {

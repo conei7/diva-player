@@ -50,7 +50,8 @@ public sealed record SongSearchRequest(
     string? LyricsQuery,
     bool SelfCoverOnly,
     bool ChorusOnly,
-    bool CompactCards)
+    bool CompactCards,
+    bool IncludeTotal = true)
 {
     [JsonIgnore]
     public string CacheKey
@@ -102,7 +103,8 @@ public sealed record SongSearchRequest(
         string? lyricsQuery = null,
         bool selfCoverOnly = false,
         bool chorusOnly = false,
-        bool compactCards = false)
+        bool compactCards = false,
+        bool includeTotal = true)
     {
         if (bpmFrom.HasValue && !double.IsFinite(bpmFrom.Value)
             || bpmTo.HasValue && !double.IsFinite(bpmTo.Value))
@@ -167,7 +169,8 @@ public sealed record SongSearchRequest(
             LyricsQuery: NormalizeLyricsQuery(lyricsQuery),
             SelfCoverOnly: selfCoverOnly,
             ChorusOnly: chorusOnly,
-            CompactCards: compactCards);
+            CompactCards: compactCards,
+            IncludeTotal: includeTotal);
     }
 
     private static int[]? NormalizeIds(IEnumerable<int>? values)

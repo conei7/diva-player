@@ -680,6 +680,7 @@ app.MapGet("/api/songs/search", async (
     bool? selfCover,
     bool? chorusOnly,
     bool? compact,
+    bool? includeTotal,
     HttpContext http,
     DbService db,
     CancellationToken cancellationToken) =>
@@ -831,6 +832,7 @@ app.MapGet("/api/songs/search", async (
         selfCover ?? false,
         chorusOnly ?? false,
         compactCards: compact ?? false,
+        includeTotal: includeTotal ?? true,
         cancellationToken: cancellationToken
     );
     requestStopwatch.Stop();
@@ -844,12 +846,15 @@ app.MapGet("/api/songs/search", async (
     http.Response.Headers["Timing-Allow-Origin"] = "*";
     EdgeCache.MarkPublic(http);
 
+    var totalCountJson = execution.TotalCount == SongSearchExecution.NotCounted
+        ? "null"
+        : execution.TotalCount.ToString(CultureInfo.InvariantCulture);
     // itemsJsonは文字列としてのJSON配列 "[{...}, {...}]" なので、
     // Content() を使ってそのまま application/json で返す
     var json = $$"""
     {
       "items": {{execution.ItemsJson}},
-      "totalCount": {{execution.TotalCount}}
+      "totalCount": {{totalCountJson}}
     }
     """;
 

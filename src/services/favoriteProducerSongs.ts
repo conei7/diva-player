@@ -28,6 +28,7 @@ export async function getFavoriteProducerSongs(
       maxResults: count,
       discoveryOnly: true,
       compactCards: true,
+      includeTotal: false,
       priority,
     });
     return excludeSongId === undefined ? items : items.filter(song => song.id !== excludeSongId);

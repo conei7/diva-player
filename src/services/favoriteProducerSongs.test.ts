@@ -29,6 +29,7 @@ describe('getFavoriteProducerSongs', () => {
       maxResults: 24,
       discoveryOnly: true,
       compactCards: true,
+      includeTotal: false,
       priority: 'foreground',
     });
   });

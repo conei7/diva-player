@@ -137,6 +137,17 @@ public sealed class SongSearchRequestTests
         Assert.NotEqual(full.CacheKey, compact.CacheKey);
     }
 
+    [Fact]
+    public void Create_SeparatesItemsOnlySearchesFromCountedSearchesInCache()
+    {
+        var counted = Create();
+        var itemsOnly = Create(includeTotal: false);
+
+        Assert.True(counted.IncludeTotal);
+        Assert.False(itemsOnly.IncludeTotal);
+        Assert.NotEqual(counted.CacheKey, itemsOnly.CacheKey);
+    }
+
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
@@ -173,7 +184,8 @@ public sealed class SongSearchRequestTests
         string? creditArtistRole = null,
         int randomSeed = 0,
         IEnumerable<int>? exactVocalistIds = null,
-        bool compactCards = false)
+        bool compactCards = false,
+        bool includeTotal = true)
         => SongSearchRequest.Create(
             query,
             artistIds,
@@ -203,5 +215,6 @@ public sealed class SongSearchRequestTests
             creditArtistRole: creditArtistRole,
             randomSeed: randomSeed,
             exactVocalistIds: exactVocalistIds,
-            compactCards: compactCards);
+            compactCards: compactCards,
+            includeTotal: includeTotal);
 }
