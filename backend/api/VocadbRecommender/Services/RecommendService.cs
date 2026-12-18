@@ -665,12 +665,14 @@ public class RecommendService
     /// <summary>
     /// Merges several temporary browser-selected seeds with weighted reciprocal
     /// rank fusion. No per-user data is persisted: callers send only the small
-    /// seed/exclusion summary for this request.
+    /// seed/exclusion summary for this request. <paramref name="rankSeed"/>
+    /// returns the first N items of one seed's ranking, so the endpoint can
+    /// serve them from the same cached window as single-seed requests.
     /// </summary>
-    public async Task<RecommendResponse> RecommendFromSeedsAsync(
+    public static async Task<RecommendResponse> RecommendFromSeedsAsync(
         IReadOnlyList<RecommendSeed> seeds,
         int count,
-        double sessionProgress,
+        Func<int, int, CancellationToken, Task<RecommendResponse>> rankSeed,
         CancellationToken cancellationToken,
         IReadOnlySet<int>? excludedSongIds = null,
         int offset = 0)
@@ -689,11 +691,7 @@ public class RecommendService
         var results = await Task.WhenAll(normalizedSeeds.Select(async seed => new
         {
             Seed = seed,
-            Response = await RecommendAsync(
-                seed.SongId,
-                perSeedCount,
-                sessionProgress,
-                cancellationToken),
+            Response = await rankSeed(seed.SongId, perSeedCount, cancellationToken),
         }));
         var excluded = excludedSongIds is null
             ? new HashSet<int>()

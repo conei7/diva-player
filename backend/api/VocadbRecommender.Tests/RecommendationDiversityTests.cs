@@ -197,6 +197,59 @@ public sealed class RecommendationDiversityTests
     }
 
     [Fact]
+    public void MmrRerank_ShortRankingIsAPrefixOfTheLongRanking()
+    {
+        // Multi-seed requests slice the cached 500-item window instead of
+        // ranking each seed for N, which is only equal while this holds.
+        for (var scenario = 0; scenario < 24; scenario++)
+        {
+            var random = new Random(40_213 + scenario);
+            var candidateCount = random.Next(20, 160);
+            var infos = Enumerable.Range(1, candidateCount)
+                .Select(id => RandomMmrSong(random, id))
+                .ToArray();
+            var candidates = Enumerable.Range(1, candidateCount)
+                .Select(id => (SongId: id, Score: random.NextDouble()))
+                .ToList();
+            var shortCount = random.Next(1, candidateCount);
+            var lambda = 0.2 + random.NextDouble() * 0.6;
+
+            var full = RecommendService.MmrRerank(candidates, infos, 500, lambda, 0.6, 0.4);
+            var prefix = RecommendService.MmrRerank(candidates, infos, shortCount, lambda, 0.6, 0.4);
+
+            Assert.Equal(full.Take(shortCount).ToList(), prefix);
+        }
+    }
+
+    [Fact]
+    public async Task RecommendFromSeedsAsync_FusesSeedRankingsAndDropsSeedsAndExclusions()
+    {
+        static RecommendItem Item(int songId) => new(songId, $"Song {songId}", "Artist", 1, "similar", [], [], 0, 0);
+        var rankings = new Dictionary<int, int[]>
+        {
+            [1] = [10, 2, 20, 30],
+            [2] = [20, 1, 10, 40],
+        };
+        var requested = new List<(int SeedSongId, int Count)>();
+
+        var result = await RecommendService.RecommendFromSeedsAsync(
+            [new RecommendSeed(1, 1.0), new RecommendSeed(2, 0.5)],
+            count: 10,
+            (seedSongId, perSeedCount, _) =>
+            {
+                lock (requested) requested.Add((seedSongId, perSeedCount));
+                var items = rankings[seedSongId].Take(perSeedCount).Select(Item).ToList();
+                return Task.FromResult(new RecommendResponse(items, null));
+            },
+            CancellationToken.None,
+            excludedSongIds: new HashSet<int> { 40 });
+
+        Assert.Null(result.Error);
+        Assert.Equal(new[] { 10, 20, 30 }, result.Items.Select(item => item.SongId).ToArray());
+        Assert.Equal(new[] { (1, 30), (2, 30) }, requested.OrderBy(entry => entry.SeedSongId).ToArray());
+    }
+
+    [Fact]
     public void MmrRerank_MatchesReferenceWithNaNAndPositiveInfinityScores()
     {
         var infos = Enumerable.Range(1, 5)
