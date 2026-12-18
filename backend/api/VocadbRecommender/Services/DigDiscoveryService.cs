@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace VocadbRecommender.Services;
@@ -14,14 +16,19 @@ public sealed class DigDiscoveryService
     private const int CandidatesPerSeed = 240;
     private const double SamplingTemperature = 0.075;
     private const double RepeatProducerMultiplier = 0.55;
+    // A Dig generation asks for its pages one after another with the same
+    // seeds and exclusions, so the later pages reuse the first page's searches.
+    private static readonly TimeSpan SeedSearchLifetime = TimeSpan.FromMinutes(10);
 
     private readonly DbService _db;
     private readonly QdrantService _qdrant;
+    private readonly RecommendationResultCache _results;
 
-    public DigDiscoveryService(DbService db, QdrantService qdrant)
+    public DigDiscoveryService(DbService db, QdrantService qdrant, RecommendationResultCache results)
     {
         _db = db;
         _qdrant = qdrant;
+        _results = results;
     }
 
     public async Task<DigDiscoveryResult> DiscoverAsync(
@@ -41,14 +48,12 @@ public sealed class DigDiscoveryService
 
         if (selectedSeeds.Count > 0)
         {
+            var exclusionKey = ExclusionFingerprint(excludedSongIds);
+            var generation = await _db.GetRecommendationPublicationGenerationAsync(cancellationToken);
             var searches = await Task.WhenAll(selectedSeeds.Select(async seed => new
             {
                 Seed = seed,
-                Items = await _qdrant.SearchAudioOnlyAsync(
-                    seed.SongId,
-                    CandidatesPerSeed,
-                    cancellationToken,
-                    excludedSongIds),
+                Items = await SearchSeedAsync(seed.SongId, excludedSongIds, generation, exclusionKey, cancellationToken),
             }));
 
             foreach (var search in searches)
@@ -94,6 +99,38 @@ public sealed class DigDiscoveryService
             generationSeed,
             Math.Min(eligibleScores.Count, count + offset));
         return new DigDiscoveryResult(orderedIds.Skip(offset).Take(count).ToArray(), eligibleScores.Count);
+    }
+
+    private async Task<(int SongId, double Score)[]> SearchSeedAsync(
+        int seedSongId,
+        IReadOnlySet<int> excludedSongIds,
+        string generation,
+        string exclusionKey,
+        CancellationToken cancellationToken)
+    {
+        var key = string.Create(
+            CultureInfo.InvariantCulture,
+            $"dig-audio:v1:{generation}:{seedSongId}:{exclusionKey}");
+        var (items, _) = await _results.GetOrCreateAsync(
+            key,
+            async token => (await _qdrant.SearchAudioOnlyAsync(
+                seedSongId,
+                CandidatesPerSeed,
+                token,
+                excludedSongIds)).ToArray(),
+            found => found.Length == 0 ? RecommendationResultCache.EmptyResultLifetime : SeedSearchLifetime,
+            found => found.Length * 16L,
+            cancellationToken);
+        return items;
+    }
+
+    /// <summary>Identifies an exclusion set regardless of the order it was sent in.</summary>
+    internal static string ExclusionFingerprint(IEnumerable<int> excludedSongIds)
+    {
+        var ids = excludedSongIds.Distinct().Order().ToArray();
+        var bytes = new byte[ids.Length * sizeof(int)];
+        Buffer.BlockCopy(ids, 0, bytes, 0, bytes.Length);
+        return Convert.ToHexString(SHA256.HashData(bytes), 0, 16);
     }
 
     private async Task<List<RecommendSeed>> SelectSeedsAsync(
