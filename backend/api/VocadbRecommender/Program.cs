@@ -480,6 +480,8 @@ app.MapGet("/api/recommend/audio", async (
 app.MapPost("/api/recommend/multi", async (
     MultiRecommendRequest request,
     RecommendService svc,
+    DbService db,
+    RecommendationResultCache results,
     CancellationToken cancellationToken) =>
 {
     if (request.Seeds is null || request.Seeds.Count is < 1 or > 8)
@@ -498,10 +500,18 @@ app.MapPost("/api/recommend/multi", async (
         .Select(seed => new RecommendSeed(seed.SongId, seed.Weight))
         .ToList();
     var excluded = request.ExcludeSongIds?.Where(id => id > 0).ToHashSet() ?? [];
-    var result = await svc.RecommendFromSeedsAsync(
+    // Each seed reuses the cached 500-item ranking that /api/recommend serves;
+    // its first N items equal a ranking computed for N. Seeds are not noted
+    // for warming so history seeds do not add background work.
+    var result = await RecommendService.RecommendFromSeedsAsync(
         seeds,
         request.Count,
-        request.SessionProgress,
+        async (seedSongId, perSeedCount, token) =>
+        {
+            var (window, _) = await RecommendationWindow.GetAsync(
+                svc, db, results, seedSongId, request.SessionProgress, token, noteSeed: false);
+            return window with { Items = window.Items.Take(perSeedCount).ToList() };
+        },
         cancellationToken,
         excluded,
         request.Offset);
