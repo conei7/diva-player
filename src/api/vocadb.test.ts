@@ -474,6 +474,29 @@ describe('trending fallback pagination', () => {
     const requestUrl = new URL(String(trendingCall?.[0]), 'https://example.test');
     expect(requestUrl.searchParams.get('seed')).toBe('0');
   });
+
+  it('shares one trending request between callers asking for the same page at once', async () => {
+    vi.resetModules();
+    const { getTrendingSongs: getTrendingSongsFresh } = await import('./vocadb');
+    let resolveTrending: (value: unknown) => void = () => undefined;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (!String(input).includes('/api/songs/trending')) return Promise.resolve({ ok: true });
+      return new Promise(resolve => { resolveTrending = resolve; });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = getTrendingSongsFresh(30, 24, 0, 'recent', 0);
+    const second = getTrendingSongsFresh(30, 24, 0, 'recent', 0);
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('/api/songs/trending'))).toHaveLength(1);
+    });
+    resolveTrending({ ok: true, json: async () => ({ items: [{ id: 7, name: '新しい曲' }] }) });
+
+    const [firstSongs, secondSongs] = await Promise.all([first, second]);
+    expect(firstSongs.map(song => song.id)).toEqual([7]);
+    expect(secondSongs.map(song => song.id)).toEqual([7]);
+    expect(fetchMock.mock.calls.filter(call => String(call[0]).includes('/api/songs/trending'))).toHaveLength(1);
+  });
 });
 
 describe('Dig recommendation API', () => {
