@@ -147,6 +147,35 @@ public sealed class RecommendationDiversityTests
     }
 
     [Fact]
+    public void MmrRerank_LetsAPoolWideSingerKeepTheClosestMatches()
+    {
+        // Singer 1 is on 70% of the pool, so repeating it is not a sign of a
+        // narrow list. Its closest matches should not give way to weaker
+        // songs just because they have a different singer.
+        var candidates = Enumerable.Range(1, 100)
+            .Select(index => (SongId: index, Score: index <= 70 ? 1.0 - index * 0.001 : 0.7 - index * 0.001))
+            .ToList();
+        var infos = candidates
+            .Select(candidate => Song(
+                candidate.SongId,
+                producerId: 1_000 + candidate.SongId,
+                vocalistId: candidate.SongId <= 70 ? 1 : 2 + candidate.SongId))
+            .ToArray();
+
+        var selected = RecommendService.MmrRerank(
+            candidates,
+            infos,
+            count: 10,
+            lambda: 0.5,
+            producerDiversityWeight: 0.90,
+            vocalistDiversityWeight: 0.60);
+
+        Assert.True(
+            selected.Count(item => item.SongId <= 70) >= 5,
+            $"Expected at least 5 of the strongest matches, got {string.Join(",", selected.Select(item => item.SongId))}");
+    }
+
+    [Fact]
     public void MmrRerank_MatchesReferenceBitForBitAcrossRandomizedPools()
     {
         for (var scenario = 0; scenario < 24; scenario++)
@@ -270,6 +299,11 @@ public sealed class RecommendationDiversityTests
             remaining.Count == 0 ? 0 : remaining.Max(item => Math.Max(0, item.Score)));
         producerDiversityWeight = Math.Clamp(producerDiversityWeight, 0, 1);
         vocalistDiversityWeight = Math.Clamp(vocalistDiversityWeight, 0, 1);
+        double CandidateShare(int vocalistId) =>
+            candidates.Count(candidate =>
+                infoMap.TryGetValue(candidate.SongId, out var candidateInfo)
+                && candidateInfo.VocalistIds.Contains(vocalistId))
+            / (double)candidates.Count;
 
         while (selected.Count < count && remaining.Count > 0)
         {
@@ -288,8 +322,13 @@ public sealed class RecommendationDiversityTests
                         .ToArray();
                     var producerRepeats = info.ProducerIds.Length == 0 ? 0 : info.ProducerIds
                         .Max(id => selectedInfos.Count(item => item.ProducerIds.Contains(id)));
-                    var vocalistRepeats = info.VocalistIds.Length == 0 ? 0 : info.VocalistIds
-                        .Max(id => selectedInfos.Count(item => item.VocalistIds.Contains(id)));
+                    var vocalistRepeats = info.VocalistIds.Length == 0 ? 0.0 : info.VocalistIds
+                        .Max(id => Math.Max(
+                            0.0,
+                            selectedInfos.Count(item => item.VocalistIds.Contains(id))
+                            - RecommendService.ExpectedVocalistShareAllowance
+                            * CandidateShare(id)
+                            * selected.Count));
                     var producerRedundancy = 1.0 - Math.Exp(-0.9 * producerRepeats);
                     var vocalistRedundancy = 1.0 - Math.Exp(-0.55 * vocalistRepeats);
                     redundancy = Math.Min(
