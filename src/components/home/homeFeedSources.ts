@@ -93,6 +93,7 @@ export async function fetchRecommendedHomePage({
       maxResults: count,
       discoveryOnly: true,
       compactCards: true,
+      includeTotal: false,
     })
       .then(result => result.items)
       .catch(() => [] as Song[]),
@@ -104,6 +105,7 @@ export async function fetchRecommendedHomePage({
     start,
     discoveryOnly: true,
     compactCards: true,
+    includeTotal: false,
   });
 
   const localPlaylistSongs = getPlaylistSongs(playlists);
@@ -272,6 +274,7 @@ export async function fetchCategoryHomePage(
             start,
             discoveryOnly: true,
             compactCards: true,
+            includeTotal: false,
             priority,
           }).then(searchResult => searchResult.items).catch(() => [] as Song[]),
         ));
@@ -286,6 +289,7 @@ export async function fetchCategoryHomePage(
         start,
         discoveryOnly: true,
         compactCards: true,
+        includeTotal: false,
         priority,
       });
       return fallback.items;
@@ -306,6 +310,7 @@ export async function fetchCategoryHomePage(
           maxResults: Math.min(12, count),
           discoveryOnly: true,
           compactCards: true,
+          includeTotal: false,
           priority,
         }).then(result => result.items).catch(() => [] as Song[]),
       ));

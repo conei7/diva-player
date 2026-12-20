@@ -87,6 +87,7 @@ async function fetchShelfSource(id: NetworkShelfId, context: NetworkShelfContext
           maxResults: Math.min(12, SHELF_SONG_LIMIT),
           discoveryOnly: true,
           compactCards: true,
+          includeTotal: false,
           priority: 'background',
         }).then(result => result.items).catch(() => [] as Song[]),
       ));

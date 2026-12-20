@@ -61,6 +61,8 @@ export interface BackendSearchParams {
   discoveryOnly?: boolean;
   chorusOnly?: boolean;
   compactCards?: boolean;
+  /** false: the caller reads only the items, so the server skips the (slow) total count. */
+  includeTotal?: boolean;
   priority?: RequestPriority;
 }
 
@@ -96,6 +98,7 @@ export function buildSearchQuery(params: BackendSearchParams): URLSearchParams {
   if (params.discoveryOnly) query.set('discoveryOnly', 'true');
   if (params.chorusOnly) query.set('chorusOnly', 'true');
   if (params.compactCards) query.set('compact', 'true');
+  if (params.includeTotal === false) query.set('includeTotal', 'false');
 
   if (params.filters) {
     const filters = params.filters;
@@ -190,14 +193,18 @@ export async function searchSongsBackend(
     }
     const responseAt = performanceNow();
     if (!response.ok) throw new Error('Search failed');
-    const data: { items: Song[]; totalCount: number } = await response.json();
+    const data: { items: Song[]; totalCount: number | null } = await response.json();
     const parsedAt = performanceNow();
     segments.push(
       { name: 'network', durationMs: responseAt - fetchStartedAt },
       { name: 'parse', durationMs: parsedAt - responseAt },
     );
     return {
-      data: { ...data, items: data.items.map(withDefaultSongName) },
+      data: {
+        items: data.items.map(withDefaultSongName),
+        // An items-only search has no total; what was returned is a lower bound.
+        totalCount: data.totalCount ?? params.start + data.items.length,
+      },
       serverTiming: parseServerTiming(response.headers?.get?.('Server-Timing') ?? null),
       serverCache: response.headers?.get?.('X-Diva-Search-Cache') ?? undefined,
     };
