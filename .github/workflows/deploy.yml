@@ -523,12 +523,12 @@ jobs:
           qdrant_dockerfile_sha256=$(sha256sum backend/qdrant/Dockerfile | awk '{print $1}')
           qdrant_build_timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           qdrant_audit_arch=x86_64
-          qdrant_busybox_sha256=9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5
+          qdrant_busybox_sha256=887a9eb04bea7ae726cbd2dd27bdac610e1034b307b8d2921384d76cc4d84e88
           qdrant_audit_contract_helper_sha256=$(sha256sum backend/qdrant/audit-contract.sh | awk '{print $1}')
-          test "$qdrant_audit_contract_helper_sha256" = c41c01c8478a8cfefe8b14045e6a36d7bf5d6db69e1c4968390277bfa8992531
+          test "$qdrant_audit_contract_helper_sha256" = 87fe37029437229f5e8215307bc412bf2fb040b5c8da12c140eed5a5444ebc27
           qdrant_audit_contract_sha256=$(sh backend/qdrant/audit-contract.sh \
             "$qdrant_audit_arch" "$qdrant_busybox_sha256" | sha256sum | awk '{print $1}')
-          test "$qdrant_audit_contract_sha256" = 7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84
+          test "$qdrant_audit_contract_sha256" = 2d2f497dc1ae6656b7764ad21618e19c363bd5eb5ae366192fd5088ccbf82cb7
           docker build --pull --tag diva-player-ci-api:current backend/api
           docker build --pull --tag diva-player-ci-gateway:current backend/api-gateway
           docker build --pull --file Dockerfile.web --tag diva-player-ci-web:current .
@@ -852,8 +852,8 @@ jobs:
               for package in result.get("Packages", [])
           )
           expected = sorted([
-              "busybox-binsh=1.37.0-r31",
-              "busybox=1.37.0-r31",
+              "busybox-binsh=1.37.0-r34",
+              "busybox=1.37.0-r34",
               "musl=1.2.5-r24",
           ])
           raise SystemExit(0 if actual == expected else 1)

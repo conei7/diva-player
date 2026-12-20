@@ -200,24 +200,25 @@ class PostgresContainerContractTests(unittest.TestCase):
             )
 
     def test_busybox_and_libxml2_fixes_are_pinned_to_the_published_hashes(self) -> None:
-        # CVE-2026-140044 is fixed in busybox 1.37.0-r31 on Alpine v3.23; the
-        # pgvector runtime also needs libxml2 2.13.9-r2. Both images install the
+        # CVE-2026-140044 is fixed in busybox 1.37.0-r31 on Alpine v3.23, and
+        # CVE-2026-38754 and CVE-2026-124747 in 1.37.0-r34; the pgvector runtime
+        # also needs libxml2 2.13.9-r2. Both images install the
         # same hash-pinned busybox APKs and assert the installed versions.
         for image in ("postgres", "migrate"):
             self.assert_pinned(
-                image, "busybox", "1.37.0-r31",
-                "9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4",
-                "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429",
+                image, "busybox", "1.37.0-r34",
+                "1bb067732f47015db667dea7150e42e2162d8310151331e45d2f869ed56b8752",
+                "fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163",
             )
             self.assert_pinned(
-                image, "busybox-binsh", "1.37.0-r31",
-                "c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea",
-                "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966",
+                image, "busybox-binsh", "1.37.0-r34",
+                "ecc2e1a7b5f84718d6dd61f15d67f10cf01ab744d97372500dc74931e88f07b8",
+                "c05e9ff1e83dcaafa69e8b2cddd20d14333efd261b21942cd25eae91b73c6ec4",
             )
             self.assert_pinned(
-                image, "ssl_client", "1.37.0-r31",
-                "de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4",
-                "513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85",
+                image, "ssl_client", "1.37.0-r34",
+                "882c7a4eb35c98871f40844d44968e25d9a39118f87c5d061aad99d9e472af04",
+                "3b9f089cdf83b7191dd3f78ddfdc164d9e2f877df08948b712d91a95c2badc26",
             )
         for dockerfile in (self.postgres, self.migrate):
             self.assertNotIn("1.37.0-r30", dockerfile)
@@ -230,9 +231,9 @@ class PostgresContainerContractTests(unittest.TestCase):
 
     def test_november_library_security_fixes_are_architecture_bound(self) -> None:
         self.assert_pinned(
-            "postgres", "krb5-libs", "1.22.3-r0",
-            "f594bc10b3689ceb329f57e823cdde1c1d5e30c287f874ede1b787d9b44a2edf",
-            "128cb2591388b2a942f74fd6814d51c902c1b518ec71819ed7fb6eee65149eec",
+            "postgres", "krb5-libs", "1.22.5-r0",
+            "56b0f65336480b55ad2d638b108cdcec54f0aba82107b79243d3f358173c9de4",
+            "094a628d0b12a9770aad1aca555e9f50da479995fbf07fdccd9978e90ad65ea3",
         )
         self.assert_pinned(
             "postgres", "libxslt", "1.1.43-r4",
