@@ -27,33 +27,33 @@ spec.loader.exec_module(ap)
 # independent of the "minimum" fields in the lock.
 REQUIRED = {
     "web": {
-        "busybox": "1.37.0-r32", "busybox-binsh": "1.37.0-r32", "ssl_client": "1.37.0-r32",
+        "busybox": "1.37.0-r35", "busybox-binsh": "1.37.0-r35", "ssl_client": "1.37.0-r35",
         "musl": "1.2.6-r3", "musl-utils": "1.2.6-r3", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0",
         "pcre2": "10.49-r0", "zlib": "1.4-r0", "libexpat": "2.11.0-r0", "libx11": "1.8.14-r0",
         "libxml2": "2.13.9-r5", "libxslt": "1.1.43-r4", "brotli-libs": "1.2.1-r0", "curl": "8.23.0-r0",
         "libcurl": "8.23.0-r0", "libuuid": "2.42.3-r1", "tiff": "4.7.2-r0",
     },
     "api": {
-        "busybox": "1.37.0-r32", "busybox-binsh": "1.37.0-r32", "ssl_client": "1.37.0-r32",
+        "busybox": "1.37.0-r35", "busybox-binsh": "1.37.0-r35", "ssl_client": "1.37.0-r35",
         "musl": "1.2.6-r3", "musl-utils": "1.2.6-r3", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0",
     },
     "gateway": {
-        "busybox": "1.37.0-r32", "busybox-binsh": "1.37.0-r32", "ssl_client": "1.37.0-r32",
+        "busybox": "1.37.0-r35", "busybox-binsh": "1.37.0-r35", "ssl_client": "1.37.0-r35",
         "musl": "1.2.6-r3", "musl-utils": "1.2.6-r3", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0",
         "pcre2": "10.49-r0", "zlib": "1.4-r0", "socat": "1.8.1.3-r0",
     },
     "postgres": {
-        "busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "ssl_client": "1.37.0-r31",
+        "busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "ssl_client": "1.37.0-r34",
         "musl": "1.2.5-r24", "musl-utils": "1.2.5-r24", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0",
         "zlib": "1.4-r0", "krb5-libs": "1.22.3-r0", "libxslt": "1.1.43-r4", "libxml2": "2.13.9-r2",
         "libuuid": "2.41.6-r1", "su-exec": "0.3-r0",
     },
     "migrate": {
-        "busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "ssl_client": "1.37.0-r31",
+        "busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "ssl_client": "1.37.0-r34",
         "musl": "1.2.5-r24", "musl-utils": "1.2.5-r24", "libcrypto3": "3.5.10-r0", "libssl3": "3.5.10-r0",
         "zlib": "1.4-r0", "postgresql16-client": "16.16-r0",
     },
-    "qdrant-audit": {"busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "musl": "1.2.5-r24"},
+    "qdrant-audit": {"busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "musl": "1.2.5-r24"},
 }
 # The v3.23 images install exactly what they installed before their APKs were vendored: the
 # names and versions their Dockerfiles pinned, and for migrate the dependencies of
@@ -61,21 +61,24 @@ REQUIRED = {
 # changes the stateful images and needs the owner's review.
 STATEFUL_PACKAGES = {
     "postgres": {
-        "busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "krb5-libs": "1.22.3-r0", "libcrypto3": "3.5.10-r0",
+        "busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "krb5-libs": "1.22.5-r0", "libcrypto3": "3.5.10-r0",
         "libssl3": "3.5.10-r0", "libuuid": "2.41.6-r1", "libxml2": "2.13.9-r2", "libxslt": "1.1.43-r4",
-        "musl": "1.2.5-r24", "musl-utils": "1.2.5-r24", "ssl_client": "1.37.0-r31", "su-exec": "0.3-r0", "zlib": "1.4-r0",
+        "musl": "1.2.5-r24", "musl-utils": "1.2.5-r24", "ssl_client": "1.37.0-r34", "su-exec": "0.3-r0", "zlib": "1.4-r0",
     },
     "migrate": {
-        "busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "libcrypto3": "3.5.10-r0",
+        "busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "libcrypto3": "3.5.10-r0",
         "libncursesw": "6.5_p20251123-r0", "libpq": "18.7-r0", "libssl3": "3.5.10-r0", "lz4-libs": "1.10.0-r0",
         "musl": "1.2.5-r24", "musl-utils": "1.2.5-r24", "ncurses-terminfo-base": "6.5_p20251123-r0",
         "postgresql-common": "1.2-r2", "postgresql16-client": "16.16-r0", "readline": "8.3.1-r0",
-        "ssl_client": "1.37.0-r31", "zlib": "1.4-r0", "zstd-libs": "1.6.0-r1",
+        "ssl_client": "1.37.0-r34", "zlib": "1.4-r0", "zstd-libs": "1.6.0-r1",
     },
-    "qdrant-audit": {"busybox": "1.37.0-r31", "busybox-binsh": "1.37.0-r31", "musl": "1.2.5-r24"},
+    "qdrant-audit": {"busybox": "1.37.0-r34", "busybox-binsh": "1.37.0-r34", "musl": "1.2.5-r24"},
 }
 # The SHA-256 that Dockerfile.pgvector, Dockerfile.migrate and the Qdrant audit stage pinned
-# for their downloads before the APKs moved into the repository: (aarch64, x86_64).
+# for their downloads before the APKs moved into the repository: (aarch64, x86_64). busybox,
+# busybox-binsh, ssl_client (1.37.0-r34, CVE-2026-38754 and CVE-2026-124747) and krb5-libs
+# (1.22.5-r0) were later bumped with alpine-packages.py bump, which checked them against the
+# official index.
 DOCKERFILE_PINS = {
     "musl": ("d7043c549029c98d438e9bc94213b006e5c88540eb58d1f5b0f0d1d56dbf9c98",
              "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727"),
@@ -87,16 +90,16 @@ DOCKERFILE_PINS = {
                 "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3"),
     "zlib": ("c9bc3c75104ffba5785277b38eb83bf90ea83539e3bb26c617864fb78dcb4462",
              "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08"),
-    "krb5-libs": ("f594bc10b3689ceb329f57e823cdde1c1d5e30c287f874ede1b787d9b44a2edf",
-                  "128cb2591388b2a942f74fd6814d51c902c1b518ec71819ed7fb6eee65149eec"),
+    "krb5-libs": ("56b0f65336480b55ad2d638b108cdcec54f0aba82107b79243d3f358173c9de4",
+                  "094a628d0b12a9770aad1aca555e9f50da479995fbf07fdccd9978e90ad65ea3"),
     "libxslt": ("25bbedc83e8cc4bcfbf3b8ec7f5cea9d732f0a9c0cc193558952d44b379c07b2",
                 "0469e5c1ebc5f9d07c260f403b8bc7faaf65f8672a1f113fda9d34ab5b6701a0"),
-    "busybox": ("9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4",
-                "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429"),
-    "busybox-binsh": ("c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea",
-                      "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966"),
-    "ssl_client": ("de5747b3f3193501d1ca7a52e7d1660543203da6cc107e76fac9c9cc7d85f0c4",
-                   "513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85"),
+    "busybox": ("1bb067732f47015db667dea7150e42e2162d8310151331e45d2f869ed56b8752",
+                "fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163"),
+    "busybox-binsh": ("ecc2e1a7b5f84718d6dd61f15d67f10cf01ab744d97372500dc74931e88f07b8",
+                      "c05e9ff1e83dcaafa69e8b2cddd20d14333efd261b21942cd25eae91b73c6ec4"),
+    "ssl_client": ("882c7a4eb35c98871f40844d44968e25d9a39118f87c5d061aad99d9e472af04",
+                   "3b9f089cdf83b7191dd3f78ddfdc164d9e2f877df08948b712d91a95c2badc26"),
     "libxml2": ("f21b68c3f42e80886c16777fd9b7a83ddff96ea6c31a60db90f3c52f4936766d",
                 "53cd72242e178e4887431abaf6c04f21307f406d578781f290f691569e8c7f0a"),
 }
