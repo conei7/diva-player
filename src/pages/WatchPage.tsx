@@ -44,6 +44,7 @@ import {
 } from '../utils/globalFilters';
 import { excludeHiddenSongs, useHiddenSongStore } from '../stores/hiddenSongStore';
 import { getPlaybackOwnership } from '../services/playbackOwnership';
+import { getFavoriteProducerSongs } from '../services/favoriteProducerSongs';
 import { isCurrentWatchSongRequest, watchUrlPlaybackTarget } from '../utils/watchNavigation';
 import { useTranslateSourceText } from '../i18n';
 import { getProgressiveWindow } from '../utils/progressiveWindow';
@@ -385,10 +386,12 @@ export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps
           return fetchRecommendationWindow(window => getRecommendedSongs(s.id, window.count, 0.0, ratings, window.start, signal), randomOffsetRef.current + start, count);
         })(),
         fetchRecommendationWindow(window => getAudioSimilarSongs(s.id, window.count, window.start, signal), randomOffsetRef.current + start, count),
-        Promise.all(favoriteWindow.map(producer =>
-          getSongsByProducerFromBackend(s.id, [producer.id], count, start, signal)
-            .catch(() => [] as Song[]),
-        )).then(results => results.flat()),
+        Promise.all(favoriteWindow.map(producer => getFavoriteProducerSongs(producer.id, {
+          start,
+          count,
+          excludeSongId: s.id,
+          priority: 'foreground',
+        }))).then(results => results.flat()),
       ]) as SourcePage;
       const sourcePage = requiresExternalViewCounts(globalFilterSettings)
         ? await Promise.all(raw.map(items => attachExternalViews(items))) as SourcePage

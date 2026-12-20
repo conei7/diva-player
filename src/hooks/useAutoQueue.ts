@@ -3,7 +3,6 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   getDiscoveryEligibleSongIds,
   getMultiRecommendedSongs,
-  getSongsByProducer,
   getSongsByProducerFromBackend,
   getSimilarSongs,
   attachExternalViews,
@@ -24,6 +23,7 @@ import {
   type AutoQueueAdaptation,
 } from '../utils/autoQueuePolicy';
 import { buildMixSeeds, rerankMixCandidates } from '../utils/mixScoring';
+import { getFavoriteProducerSongs } from '../services/favoriteProducerSongs';
 import { buildUserTasteProfile, type TasteSeed } from '../services/userTasteProfile';
 import { useAutoPlaySessionStore } from '../stores/autoPlaySessionStore';
 import { useAutoQueueDecisionStore } from '../stores/autoQueueDecisionStore';
@@ -347,11 +347,7 @@ export function useAutoQueue({
           getSimilarSongs(anchorSong.id, 100, 0).catch(() => [] as Song[]),
           getSongsByProducerFromBackend(anchorSong.id, anchorProducerIds, 40, 0)
             .catch(() => [] as Song[]),
-          Promise.all(favoriteProducers.map(producer =>
-            getSongsByProducer([producer.id], 0, 20, 0)
-              .then(result => result.items)
-              .catch(() => [] as Song[]),
-          )),
+          Promise.all(favoriteProducers.map(producer => getFavoriteProducerSongs(producer.id))),
           getRatedRediscoverySong({
             ratings,
             lastPlayedAtBySongId: useHistoryStore.getState().lastPlayedAtBySongId,
