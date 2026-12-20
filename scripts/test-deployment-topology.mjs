@@ -556,19 +556,19 @@ assert.ok(
 assert.match(deploy, /DOCKER_DEFAULT_PLATFORM/u);
 assert.match(qdrantDockerfile, /qdrant\/qdrant:v1\.19\.0-unprivileged@sha256:a0e04fe623cb064502cd869cefc1dc7ce359d8edd481063b5bd351c0a0a2c91e/);
 assert.match(qdrantDockerfile, /FROM scratch AS audit-tools/);
-// CVE-2026-140044: the calibrated audit runtime installs hash-pinned busybox r31 files,
+// CVE-2026-140044: the calibrated audit runtime installs hash-pinned busybox r34 files,
 // exactly busybox, busybox-binsh and musl, into the empty audit root without scripts.
 const qdrantAuditList = await vendorList(alpineLock.images['qdrant-audit'].vendor);
 assert.equal(alpineLock.images['qdrant-audit'].root, '/opt/diva-audit-root');
 assert.deepEqual(
   Object.fromEntries(Object.entries(alpineLock.images['qdrant-audit'].packages).map(([name, entry]) => [name, entry.version])),
-  { busybox: '1.37.0-r31', 'busybox-binsh': '1.37.0-r31', musl: '1.2.5-r24' },
+  { busybox: '1.37.0-r34', 'busybox-binsh': '1.37.0-r34', musl: '1.2.5-r24' },
 );
 for (const pin of [
-  'x86_64 busybox 1.37.0-r31 7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429',
-  'x86_64 busybox-binsh 1.37.0-r31 33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966',
-  'aarch64 busybox 1.37.0-r31 9bb7137e44588e72c42c8e2d013b940b0a6148fad06f17d1b22c5069ec689db4',
-  'aarch64 busybox-binsh 1.37.0-r31 c2397c728822433cea79c986f68486147740b21ea7136da541b3dfc68829b9ea',
+  'x86_64 busybox 1.37.0-r34 fa7fad070289ba79cc3c776f0f4155213a9dc004832ffea9bb8a780ca37ed163',
+  'x86_64 busybox-binsh 1.37.0-r34 c05e9ff1e83dcaafa69e8b2cddd20d14333efd261b21942cd25eae91b73c6ec4',
+  'aarch64 busybox 1.37.0-r34 1bb067732f47015db667dea7150e42e2162d8310151331e45d2f869ed56b8752',
+  'aarch64 busybox-binsh 1.37.0-r34 ecc2e1a7b5f84718d6dd61f15d67f10cf01ab744d97372500dc74931e88f07b8',
 ]) {
   assert.ok(qdrantAuditList.includes(pin), `Qdrant audit stage must keep ${pin}`);
 }
@@ -620,13 +620,13 @@ const qdrantAuditContractHelper = fileURLToPath(
 for (const [architecture, busyboxSha256, contractSha256] of [
   [
     'x86_64',
-    '9434432b3b184080cacbe77d8976408198a0cafdcb193ed7043be6b1113afac5',
-    '7154d622c3c7a0fadf35473f77004398b4eb5ad747cb9afbdf38d84d6be02e84',
+    '887a9eb04bea7ae726cbd2dd27bdac610e1034b307b8d2921384d76cc4d84e88',
+    '2d2f497dc1ae6656b7764ad21618e19c363bd5eb5ae366192fd5088ccbf82cb7',
   ],
   [
     'aarch64',
-    'b6989432104031b25ad2633660a3b2f3f6db6caf46944b215df437e470823194',
-    'bc13751c605c7a51cd697aa92d25a703e78fdc20a08e8ee4ba2561998c2fe626',
+    '030b4a86a4cd5fb6769c816be4fb7ca87cc154bff55d1140e4b1e8029159f463',
+    '3ef5d94a0028ebfa223916fd0da44485df6059ab12ae4d9ff2f64b10cfc846e1',
   ],
 ]) {
   const rendered = spawnSync(bashCommand, [
