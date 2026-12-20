@@ -572,34 +572,41 @@ public partial class DbService
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (producerIds.Length == 0) return [];
+        // The producers' most favorited songs, not their oldest: song ID order
+        // gave a prolific producer's first 20 uploads. The ranked list sits behind
+        // an OFFSET 0 fence so the eligibility checks run in rank order and stop
+        // after `limit` songs instead of checking every song of the producers.
         await using var conn = await OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand($@"
-            SELECT DISTINCT sa.song_id
-            FROM song_artists sa
-            WHERE sa.artist_id = ANY($1)
-              AND sa.is_producer = TRUE
-              AND sa.song_id <> $2
-              AND EXISTS (
-                  SELECT 1 FROM songs s
-                  WHERE s.id = sa.song_id
-                    AND s.song_type IN ('Original', 'Cover', 'Remix', 'Remaster', 'Arrangement', 'Mashup', 'MusicPV')
-                    AND EXISTS (
-                        SELECT 1 FROM song_discovery_quality dq
-                        WHERE dq.song_id = s.id AND dq.discovery_eligible = TRUE
-                    )
+            SELECT ranked.song_id
+            FROM (
+                SELECT sa.song_id, MAX(s.favorited_times) AS favorited_times
+                FROM song_artists sa
+                JOIN songs s ON s.id = sa.song_id
+                WHERE sa.artist_id = ANY($1)
+                  AND sa.is_producer = TRUE
+                  AND sa.song_id <> $2
+                  AND s.song_type IN ('Original', 'Cover', 'Remix', 'Remaster', 'Arrangement', 'Mashup', 'MusicPV')
+                GROUP BY sa.song_id
+                ORDER BY MAX(s.favorited_times) DESC NULLS LAST, sa.song_id
+                OFFSET 0
+            ) ranked
+            WHERE EXISTS (
+                  SELECT 1 FROM song_discovery_quality dq
+                  WHERE dq.song_id = ranked.song_id AND dq.discovery_eligible = TRUE
               )
               AND EXISTS (
                   SELECT 1 FROM song_artists synth_artist
                   JOIN artists synth ON synth.id = synth_artist.artist_id
-                  WHERE synth_artist.song_id = sa.song_id
+                  WHERE synth_artist.song_id = ranked.song_id
                     AND synth_artist.is_vocalist = TRUE
                     AND synth.artist_type IN ({VoiceSynthArtistTypesSql})
               )
               AND EXISTS (
                   SELECT 1 FROM pvs p
-                  WHERE p.song_id = sa.song_id AND p.disabled = FALSE
+                  WHERE p.song_id = ranked.song_id AND p.disabled = FALSE
               )
-            ORDER BY sa.song_id
+            ORDER BY ranked.favorited_times DESC NULLS LAST, ranked.song_id
             LIMIT $3", conn);
         cmd.Parameters.AddWithValue(producerIds);
         cmd.Parameters.AddWithValue(excludeSongId);
