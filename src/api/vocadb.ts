@@ -54,6 +54,7 @@ interface SongDiscoveryEligibilityItem {
 // 上限付きメモリキャッシュ。検索の同時実行は同じPromiseへまとめる。
 // Large enough for the 300 most recent history songs plus a Home feed.
 const cache = new AsyncTtlCache(CACHE_TTL, 1000);
+const trendingRequests = new Map<string, Promise<Song[] | null>>();
 const discoveryEligibilityCache = new Map<number, { eligible: boolean; expiresAt: number }>();
 const pendingDiscoveryEligibility = new Map<number, Promise<boolean>>();
 let pendingExternalViewRequests = new Map<number, ExternalViewRequest[]>();
@@ -695,21 +696,41 @@ export async function getTrendingSongs(
   if (cached) return cached;
 
   if (await isRecommenderAvailable()) {
-    try {
-      const res = await scheduleFetch(url, undefined, priority);
-      if (res.ok) {
-        const data: SongSearchResult = await res.json();
-        const items = data.items.map(withDefaultSongName);
-        setCache(cacheKey, items);
-        return items;
-      }
-    } catch {
-      _recommenderAvailable = false;
-      _recommenderCheckedAt = Date.now();
+    // Home can ask for the same page twice while its context settles; both share one request.
+    let request = trendingRequests.get(cacheKey);
+    if (!request) {
+      const started = fetchTrendingFromRecommender(url, cacheKey, priority);
+      trendingRequests.set(cacheKey, started);
+      void started.finally(() => {
+        if (trendingRequests.get(cacheKey) === started) trendingRequests.delete(cacheKey);
+      });
+      request = started;
     }
+    const items = await request;
+    if (items) return items;
   }
 
   return getTopSongs(168, maxResults, start);
+}
+
+/** One trending page from the SBC, or null when the caller falls back to VocaDB. */
+async function fetchTrendingFromRecommender(
+  url: string,
+  cacheKey: string,
+  priority: RequestPriority,
+): Promise<Song[] | null> {
+  try {
+    const res = await scheduleFetch(url, undefined, priority);
+    if (!res.ok) return null;
+    const data: SongSearchResult = await res.json();
+    const items = data.items.map(withDefaultSongName);
+    setCache(cacheKey, items);
+    return items;
+  } catch {
+    _recommenderAvailable = false;
+    _recommenderCheckedAt = Date.now();
+    return null;
+  }
 }
 
 /**
