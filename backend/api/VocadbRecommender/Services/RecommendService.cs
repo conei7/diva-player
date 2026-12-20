@@ -665,12 +665,14 @@ public class RecommendService
     /// <summary>
     /// Merges several temporary browser-selected seeds with weighted reciprocal
     /// rank fusion. No per-user data is persisted: callers send only the small
-    /// seed/exclusion summary for this request.
+    /// seed/exclusion summary for this request. <paramref name="rankSeed"/>
+    /// returns the first N items of one seed's ranking, so the endpoint can
+    /// serve them from the same cached window as single-seed requests.
     /// </summary>
-    public async Task<RecommendResponse> RecommendFromSeedsAsync(
+    public static async Task<RecommendResponse> RecommendFromSeedsAsync(
         IReadOnlyList<RecommendSeed> seeds,
         int count,
-        double sessionProgress,
+        Func<int, int, CancellationToken, Task<RecommendResponse>> rankSeed,
         CancellationToken cancellationToken,
         IReadOnlySet<int>? excludedSongIds = null,
         int offset = 0)
@@ -689,11 +691,7 @@ public class RecommendService
         var results = await Task.WhenAll(normalizedSeeds.Select(async seed => new
         {
             Seed = seed,
-            Response = await RecommendAsync(
-                seed.SongId,
-                perSeedCount,
-                sessionProgress,
-                cancellationToken),
+            Response = await rankSeed(seed.SongId, perSeedCount, cancellationToken),
         }));
         var excluded = excludedSongIds is null
             ? new HashSet<int>()
@@ -824,6 +822,13 @@ public class RecommendService
 
     // ---- MMR (Maximal Marginal Relevance) 再ランキング ----------
 
+    /// <summary>
+    /// A singer counts as repeated only beyond this fraction of their share of
+    /// the candidate pool. Most pools are dominated by a few voicebanks, so a
+    /// plain repeat count pushed out the closest matches for weaker ones.
+    /// </summary>
+    internal const double ExpectedVocalistShareAllowance = 0.7;
+
     internal static List<(int SongId, double Score, string Reason)> MmrRerank(
         List<(int SongId, double Score)> candidates,
         SongInfo[] infos,
@@ -842,6 +847,7 @@ public class RecommendService
         // raw array occurrences. This is the incremental form of the legacy scans.
         var selectedProducerCounts = new Dictionary<int, int>();
         var selectedVocalistCounts = new Dictionary<int, int>();
+        var vocalistCandidateShares = VocalistCandidateShares(candidates, infoMap);
 
         while (selected.Count < count && remaining.Count > 0)
         {
@@ -857,8 +863,13 @@ public class RecommendService
                 {
                     var producerRepeats = info.ProducerIds.Length == 0 ? 0 : info.ProducerIds
                         .Max(id => selectedProducerCounts.GetValueOrDefault(id));
-                    var vocalistRepeats = info.VocalistIds.Length == 0 ? 0 : info.VocalistIds
-                        .Max(id => selectedVocalistCounts.GetValueOrDefault(id));
+                    var vocalistRepeats = info.VocalistIds.Length == 0 ? 0.0 : info.VocalistIds
+                        .Max(id => Math.Max(
+                            0.0,
+                            selectedVocalistCounts.GetValueOrDefault(id)
+                            - ExpectedVocalistShareAllowance
+                            * vocalistCandidateShares.GetValueOrDefault(id)
+                            * selected.Count));
                     var producerRedundancy = 1.0 - Math.Exp(-0.9 * producerRepeats);
                     var vocalistRedundancy = 1.0 - Math.Exp(-0.55 * vocalistRepeats);
                     redundancy = Math.Min(1.0,
@@ -894,6 +905,22 @@ public class RecommendService
         }
 
         return selected;
+    }
+
+    private static Dictionary<int, double> VocalistCandidateShares(
+        List<(int SongId, double Score)> candidates,
+        Dictionary<int, SongInfo> infoMap)
+    {
+        var counts = new Dictionary<int, int>();
+        foreach (var (songId, _) in candidates)
+        {
+            if (infoMap.TryGetValue(songId, out var info))
+                IncrementSelectedRelationshipCounts(counts, info.VocalistIds);
+        }
+        var shares = new Dictionary<int, double>(counts.Count);
+        foreach (var (vocalistId, count) in counts)
+            shares[vocalistId] = count / (double)candidates.Count;
+        return shares;
     }
 
     private static string DetermineReason(

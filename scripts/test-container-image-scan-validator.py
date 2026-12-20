@@ -812,8 +812,8 @@ class DeployImageScanWorkflowContractTests(unittest.TestCase):
             '--expected-receipt-sha256 "$receipt_sha256"',
             'sha256sum "$receipt"',
             '"receiptSha256"',
-            '"busybox-binsh=1.37.0-r31"',
-            '"busybox=1.37.0-r31"',
+            '"busybox-binsh=1.37.0-r34"',
+            '"busybox=1.37.0-r34"',
             '"musl=1.2.5-r24"',
             'exit "$overall_failure"',
         ):

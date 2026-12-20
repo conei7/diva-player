@@ -266,6 +266,8 @@ app.MapGet("/api/recommend/similar", async (
     int? offset,
     QdrantService qdrant,
     DbService db,
+    RecommendationResultCache results,
+    HttpContext httpContext,
     bool? cards,
     CancellationToken cancellationToken) =>
 {
@@ -275,66 +277,22 @@ app.MapGet("/api/recommend/similar", async (
         return Results.BadRequest("offset must be between 0 and 10000");
 
     int skip = offset ?? 0;
+    var timing = Stopwatch.StartNew();
+    var (similar, hit) = await HybridSimilarity.GetAsync(qdrant, db, results, songId, cancellationToken);
+    ServerTiming.Append(httpContext, "similar", timing.Elapsed, hit ? "hit" : "miss");
 
-    // ハイブリッドコレクション優先、なければメタデータコレクション
-    const int fetchCount = 400;
-    var results = await qdrant.SearchSimilarAsync(
-        songId,
-        fetchCount,
-        cancellationToken,
-        null,
-        0);
-    if (results.Count == 0)
-        results = await qdrant.SearchMetadataSimilarAsync(
-            songId,
-            fetchCount,
-            cancellationToken,
-            null,
-            0);
-
-    if (results.Count == 0)
+    if (similar.Count == 0)
         return Results.Ok(new { items = Array.Empty<object>() });
 
-    var seed = await db.GetSongInfoAsync(songId, cancellationToken);
-    var infos = await db.GetSongInfoBatchAsync(
-        results.Select(r => r.SongId),
-        cancellationToken);
-    var infoMap = infos.ToDictionary(i => i.Id);
-    results = results
-        .Where(result => infoMap.TryGetValue(result.SongId, out var info) && DiscoveryEligibility.IsEligible(info))
-        .ToList();
-    if (seed is not null)
-    {
-        results = MetadataRelationshipRanking.CorrectSingerOnlyBias(
-            results,
-            seed,
-            infos);
-        results = RecommendationQuality.ApplyEvidencePenalty(results, infos);
-    }
-
-    results = results.Skip(skip).Take(count).ToList();
-
-    var items = results
-        .Where(r => infoMap.ContainsKey(r.SongId))
-        .Select(r => new
-        {
-            songId = r.SongId,
-            name   = infoMap[r.SongId].Name,
-            artist = infoMap[r.SongId].ArtistString,
-            score  = r.Score,
-            producerIds = infoMap[r.SongId].ProducerIds,
-            vocalistIds = infoMap[r.SongId].VocalistIds,
-            youtubeViews = infoMap[r.SongId].YoutubeViews,
-            nicoViews = infoMap[r.SongId].NicoViews,
-        })
-        .ToList();
-
+    var items = similar.Skip(skip).Take(count).ToList();
     if (cards == true)
     {
+        timing.Restart();
         var compactCards = await BuildCompactSongCardsAsync(
             db,
             items.Select(item => item.songId),
             cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
         return Results.Ok(new { items, cards = compactCards });
     }
     return Results.Ok(new { items });
@@ -480,6 +438,8 @@ app.MapGet("/api/recommend/audio", async (
 app.MapPost("/api/recommend/multi", async (
     MultiRecommendRequest request,
     RecommendService svc,
+    DbService db,
+    RecommendationResultCache results,
     CancellationToken cancellationToken) =>
 {
     if (request.Seeds is null || request.Seeds.Count is < 1 or > 8)
@@ -498,10 +458,18 @@ app.MapPost("/api/recommend/multi", async (
         .Select(seed => new RecommendSeed(seed.SongId, seed.Weight))
         .ToList();
     var excluded = request.ExcludeSongIds?.Where(id => id > 0).ToHashSet() ?? [];
-    var result = await svc.RecommendFromSeedsAsync(
+    // Each seed reuses the cached 500-item ranking that /api/recommend serves;
+    // its first N items equal a ranking computed for N. Seeds are not noted
+    // for warming so history seeds do not add background work.
+    var result = await RecommendService.RecommendFromSeedsAsync(
         seeds,
         request.Count,
-        request.SessionProgress,
+        async (seedSongId, perSeedCount, token) =>
+        {
+            var (window, _) = await RecommendationWindow.GetAsync(
+                svc, db, results, seedSongId, request.SessionProgress, token, noteSeed: false);
+            return window with { Items = window.Items.Take(perSeedCount).ToList() };
+        },
         cancellationToken,
         excluded,
         request.Offset);

@@ -2,6 +2,8 @@ using Npgsql;
 using NpgsqlTypes;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -21,6 +23,8 @@ public sealed record SongSearchExecution(
 }
 
 public sealed record SearchTagItem(int Id, string Name, string? Category, int SongCount);
+
+internal sealed record CachedSearchCount(int Value);
 
 /// <summary>Song and tag search.</summary>
 public partial class DbService
@@ -118,6 +122,28 @@ public partial class DbService
                 ExecuteSongSearchAsync(request, cacheLoadCancellationToken),
             forceRefresh,
             cancellationToken);
+    }
+
+    internal static readonly TimeSpan SearchCountLifetime = TimeSpan.FromMinutes(5);
+
+    internal static string SearchCountCacheKey(string whereClause, IReadOnlyList<object> paramValues)
+    {
+        var builder = new StringBuilder(whereClause);
+        foreach (var value in paramValues)
+        {
+            builder.Append('\u001f').Append(value?.GetType().Name ?? "null").Append(':');
+            if (value is System.Collections.IEnumerable items and not string)
+            {
+                foreach (var item in items)
+                    builder.Append(Convert.ToString(item, CultureInfo.InvariantCulture)).Append('\u001e');
+            }
+            else
+            {
+                builder.Append(Convert.ToString(value, CultureInfo.InvariantCulture));
+            }
+        }
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return "search-count:" + Convert.ToHexString(hash);
     }
 
     private async Task<SongSearchExecution> ExecuteSongSearchAsync(
@@ -509,10 +535,22 @@ public partial class DbService
         }
         else
         {
-            string countSql = $"SELECT COUNT(*) FROM songs {whereClause}";
-            await using var countCmd = new NpgsqlCommand(countSql, conn);
-            foreach (var v in paramValues) countCmd.Parameters.AddWithValue(v);
-            totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync(cacheLoadCancellationToken) ?? 0);
+            // Every page of the same filter repeats this COUNT, and on the full
+            // catalogue it costs most of the request. The total only drives
+            // paging, so a few minutes of staleness is acceptable.
+            var countCacheKey = SearchCountCacheKey(whereClause, paramValues);
+            if (_objectCache.TryGetValue(countCacheKey, out CachedSearchCount? cachedCount) && cachedCount is not null)
+            {
+                totalCount = cachedCount.Value;
+            }
+            else
+            {
+                string countSql = $"SELECT COUNT(*) FROM songs {whereClause}";
+                await using var countCmd = new NpgsqlCommand(countSql, conn);
+                foreach (var v in paramValues) countCmd.Parameters.AddWithValue(v);
+                totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync(cacheLoadCancellationToken) ?? 0);
+                _objectCache.Set(countCacheKey, new CachedSearchCount(totalCount), SearchCountLifetime, sizeof(int));
+            }
             if (totalCount == 0)
             {
                 countStopwatch.Stop();
