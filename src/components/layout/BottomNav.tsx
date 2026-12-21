@@ -3,6 +3,7 @@ import { useTranslateSourceText } from '../../i18n';
 import { useUiStore } from '../../stores/uiStore';
 import { MenuIcon } from '../ui/iconsChrome';
 import { cx } from '../ui/overlay';
+import UncheckedReleaseBadge from './UncheckedReleaseBadge';
 import { BOTTOM_NAV_ITEMS, NAV_ITEMS, compactNavId } from './navItems';
 import { useActiveNavId, useNavLabels, useNavLinkProps } from './navHooks';
 
@@ -51,7 +52,10 @@ export default function BottomNav({ className }: { className?: string } = {}) {
             onClick={toggleMobileDrawer}
             className={cx(CELL_CLASS, 'cursor-pointer')}
           >
-            <MenuIcon />
+            <span className="relative">
+              <MenuIcon />
+              <UncheckedReleaseBadge variant="dot" className="absolute -right-0.5 -top-0.5" />
+            </span>
             <span aria-hidden="true" className="max-w-full truncate text-[10px] leading-[14px]">{t('メニュー')}</span>
           </button>
         </li>

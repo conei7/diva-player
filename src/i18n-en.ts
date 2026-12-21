@@ -1158,6 +1158,7 @@ export const englishSourceText: Record<string, string> = {
   '公開日が新しい順': 'Newest releases first',
   'すべて確認済みにする': 'Mark all as checked',
   '未確認': 'New',
+  '未確認の新曲 {count}曲': '{count} new releases',
   '新曲を読み込めませんでした': 'Could not load new releases',
   '表示できる新曲はありません': 'No releases to show',
   // ── /area:music ──
