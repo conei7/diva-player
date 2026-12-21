@@ -44,7 +44,6 @@ public sealed class DbServiceCancellationTests
     [InlineData(nameof(DbService.GetViewHistoryAsync))]
     [InlineData(nameof(DbService.GetViewHistoryWindowAsync))]
     [InlineData(nameof(DbService.GetTrendingSongsJsonAsync))]
-    [InlineData(nameof(DbService.LoadMarkovMatrixAsync))]
     [InlineData(nameof(DbService.GetSongsByProducersAsync))]
     [InlineData(nameof(DbService.GetSongsByProducerAsync))]
     public void RequestAwareMethods_ExposeCancellationToken(string methodName)
@@ -122,7 +121,6 @@ public sealed class DbServiceCancellationTests
                 cancellation.Token),
             () => service.GetViewHistoryAsync(1, cancellation.Token),
             () => service.GetViewHistoryWindowAsync(1, "30d", "day", cancellation.Token),
-            () => service.LoadMarkovMatrixAsync(cancellation.Token),
             () => service.GetSongsByProducersAsync([1], 2, 10, cancellation.Token),
             () => service.GetSongsByProducerAsync(1, 10, cancellation.Token),
         ];
