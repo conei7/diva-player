@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
 import { useTranslateSourceText } from '../../i18n';
-import { formatUncheckedReleaseCount, useUncheckedReleaseCount } from '../../services/followedReleaseCount';
+import {
+  formatUncheckedReleaseCount, startUncheckedReleaseCount, useUncheckedReleaseCountStore,
+} from '../../stores/uncheckedReleaseCountStore';
 import { cx } from '../ui/overlay';
 
 /**
@@ -11,9 +14,11 @@ export default function UncheckedReleaseBadge({ variant = 'pill', className }: {
   className?: string;
 }) {
   const t = useTranslateSourceText();
-  const value = useUncheckedReleaseCount();
-  if (value.count === 0) return null;
-  const text = formatUncheckedReleaseCount(value);
+  const count = useUncheckedReleaseCountStore(state => state.count);
+  const more = useUncheckedReleaseCountStore(state => state.more);
+  useEffect(() => startUncheckedReleaseCount(), []);
+  if (count === 0) return null;
+  const text = formatUncheckedReleaseCount({ count, more });
   const label = t('未確認の新曲 {count}曲', { count: text });
   if (variant === 'dot') {
     return (

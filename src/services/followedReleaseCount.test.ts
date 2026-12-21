@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FavoriteProducer } from '../stores/favoriteProducerStore';
-import { DEFAULT_GLOBAL_FILTER_SETTINGS } from '../stores/globalFilterStore';
+import { useFavoriteProducerStore } from '../stores/favoriteProducerStore';
+import { DEFAULT_GLOBAL_FILTER_SETTINGS, useGlobalFilterStore } from '../stores/globalFilterStore';
+import { formatUncheckedReleaseCount, useUncheckedReleaseCountStore } from '../stores/uncheckedReleaseCountStore';
 import type { Song } from '../types/vocadb';
 
 const searchSongsBackend = vi.fn();
 vi.mock('../search/searchBackendClient', () => ({ searchSongsBackend }));
 
 const {
-  RELEASE_COUNT_PAGE_SIZE, RELEASE_COUNT_STALE_MS, countUncheckedReleases, formatUncheckedReleaseCount,
-  refreshFollowedReleaseCount, resetFollowedReleaseCountForTests,
+  RELEASE_COUNT_PAGE_SIZE, RELEASE_COUNT_STALE_MS, countUncheckedReleases,
+  refreshFollowedReleaseCount, resetFollowedReleaseCountForTests, startFollowedReleaseCount,
 } = await import('./followedReleaseCount');
 
 const now = Date.parse('2026-12-22T12:00:00+09:00');
@@ -78,5 +80,27 @@ describe('refreshFollowedReleaseCount', () => {
   it('keeps quiet when the check fails', async () => {
     searchSongsBackend.mockRejectedValue(new Error('offline'));
     await expect(refreshFollowedReleaseCount([7], settings, now)).resolves.toBeUndefined();
+  });
+});
+
+describe('startFollowedReleaseCount', () => {
+  afterEach(() => {
+    searchSongsBackend.mockReset();
+    resetFollowedReleaseCountForTests();
+    useFavoriteProducerStore.setState({ producers: [] });
+    useGlobalFilterStore.getState().resetSettings();
+    useUncheckedReleaseCountStore.setState({ count: 0, more: false });
+  });
+
+  it('fills the nav count and clears it when the releases are marked checked', async () => {
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+    useGlobalFilterStore.getState().setSettings({ enabled: false });
+    useFavoriteProducerStore.setState({ producers: [{ ...producer, createdAt: Date.now() - 86_400_000 }] });
+    searchSongsBackend.mockResolvedValue({ items: [song(2, today), song(3, today)], totalCount: 0 });
+    startFollowedReleaseCount();
+    await vi.waitFor(() => expect(useUncheckedReleaseCountStore.getState().count).toBe(2));
+    useFavoriteProducerStore.getState().markReleasesChecked([7], Date.now(), [2, 3]);
+    expect(useUncheckedReleaseCountStore.getState().count).toBe(0);
+    expect(searchSongsBackend).toHaveBeenCalledTimes(1);
   });
 });

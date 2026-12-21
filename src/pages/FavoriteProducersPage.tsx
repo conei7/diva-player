@@ -17,7 +17,7 @@ import { CheckIcon, PersonStarFilledIcon, PersonStarIcon } from '../components/u
 import { Chip, ChipBar } from '../components/ui/Chip';
 import FollowedReleases from '../components/library/FollowedReleases';
 import { useNow } from '../hooks/useNow';
-import { formatUncheckedReleaseCount, useUncheckedReleaseCount } from '../services/followedReleaseCount';
+import { formatUncheckedReleaseCount, useUncheckedReleaseCountStore } from '../stores/uncheckedReleaseCountStore';
 
 type ProducerSortMode = 'added' | 'name';
 
@@ -31,7 +31,7 @@ export default function FavoriteProducersPage() {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
-  const releaseCount = useUncheckedReleaseCount();
+  const releaseCount = useUncheckedReleaseCountStore();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const producers = useFavoriteProducerStore(state => state.producers);
   const [sortMode, setSortMode] = useState<ProducerSortMode>('added');

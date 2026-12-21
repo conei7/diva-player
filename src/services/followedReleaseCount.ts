@@ -1,10 +1,9 @@
-import { useEffect } from 'react';
 import { create } from 'zustand';
-import { useNow } from '../hooks/useNow';
 import { searchSongsBackend } from '../search/searchBackendClient';
 import { useFavoriteProducerStore, type FavoriteProducer } from '../stores/favoriteProducerStore';
 import { useGlobalFilterStore, type GlobalFilterSettings } from '../stores/globalFilterStore';
 import { excludeHiddenSongs, useHiddenSongStore } from '../stores/hiddenSongStore';
+import { useUncheckedReleaseCountStore, type UncheckedReleaseCount } from '../stores/uncheckedReleaseCountStore';
 import type { Song } from '../types/vocadb';
 import { isPublishedFollowedRelease, isUncheckedRelease } from '../utils/followedReleases';
 import { matchesGlobalSongFilter } from '../utils/globalFilters';
@@ -67,12 +66,6 @@ export function refreshFollowedReleaseCount(
   return promise;
 }
 
-export interface UncheckedReleaseCount {
-  count: number;
-  /** Every release on the first page is unchecked: show 「40+」. */
-  more: boolean;
-}
-
 /** Counts the rows the 新曲 feed would mark 「未確認」, with the same hidden songs and filters. */
 export function countUncheckedReleases(
   snapshot: Pick<ReleaseSnapshot, 'songs' | 'full'> | null,
@@ -88,40 +81,53 @@ export function countUncheckedReleases(
   return { count, more: snapshot.full && count > 0 && count === visible.length };
 }
 
-/** 「12」 or 「40+」. */
-export function formatUncheckedReleaseCount({ count, more }: UncheckedReleaseCount): string {
-  return more ? `${count}+` : String(count);
-}
+let stopCounter: (() => void) | null = null;
 
 /**
- * The number of unchecked followed releases, for the nav and the 新曲 tab. Checks on mount and
- * when the page becomes visible again, and drops to 0 at once when the feed marks them checked.
+ * Keeps the nav's count current: checks the newest releases when the page loads or becomes
+ * visible again (at most every 30 minutes), and recounts at once when releases are marked
+ * checked, songs are hidden or filters change. Once a minute it recounts, so a release whose
+ * JST publication day arrives is counted. Calling it again returns the running counter's stop.
  */
-export function useUncheckedReleaseCount(): UncheckedReleaseCount {
-  const producers = useFavoriteProducerStore(state => state.producers);
-  const settings = useGlobalFilterStore();
-  const hiddenSongs = useHiddenSongStore(state => state.hiddenSongs);
-  const snapshot = useReleaseSnapshotStore(state => state.snapshot);
-  const now = useNow();
-  const producerIds = producers.map(producer => producer.id).sort((a, b) => a - b).join(',');
-  const filters = filterKey(settings);
-
-  useEffect(() => {
-    const ids = producerIds ? producerIds.split(',').map(Number) : [];
-    const check = () => {
-      if (document.visibilityState === 'hidden') return;
-      void refreshFollowedReleaseCount(ids, useGlobalFilterStore.getState());
-    };
-    check();
-    document.addEventListener('visibilitychange', check);
-    return () => document.removeEventListener('visibilitychange', check);
-  }, [producerIds, filters]);
-
-  return countUncheckedReleases(snapshot, producers, hiddenSongs, settings, now);
+export function startFollowedReleaseCount(): () => void {
+  if (stopCounter) return stopCounter;
+  const publish = () => {
+    const value = countUncheckedReleases(useReleaseSnapshotStore.getState().snapshot,
+      useFavoriteProducerStore.getState().producers, useHiddenSongStore.getState().hiddenSongs,
+      useGlobalFilterStore.getState(), Date.now());
+    const current = useUncheckedReleaseCountStore.getState();
+    if (current.count !== value.count || current.more !== value.more) useUncheckedReleaseCountStore.setState(value);
+  };
+  // No document in the unit tests' Node environment; the browser always has one.
+  const page = typeof document === 'undefined' ? null : document;
+  const check = () => {
+    if (page?.visibilityState === 'hidden') return;
+    void refreshFollowedReleaseCount(useFavoriteProducerStore.getState().producers.map(producer => producer.id),
+      useGlobalFilterStore.getState());
+  };
+  const onInputChange = () => { check(); publish(); };
+  const unsubscribers = [
+    useFavoriteProducerStore.subscribe(onInputChange),
+    useGlobalFilterStore.subscribe(onInputChange),
+    useHiddenSongStore.subscribe(publish),
+    useReleaseSnapshotStore.subscribe(publish),
+  ];
+  const timer = setInterval(publish, 60_000);
+  page?.addEventListener('visibilitychange', check);
+  check();
+  publish();
+  stopCounter = () => {
+    for (const unsubscribe of unsubscribers) unsubscribe();
+    clearInterval(timer);
+    page?.removeEventListener('visibilitychange', check);
+    stopCounter = null;
+  };
+  return stopCounter;
 }
 
 /** Test hook: forget the shared result and any request in flight. */
 export function resetFollowedReleaseCountForTests(): void {
+  stopCounter?.();
   inFlight = null;
   useReleaseSnapshotStore.setState({ snapshot: null });
 }
