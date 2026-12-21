@@ -1,4 +1,5 @@
-using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 
 namespace VocadbRecommender.Tests;
 
@@ -34,35 +35,49 @@ public sealed class DiscoveryEligibilityContractTests
             });
     }
 
+    // RecommendationSqlLiveTests runs the database lookup itself. None of the
+    // requests below reach the database, so the service is left null.
+
     [Fact]
-    public void Endpoint_IsBoundedAndUncached()
+    public async Task Endpoint_RejectsMoreThanFiveHundredIdsAndIsNotCached()
     {
-        // RecommendationSqlLiveTests runs the database lookup itself.
-        var endpointSource = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Endpoints", "SongReadEndpoints.cs");
+        var httpContext = new DefaultHttpContext();
 
-        Assert.Contains("rawIds.Length > 500", endpointSource);
-        Assert.Contains("Headers.CacheControl = \"no-store\"", endpointSource);
+        var result = await SongReadEndpoints.GetDiscoveryEligibilityAsync(
+            string.Join(',', Enumerable.Range(1, 501)),
+            null!,
+            httpContext,
+            CancellationToken.None);
+
+        Assert.Equal(400, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal("no-store", httpContext.Response.Headers.CacheControl.ToString());
     }
 
-    private static string ReadRepositoryFile(
-        string firstRelativeSegment,
-        params string[] remainingRelativeSegments)
+    // Five hundred entries is the limit, not past it. Ids that are not
+    // positive numbers are dropped before the database is asked.
+    public static TheoryData<string> IdsWithoutUsableSongs() => new()
     {
-        var relativeSegments = new[] { firstRelativeSegment }
-            .Concat(remainingRelativeSegments)
-            .ToArray();
-        return ReadRepositoryFile(relativeSegments);
-    }
+        "",
+        "0,-3,abc",
+        string.Join(',', Enumerable.Repeat("0", 500)),
+    };
 
-    private static string ReadRepositoryFile(
-        string[] relativeSegments,
-        [CallerFilePath] string testSourcePath = "")
+    [Theory]
+    [MemberData(nameof(IdsWithoutUsableSongs))]
+    public async Task Endpoint_AnswersWithoutUsableIdsWithAnUncachedEmptyList(string ids)
     {
-        var testsDirectory = Path.GetDirectoryName(testSourcePath)
-            ?? throw new InvalidOperationException("Unable to locate test source directory.");
-        var repositoryRoot = Path.GetFullPath(Path.Combine(testsDirectory, "..", "..", ".."));
-        return File.ReadAllText(Path.Combine([repositoryRoot, .. relativeSegments]))
-            .Replace("\r\n", "\n", StringComparison.Ordinal);
+        var httpContext = new DefaultHttpContext();
+
+        var result = await SongReadEndpoints.GetDiscoveryEligibilityAsync(
+            ids,
+            null!,
+            httpContext,
+            CancellationToken.None);
+
+        Assert.Equal(200, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.Equal(
+            """{"items":[]}""",
+            JsonSerializer.Serialize(((IValueHttpResult)result).Value));
+        Assert.Equal("no-store", httpContext.Response.Headers.CacheControl.ToString());
     }
 }
