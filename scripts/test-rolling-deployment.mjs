@@ -269,7 +269,15 @@ resolve_container_name() {
 
 image_id() {
     case "$1" in
-        diva-player-api:local) printf '%s\n' __NEW_API_ID__ ;;
+        diva-player-api:local)
+            if [ -f "$fake_root/api_local" ]; then
+                cat "$fake_root/api_local"
+            elif [ -n "__DOLLAR__{FAKE_API_PRESTATE_MODE:-}" ] && [ ! -f "$fake_root/api_built" ]; then
+                printf '%s\n' __OLD_API_A_ID__
+            else
+                printf '%s\n' __NEW_API_ID__
+            fi
+            ;;
         diva-player-api:rollback-api-a) printf '%s\n' __OLD_API_A_ID__ ;;
         diva-player-api:rollback-api-b) printf '%s\n' __OLD_API_B_ID__ ;;
         diva-player-api:candidate-*) read_value "$fake_root/api_candidate_tag" __NEW_API_ID__ ;;
@@ -281,6 +289,9 @@ image_id() {
         diva-player-web:candidate-*)
             read_value "$fake_root/web_candidate_tag" __NEW_WEB_ID__
             ;;
+        diva-player-api:prestate-*) read_value "$fake_root/api_prestate_pin" missing ;;
+        diva-player-api-gateway:prestate-*) read_value "$fake_root/gateway_prestate_pin" missing ;;
+        diva-player-web:prestate-*) read_value "$fake_root/web_prestate_pin" missing ;;
         diva-player-qdrant:v1.19.0-hardened-r1)
             if [ "__DOLLAR__{FAKE_FAIL_STAGE:-}" = "stateful_contract_invalid_image_output" ]; then
                 printf '%s\n' "sha256:123"
@@ -430,6 +441,7 @@ fi
 if [ "$1" = "container" ] && [ "__DOLLAR__{2:-}" = "ls" ]; then
     target=""
     exact_id=""
+    ancestor=""
     while [ "$#" -gt 0 ]; do
         if [ "$1" = "--filter" ]; then
             case "$2" in
@@ -438,6 +450,7 @@ if [ "$1" = "container" ] && [ "__DOLLAR__{2:-}" = "ls" ]; then
                     target=__DOLLAR__{target%\$}
                     ;;
                 id=*) exact_id=__DOLLAR__{2#id=} ;;
+                ancestor=*) ancestor=__DOLLAR__{2#ancestor=} ;;
             esac
             shift 2
         else
@@ -447,6 +460,16 @@ if [ "$1" = "container" ] && [ "__DOLLAR__{2:-}" = "ls" ]; then
     if { [ "__DOLLAR__{FAKE_FAIL_STAGE:-}" = "web_inventory" ] && [ "$target" = "vocadb_web" ]; } \
         || { [ "__DOLLAR__{FAKE_FAIL_STAGE:-}" = "gateway_inventory" ] && [ "$target" = "vocadb_api_gateway" ]; }; then
         exit 1
+    fi
+    if [ -n "$ancestor" ]; then
+        printf '%s\n' "$ancestor" >> "$fake_root/ancestor_queries"
+        for image_file in "$containers"/*.image; do
+            [ -f "$image_file" ] || continue
+            [ "$(cat "$image_file")" = "$ancestor" ] || continue
+            id_file=__DOLLAR__{image_file%.image}.id
+            [ -f "$id_file" ] && cat "$id_file"
+        done
+        exit 0
     fi
     if [ -n "$exact_id" ]; then
         for id_file in "$containers"/*.id; do
@@ -477,9 +500,12 @@ if [ "$1" = "image" ]; then
                 fi
             done
             if [ "__DOLLAR__{FAKE_FAIL_STAGE:-}" = "candidate_tag_presence_error" ]; then
-                exit 2
+                case "$reference" in *:candidate-*) exit 2 ;; esac
             fi
             case "$reference" in
+                diva-player-api:prestate-*) [ -f "$fake_root/api_prestate_pin" ] || exit 0 ;;
+                diva-player-api-gateway:prestate-*) [ -f "$fake_root/gateway_prestate_pin" ] || exit 0 ;;
+                diva-player-web:prestate-*) [ -f "$fake_root/web_prestate_pin" ] || exit 0 ;;
                 diva-player-api:candidate-*) [ -f "$fake_root/api_candidate_tag" ] || exit 0 ;;
                 diva-player-api-gateway:candidate-*) [ -f "$fake_root/gateway_candidate_tag" ] || exit 0 ;;
                 diva-player-web:candidate-*) [ -f "$fake_root/web_candidate_tag" ] || exit 0 ;;
@@ -491,7 +517,24 @@ if [ "$1" = "image" ]; then
             source="$3"
             destination=""
             for argument in "$@"; do destination="$argument"; done
+            if [ -n "__DOLLAR__{FAKE_API_PRESTATE_MODE:-}" ] && [ "$source" = __OLD_API_A_ID__ ] \
+                && [ -f "$fake_root/api_built" ] && [ ! -f "$fake_root/api_prestate_pin" ]; then
+                printf '%s\n' "Error response from daemon: No such image: $source" >&2
+                exit 1
+            fi
             case "$destination" in
+                diva-player-api:local)
+                    write_value "$fake_root/api_local" "$(image_id "$source")"
+                    ;;
+                diva-player-api:prestate-*)
+                    write_value "$fake_root/api_prestate_pin" "$(image_id "$source")"
+                    ;;
+                diva-player-api-gateway:prestate-*)
+                    write_value "$fake_root/gateway_prestate_pin" "$(image_id "$source")"
+                    ;;
+                diva-player-web:prestate-*)
+                    write_value "$fake_root/web_prestate_pin" "$(image_id "$source")"
+                    ;;
                 diva-player-api:candidate-*)
                     write_value "$fake_root/api_candidate_tag" "$(image_id "$source")"
                     ;;
@@ -524,6 +567,9 @@ if [ "$1" = "image" ]; then
                 exit 2
             fi
             case "$image" in
+                diva-player-api:prestate-*) [ -f "$fake_root/api_prestate_pin" ] || exit 1 ;;
+                diva-player-api-gateway:prestate-*) [ -f "$fake_root/gateway_prestate_pin" ] || exit 1 ;;
+                diva-player-web:prestate-*) [ -f "$fake_root/web_prestate_pin" ] || exit 1 ;;
                 diva-player-api:candidate-*)
                     [ -f "$fake_root/api_candidate_tag" ] || exit 1
                     ;;
@@ -572,6 +618,9 @@ if [ "$1" = "image" ]; then
             image=""
             for argument in "$@"; do image="$argument"; done
             case "$image" in
+                diva-player-api:prestate-*) rm -f "$fake_root/api_prestate_pin" ;;
+                diva-player-api-gateway:prestate-*) rm -f "$fake_root/gateway_prestate_pin" ;;
+                diva-player-web:prestate-*) rm -f "$fake_root/web_prestate_pin" ;;
                 diva-player-api:candidate-*) rm -f "$fake_root/api_candidate_tag" ;;
                 diva-player-api-gateway:candidate-*) rm -f "$fake_root/gateway_candidate_tag" ;;
                 diva-player-web:candidate-*) rm -f "$fake_root/web_candidate_tag" ;;
@@ -906,7 +955,12 @@ case "$operation" in
         fi
         exit 0
         ;;
-    build) exit 0 ;;
+    build)
+        if [ -n "__DOLLAR__{FAKE_API_PRESTATE_MODE:-}" ]; then
+            : > "__DOLLAR__{FAKE_DOCKER_STATE:?}/api_built"
+        fi
+        exit 0
+        ;;
     run)
         detached=false
         service=""
@@ -2433,6 +2487,70 @@ async function testCandidateTrivyScanFailsClosed() {
   assertExactOldRollingIdentities(result);
 }
 
+// The build moves diva-player-api:local to the new image.  With the
+// containerd image store the old image then has no name and is deleted even
+// though the running API slots use it.  The run-scoped prestate pin keeps it
+// so the EXIT restore can re-tag it, and the pin is removed afterwards.
+async function runPrestateScenario(name, failStage) {
+  const scenario = await createScenario(name);
+  try {
+    const result = executeScenario(scenario, name, {
+      failStage,
+      environment: { FAKE_API_PRESTATE_MODE: '1' },
+    });
+    assert.notEqual(result.status, null, `rolling scenario ${name} ended without an exit status`);
+    const [dockerLog, state, activeJournal, lockOwner, apiLocal, pin, ancestorQueries] = await Promise.all([
+      readFile(join(scenario.fakeState, 'docker.log'), 'utf8').catch(() => ''),
+      readDeploymentState(scenario.deploymentState).catch(() => ''),
+      readFile(join(scenario.deploymentState, 'rolling-deployment-active'), 'utf8').catch(() => ''),
+      readFile(join(scenario.deploymentState, 'deploy.lock', 'owner'), 'utf8').catch(() => ''),
+      readFile(join(scenario.fakeState, 'api_local'), 'utf8').catch(() => ''),
+      readFile(join(scenario.fakeState, 'api_prestate_pin'), 'utf8').catch(() => ''),
+      readFile(join(scenario.fakeState, 'ancestor_queries'), 'utf8').catch(() => ''),
+    ]);
+    return {
+      result, dockerLog, state, activeJournal: activeJournal.trim(), lockOwner: lockOwner.trim(),
+      apiLocal: apiLocal.trim(), pin: pin.trim(), ancestorQueries,
+    };
+  } finally {
+    await rm(scenario.root, { recursive: true, force: true });
+  }
+}
+
+async function testPrestatePinKeepsOldApiImageForRestore() {
+  const failed = await runPrestateScenario('prestate-pin-restore', 'trivy_gateway_scan');
+  const context = JSON.stringify({ stderr: failed.result.stderr, state: failed.state }, null, 2);
+  assert.notEqual(failed.result.status, 0, context);
+  assert.match(failed.state, /failure=An exact rolling candidate failed the local Trivy receipt gate/u);
+  const lines = failed.dockerLog.split(/\r?\n/u);
+  assert.ok(lines.some(line => line.startsWith(`image tag ${oldApiAImageId} diva-player-api:prestate-`)), context);
+  const pinRecord = failed.state.indexOf('canonical_WEB.prestate_pin=');
+  const buildRecord = failed.state.indexOf('.intent=compose-build');
+  assert.ok(pinRecord >= 0 && buildRecord > pinRecord, context);
+  assert.ok(lines.some(line => line.startsWith(`image tag ${oldApiAImageId} diva-player-api:local|`)), context);
+  assert.match(failed.state, /^canonical_API\.prestate_pin=diva-player-api:prestate-/mu);
+  assert.match(failed.state, /^canonical_images\.restore=completed$/mu);
+  assert.match(failed.state, /^canonical_API\.prestate_pin_release=removed$/mu);
+  assert.doesNotMatch(failed.state, /daemon_mutation\.terminal_release=/u, context);
+  assert.equal(failed.apiLocal, oldApiAImageId);
+  assert.equal(failed.pin, '');
+  assert.equal(failed.activeJournal, '');
+  assert.equal(failed.lockOwner, '');
+}
+
+async function testPrestatePinIsReleasedAfterSuccess() {
+  const successful = await runPrestateScenario('prestate-pin-success', '');
+  const context = JSON.stringify({ stderr: successful.result.stderr, state: successful.state }, null, 2);
+  assert.equal(successful.result.status, 0, context);
+  // local moved to the new image, so the pin is the old image's last name.
+  // It is removed only after no container uses that image.
+  assert.match(successful.ancestorQueries, new RegExp(`^${escapeRegExp(oldApiAImageId)}$`, 'mu'));
+  assert.match(successful.state, /^canonical_API\.prestate_pin_release=removed$/mu);
+  assert.match(successful.dockerLog, /^image rm diva-player-api:prestate-\S+$/mu);
+  assert.equal(successful.pin, '');
+  assert.equal(successful.activeJournal, '');
+}
+
 async function testCandidateReceiptReverificationFailsBeforePromotion() {
   const result = await runScenario('candidate-receipt-reverify', 'trivy_receipt_verify');
   assert.notEqual(result.result.status, 0);
@@ -2948,6 +3066,12 @@ if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy-batch') {
   console.log('PASS rolling candidate Trivy common batch timestamp contract');
   process.exit(0);
 }
+if (process.env.DIVA_ROLLING_TEST_ONLY === 'prestate-pin') {
+  await testPrestatePinKeepsOldApiImageForRestore();
+  await testPrestatePinIsReleasedAfterSuccess();
+  console.log('PASS rolling prestate image pins');
+  process.exit(0);
+}
 if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy-scan') {
   await testCandidateTrivyScanFailsClosed();
   console.log('PASS rolling candidate Trivy scan gate');
@@ -3300,6 +3424,8 @@ await testBuildxPreflightFailureCleanup();
 testTrivyAndExactImageContract();
 await testCandidateScanBatchTimestampContract();
 await testCandidateTrivyScanFailsClosed();
+await testPrestatePinKeepsOldApiImageForRestore();
+await testPrestatePinIsReleasedAfterSuccess();
 await testCandidateReceiptReverificationFailsBeforePromotion();
 await testPublishedContainerPlatformFailsClosed();
 await testPrivateBackendEnvironmentIdentitySwapFailsClosed();

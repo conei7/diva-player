@@ -461,6 +461,12 @@ cleanup() {
             recovery_result=1
         fi
     fi
+    # Pins are released only once the canonical refs are final: committed to
+    # the new images, or restored exactly.  A failed restore keeps every pin.
+    if [ "$DEPLOYMENT_SUCCEEDED" = "true" ] || [ "$CANONICAL_IMAGES_RESTORED" = "true" ] \
+        || [ "$CANONICAL_IMAGE_STATE_CAPTURED" != "true" ]; then
+        release_canonical_prestate_pins || recovery_result=1
+    fi
     if [ "$DAEMON_MUTATION_UNRESOLVED" = "true" ] \
         || [ -e "$DAEMON_UNRESOLVED_FILE" ] || [ -L "$DAEMON_UNRESOLVED_FILE" ]; then
         record_state "deployment.status" \
