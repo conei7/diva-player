@@ -203,7 +203,13 @@ def reconcile(run_id: str) -> dict[str, str]:
         and interlock == "active-journal-and-deploy-lock-retained"
     require(initial_boundary or pending_reconcile,
             "run is not at the interrupted compose-run boundary")
-    require(_last(values, "daemon_mutation.12.intent") == "compose-run",
+    sequences = [int(key.split(".")[1]) for key in values
+                 if key.startswith("daemon_mutation.") and key.endswith(".intent")
+                 and key.split(".")[1].isdigit()]
+    require(bool(sequences), "run has no daemon mutation evidence")
+    # The sequence number depends on how many image tags preceded the
+    # migration, so the last recorded mutation is checked instead.
+    require(_last(values, f"daemon_mutation.{max(sequences)}.intent") == "compose-run",
             "run mutation intent is not the migration compose-run")
     terminal_release = _last(values, "daemon_mutation.terminal_release") \
         if "daemon_mutation.terminal_release" in values else ""

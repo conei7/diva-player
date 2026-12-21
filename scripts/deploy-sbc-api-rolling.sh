@@ -412,6 +412,10 @@ API_CANDIDATE_TAG_CREATED=false
 GATEWAY_CANDIDATE_TAG_CREATED=false
 CANDIDATE_SCAN_REVERIFY_SEQUENCE=0
 CANONICAL_IMAGE_STATE_CAPTURED=false
+CANONICAL_IMAGES_RESTORED=false
+PRESTATE_API_PIN_CREATED=false
+PRESTATE_GATEWAY_PIN_CREATED=false
+PRESTATE_WEB_PIN_CREATED=false
 CANONICAL_IMAGES_COMMITTED=false
 OLD_CANONICAL_API_PRESENT=false
 OLD_CANONICAL_GATEWAY_PRESENT=false
@@ -758,6 +762,10 @@ log "Building immutable deployment candidates"
 record_state "deployment.status" "building"
 if ! capture_canonical_image_state; then
     fail "Canonical image-tag prestate could not be captured before build"
+    exit 1
+fi
+if ! pin_canonical_prestate_images; then
+    fail "Canonical prestate images could not be pinned before build"
     exit 1
 fi
 if [ "$API_DEPLOY_ONLY" = "true" ]; then

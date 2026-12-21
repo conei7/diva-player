@@ -454,6 +454,81 @@ capture_canonical_image_state() {
     record_state "canonical_images.prestate" "captured-before-build"
 }
 
+# The build retags the canonical refs.  With the containerd image store an
+# image that loses its last name is deleted even while a running container
+# still uses it, so the EXIT restore could no longer re-tag it.  A
+# deployment-unique name keeps every captured prestate image until cleanup.
+prestate_pin_reference() {
+    printf '%s:prestate-%s\n' "${1%%:*}" "$DEPLOYMENT_ID"
+}
+
+pin_one_canonical_prestate() {
+    local reference="$1" prefix="$2" present image_id pin rc=0
+    present=$(eval "printf '%s' \"\$OLD_CANONICAL_${prefix}_PRESENT\"")
+    image_id=$(eval "printf '%s' \"\$OLD_CANONICAL_${prefix}_ID\"")
+    if [ "$present" != "true" ]; then
+        record_state "canonical_${prefix}.prestate_pin" "not-needed-absent"
+        return 0
+    fi
+    [ -n "$image_id" ] || return 1
+    pin=$(prestate_pin_reference "$reference") || return 1
+    require_image_ref_absent "$pin" || rc=$?
+    [ "$rc" -eq 0 ] || return 1
+    run_bounded_docker_mutation image tag "$image_id" "$pin" >/dev/null || return 1
+    eval "PRESTATE_${prefix}_PIN_CREATED=true"
+    [ "$(image_ref_id "$pin")" = "$image_id" ] || return 1
+    record_state "canonical_${prefix}.prestate_pin" "$pin"
+}
+
+pin_canonical_prestate_images() {
+    [ "$CANONICAL_IMAGE_STATE_CAPTURED" = "true" ] || return 1
+    pin_one_canonical_prestate "$API_IMAGE" API \
+        && pin_one_canonical_prestate "$GATEWAY_IMAGE" GATEWAY \
+        && pin_one_canonical_prestate "$WEB_IMAGE" WEB
+}
+
+image_used_by_any_container() {
+    run_bounded_docker_query container ls -a --no-trunc \
+        --filter "ancestor=$1" --format '{{.ID}}' || return 2
+    [ -n "$DOCKER_QUERY_OUTPUT" ]
+}
+
+# Removing the pin is safe when the canonical ref names the same image (the
+# pin is then only an extra name) or when no container uses the image.  In
+# every other case dockerd would refuse the removal, so the pin is kept.
+release_one_prestate_pin() {
+    local reference="$1" prefix="$2" created image_id pin canonical rc=0
+    created=$(eval "printf '%s' \"\$PRESTATE_${prefix}_PIN_CREATED\"")
+    [ "$created" = "true" ] || return 0
+    image_id=$(eval "printf '%s' \"\$OLD_CANONICAL_${prefix}_ID\"")
+    pin=$(prestate_pin_reference "$reference") || return 1
+    canonical=$(image_ref_id "$reference") || return 1
+    if [ "$canonical" != "$image_id" ]; then
+        image_used_by_any_container "$image_id" || rc=$?
+        case "$rc" in
+            0)
+                record_state "canonical_${prefix}.prestate_pin_release" \
+                    "retained-image-still-used-by-a-container"
+                eval "PRESTATE_${prefix}_PIN_CREATED=false"
+                return 0
+                ;;
+            1) ;;
+            *) return 1 ;;
+        esac
+    fi
+    remove_owned_image_ref "$pin" "$image_id" || return 1
+    eval "PRESTATE_${prefix}_PIN_CREATED=false"
+    record_state "canonical_${prefix}.prestate_pin_release" "removed"
+}
+
+release_canonical_prestate_pins() {
+    local result=0
+    release_one_prestate_pin "$API_IMAGE" API || result=1
+    release_one_prestate_pin "$GATEWAY_IMAGE" GATEWAY || result=1
+    release_one_prestate_pin "$WEB_IMAGE" WEB || result=1
+    return "$result"
+}
+
 restore_one_image_ref_state() {
     local reference="$1" prefix="$2" present image_id new_image_id rc=0 observed=""
     present=$(eval "printf '%s' \"\$OLD_CANONICAL_${prefix}_PRESENT\"")
@@ -502,7 +577,10 @@ restore_canonical_image_state() {
     restore_one_image_ref_state "$API_IMAGE" API || result=1
     restore_one_image_ref_state "$GATEWAY_IMAGE" GATEWAY || result=1
     restore_one_image_ref_state "$WEB_IMAGE" WEB || result=1
-    [ "$result" -eq 0 ] && record_state "canonical_images.restore" "completed"
+    if [ "$result" -eq 0 ]; then
+        CANONICAL_IMAGES_RESTORED=true
+        record_state "canonical_images.restore" "completed"
+    fi
     return "$result"
 }
 
