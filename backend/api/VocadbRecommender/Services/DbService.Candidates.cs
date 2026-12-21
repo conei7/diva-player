@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace VocadbRecommender.Services;
 
-/// <summary>Recommendation candidates: metadata relationships, other versions, diverse fallbacks, Markov transitions and producers.</summary>
+/// <summary>Recommendation candidates: metadata relationships, other versions, diverse fallbacks and producers.</summary>
 public partial class DbService
 {
     public async Task<int[]> GetMetadataRelationshipCandidateIdsAsync(
@@ -528,38 +528,6 @@ public partial class DbService
 
         var ids = result.ToArray();
         return ids;
-    }
-
-    // ---- マルコフ遷移確率 -----------------------------------------
-
-    public async Task<Dictionary<int, Dictionary<int, double>>> LoadMarkovMatrixAsync(
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var publicationGeneration =
-            await GetRecommendationPublicationGenerationAsync(cancellationToken);
-        var cacheKey = RecommendationCacheKey(publicationGeneration, "markov_matrix");
-        if (_objectCache.TryGetValue(cacheKey, out Dictionary<int, Dictionary<int, double>>? m))
-            return m!;
-
-        await using var conn = await OpenAsync(cancellationToken);
-        await using var cmd = new NpgsqlCommand(
-            "SELECT from_state, to_state, probability FROM markov_transitions", conn);
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-
-        var matrix = new Dictionary<int, Dictionary<int, double>>();
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            var from = reader.GetInt32(0);
-            var to   = reader.GetInt32(1);
-            var prob = reader.GetDouble(2);
-            if (!matrix.TryGetValue(from, out var row))
-                matrix[from] = row = [];
-            row[to] = prob;
-        }
-
-        _objectCache.Set(cacheKey, matrix, TimeSpan.FromHours(1), EstimateMarkovMatrixBytes(matrix));
-        return matrix;
     }
 
     // ---- プロデューサー関連曲 (知識グラフ) ------------------------
