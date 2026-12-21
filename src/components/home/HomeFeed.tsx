@@ -82,6 +82,7 @@ import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import { InfoTip } from '../ui/InfoTip';
 import { InlineNotice } from '../ui/InlineNotice';
+import UncheckedReleaseBadge from '../layout/UncheckedReleaseBadge';
 import { ErrorIcon, MusicNoteIcon, PersonStarIcon, SpinnerIcon } from '../ui/icons';
 
 export type { HomeCategoryId } from './homeFeedModel';
@@ -842,6 +843,7 @@ export default function HomeFeed({ ref, belowShelves, intro }: HomeFeedProps) {
       {activeCategory === 'favorite_producers' && favoriteProducers.length > 0 && (
         <Link to="/favorite-producers" className="my-3 inline-flex min-h-10 items-center text-sm font-medium text-yt-text no-underline hover:underline">
           {ts('フォロー中の新曲を見る')}
+          <UncheckedReleaseBadge className="ml-2" />
         </Link>
       )}
 

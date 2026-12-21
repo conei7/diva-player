@@ -6,6 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { SettingsIcon } from '../ui/iconsChrome';
 import { cx } from '../ui/overlay';
 import DiscoveryMixButton from './DiscoveryMixButton';
+import UncheckedReleaseBadge from './UncheckedReleaseBadge';
 import { GUIDE_ROW_CLASS, GUIDE_SECTIONS, MINI_GUIDE_ITEMS, NAV_ITEMS, compactNavId, guideRowStateClass } from './navItems';
 import type { NavId } from './navItems';
 import { useActiveNavId, useNavLabels, useNavLinkProps } from './navHooks';
@@ -54,6 +55,7 @@ export default function GuideNav({
         >
           <Icon />
           <span className="min-w-0 flex-1 truncate">{full[id]}</span>
+          {id === 'favoriteProducers' && <UncheckedReleaseBadge />}
         </Link>
       </li>
     );
@@ -134,7 +136,10 @@ export function MiniGuideNav() {
                 )}
                 {...linkProps(item)}
               >
-                <Icon />
+                <span className="relative">
+                  <Icon />
+                  {id === 'favoriteProducers' && <UncheckedReleaseBadge className="absolute -right-2.5 -top-1.5" />}
+                </span>
                 <span className="max-w-full truncate text-[10px] leading-[14px]">{short[id]}</span>
               </Link>
             </li>
