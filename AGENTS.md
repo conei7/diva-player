@@ -22,7 +22,7 @@
 ## 配備と確認
 
 - Web変更はPRがmainへmergeされた後、`../diva-data-pipeline/docs/diva-player/ACTIVE/OPERATIONS.md`の手順でSBC Webへ反映する。
-- SBCのAPI・Webの更新（rolling）はrootが要るので、持ち主が流す。
+- SBCのAPI・Webの更新（rolling）はrootが要る。コマンドを渡して流してもらう。
 - API変更は必要なAPIコンテナだけ、pipeline変更は対象の定期処理だけを更新し、無関係なサービスを再起動しない。
 - SBC反映後は対象commit、WebのHTTP応答、`/api/health`のPostgreSQL / Qdrant状態を確認する。
 - Cloudflare Pagesはmainへのmergeで自動配備されるが、workflowを確認していない場合は成功したと断定しない。
