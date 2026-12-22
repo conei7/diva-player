@@ -40,6 +40,12 @@ TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ROLLBACK_FINDING_ALLOWLIST_SERVICES = frozenset(
     {"qdrant-rollback", "postgres-rollback"}
 )
+# A dated exception covers one unfixed HIGH finding in an OS package. It is only for
+# images whose findings change fingerprint with every build, and it must be short.
+TEMPORARY_EXCEPTION_SERVICES = frozenset({"qdrant-runtime"})
+MAXIMUM_TEMPORARY_EXCEPTION_DAYS = 31
+CVE_RE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,7}$")
+PACKAGE_VERSION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+~-]{0,127}$")
 CANONICAL_FINDING_FIELDS = (
     "Class",
     "Type",
@@ -364,6 +370,99 @@ def parse_allowed_finding_sha256(
         raise ValidationError(
             "finding allowlists are supported only for exact rollback images"
         )
+    return counts
+
+
+@dataclass(frozen=True)
+class TemporaryException:
+    vulnerability_id: str
+    package: str
+    version: str
+
+    def matches(self, finding: dict[str, str | None]) -> bool:
+        return (
+            finding["Class"] == "os-pkgs"
+            and finding["VulnerabilityID"] == self.vulnerability_id
+            and finding["PkgName"] == self.package
+            and finding["InstalledVersion"] == self.version
+            and finding["Severity"] == "HIGH"
+            and not finding["FixedVersion"]
+        )
+
+
+def parse_temporary_exceptions(
+    values: Sequence[str],
+    *,
+    service: str,
+    now: datetime,
+) -> tuple[TemporaryException, ...]:
+    """Return the exceptions that are still in force; an expired one allows nothing."""
+
+    if values and service not in TEMPORARY_EXCEPTION_SERVICES:
+        raise ValidationError(
+            "temporary exceptions are supported only for reviewed services"
+        )
+    active: list[TemporaryException] = []
+    for value in values:
+        components = value.split(":")
+        if len(components) != 4:
+            raise ValidationError(
+                "temporary exception must use CVE:PACKAGE:VERSION:YYYY-MM-DD"
+            )
+        vulnerability_id, package, version, expiry_text = components
+        if not CVE_RE.fullmatch(vulnerability_id):
+            raise ValidationError("temporary exception must name one exact CVE")
+        if not PACKAGE_VERSION_RE.fullmatch(version):
+            raise ValidationError("temporary exception version is invalid")
+        try:
+            expires = datetime.strptime(expiry_text, "%Y-%m-%d").replace(
+                tzinfo=timezone.utc
+            )
+        except ValueError as exc:
+            raise ValidationError("temporary exception expiry is invalid") from exc
+        if expires - now > timedelta(days=MAXIMUM_TEMPORARY_EXCEPTION_DAYS):
+            raise ValidationError("temporary exception expires too far in the future")
+        exception = TemporaryException(
+            vulnerability_id,
+            _validate_token(package, label="temporary exception package"),
+            version,
+        )
+        if exception in active:
+            raise ValidationError("temporary exceptions must be unique")
+        if now < expires:
+            active.append(exception)
+        else:
+            print(
+                f"NOTICE: temporary exception for {vulnerability_id} expired on {expiry_text}",
+                file=sys.stderr,
+            )
+    return tuple(active)
+
+
+def temporarily_accepted_finding_counts(
+    document: dict[str, Any],
+    exceptions: Sequence[TemporaryException],
+) -> Counter[str]:
+    """Fingerprint at most one matching finding per exception in this report."""
+
+    counts: Counter[str] = Counter()
+    results = document.get("Results")
+    if not exceptions or not isinstance(results, list):
+        return counts
+    remaining = list(exceptions)
+    for result in results:
+        vulnerabilities = (
+            result.get("Vulnerabilities") if isinstance(result, dict) else None
+        )
+        if not isinstance(vulnerabilities, list):
+            continue
+        for vulnerability in vulnerabilities:
+            projection = canonical_finding_projection(result, vulnerability)
+            for exception in remaining:
+                if exception.matches(projection):
+                    counts[finding_fingerprint_sha256(result, vulnerability)] += 1
+                    remaining.remove(exception)
+                    break
     return counts
 
 
@@ -792,6 +891,9 @@ def build_receipt(args: argparse.Namespace, *, now: datetime) -> tuple[dict[str,
         args.allowed_finding_sha256,
         service=service,
     )
+    exceptions = parse_temporary_exceptions(
+        args.temporary_exception, service=service, now=now
+    )
     image_id = _validate_image_id(args.expected_image_id, label="expected image ID")
     architecture = _validate_token(args.expected_architecture, label="expected architecture")
     expected_os = _validate_token(args.expected_os, label="expected OS")
@@ -826,14 +928,16 @@ def build_receipt(args: argparse.Namespace, *, now: datetime) -> tuple[dict[str,
         capture=False,
     )
     _ensure_distinct([report_blob, metadata_blob, database_blob])
+    report_document = parse_json(report_blob, label="Trivy report")
     package_count, inventory_counts, finding_counts = validate_report(
-        parse_json(report_blob, label="Trivy report"),
+        report_document,
         expected_image_id=image_id,
         expected_architecture=architecture,
         expected_os=expected_os,
         expected_os_family=os_family,
         inventory_bounds=inventories,
-        expected_finding_counts=allowed_finding_counts,
+        expected_finding_counts=allowed_finding_counts
+        + temporarily_accepted_finding_counts(report_document, exceptions),
     )
     database_metadata = validate_database_metadata(
         parse_json(metadata_blob, label="Trivy DB metadata"),
@@ -1038,7 +1142,11 @@ def _parse_receipt_contract(
             raise ValidationError("receipt finding multiplicity exceeds the safety limit")
         finding_counts[fingerprint] = count
         previous_fingerprint = fingerprint
-    if finding_counts and service not in ROLLBACK_FINDING_ALLOWLIST_SERVICES:
+    if (
+        finding_counts
+        and service not in ROLLBACK_FINDING_ALLOWLIST_SERVICES
+        and not args.temporary_exception
+    ):
         raise ValidationError(
             "receipt finding allowlist is supported only for exact rollback images"
         )
@@ -1180,6 +1288,9 @@ def command_verify(args: argparse.Namespace) -> dict[str, Any]:
         scan_times,
     ) = _parse_receipt_contract(receipt, args=args)
     now = datetime.now(timezone.utc)
+    exceptions = parse_temporary_exceptions(
+        args.temporary_exception, service=service, now=now
+    )
     now_instant = _datetime_to_instant(now)
     if (
         now_instant.epoch_nanoseconds - scan_times.completed.epoch_nanoseconds
@@ -1219,8 +1330,16 @@ def command_verify(args: argparse.Namespace) -> dict[str, Any]:
     ):
         raise ValidationError("scan report or database artifact changed after attestation")
 
+    report_document = parse_json(report_blob, label="Trivy report")
+    if service not in ROLLBACK_FINDING_ALLOWLIST_SERVICES and (
+        finding_counts
+        != temporarily_accepted_finding_counts(report_document, exceptions)
+    ):
+        raise ValidationError(
+            "receipt findings are not covered by the temporary exceptions in force"
+        )
     package_count, inventory_counts, observed_finding_counts = validate_report(
-        parse_json(report_blob, label="Trivy report"),
+        report_document,
         expected_image_id=image_id,
         expected_architecture=architecture,
         expected_os=expected_os,
@@ -1266,6 +1385,16 @@ def add_image_contract_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--expected-architecture", required=True)
     parser.add_argument("--expected-os", default="linux")
     parser.add_argument("--expected-os-family", required=True)
+    parser.add_argument(
+        "--temporary-exception",
+        action="append",
+        default=[],
+        metavar="CVE:PACKAGE:VERSION:YYYY-MM-DD",
+        help=(
+            "accept one unfixed HIGH finding in one exact OS package version "
+            "until the given UTC date (at most 31 days ahead)"
+        ),
+    )
 
 
 def add_artifact_arguments(parser: argparse.ArgumentParser) -> None:

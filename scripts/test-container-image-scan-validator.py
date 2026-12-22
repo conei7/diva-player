@@ -419,6 +419,97 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
         )
         self.assertFalse(candidate_receipt.exists())
 
+    def unfixed_finding(self) -> dict:
+        finding = self.exact_finding()
+        finding["Status"] = "affected"
+        del finding["FixedVersion"]
+        return finding
+
+    def temporary_exception(self, days: int = 30, **changes: str) -> list[str]:
+        parts = {"cve": "CVE-2026-12345", "package": "busybox", "version": "1.37.0-r30", **changes}
+        expires = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%d")
+        return [
+            "--temporary-exception",
+            f"{parts['cve']}:{parts['package']}:{parts['version']}:{expires}",
+        ]
+
+    def test_temporary_exception_accepts_one_unfixed_finding_and_verifies(self) -> None:
+        report = self.valid_report()
+        report["Results"][0]["Vulnerabilities"] = [self.unfixed_finding()]
+        self.write_report(report)
+        exception = self.temporary_exception()
+        validation = self.run_validator(
+            self.validation_arguments(service="qdrant-runtime") + exception
+        )
+        self.assertEqual(validation.returncode, 0, validation.stderr)
+        summary = json.loads(validation.stdout)
+        self.assertEqual(summary["highCriticalCount"], 1)
+
+        arguments = self.verification_arguments(
+            summary["receiptSha256"], service="qdrant-runtime"
+        )
+        self.assertEqual(self.run_validator(arguments + exception).returncode, 0)
+        without = self.run_validator(arguments)
+        self.assertNotEqual(without.returncode, 0, without.stdout)
+        expired = self.run_validator(arguments + self.temporary_exception(days=0))
+        self.assertNotEqual(expired.returncode, 0, expired.stdout)
+        self.assertIn("not covered by the temporary exceptions", expired.stderr)
+
+    def test_temporary_exception_is_not_needed_once_the_finding_is_gone(self) -> None:
+        for days in (30, 0):
+            with self.subTest(days=days):
+                receipt = self.root / f"clean-{days}.json"
+                validation = self.run_validator(
+                    self.validation_arguments(receipt=receipt, service="qdrant-runtime")
+                    + self.temporary_exception(days=days)
+                )
+                self.assertEqual(validation.returncode, 0, validation.stderr)
+                self.assertEqual(json.loads(validation.stdout)["highCriticalCount"], 0)
+
+    def test_temporary_exception_rejects_everything_else(self) -> None:
+        base = self.unfixed_finding()
+        exception = self.temporary_exception
+        cases = {
+            "expired": ([base], exception(days=0), "qdrant-runtime"),
+            "too-long": ([base], exception(days=40), "qdrant-runtime"),
+            "other-service": ([base], exception(), "api"),
+            "other-cve": ([base], exception(cve="CVE-2026-99999"), "qdrant-runtime"),
+            "other-package": ([base], exception(package="musl"), "qdrant-runtime"),
+            "other-version": ([base], exception(version="1.37.0-r31"), "qdrant-runtime"),
+            "malformed": ([base], ["--temporary-exception", "CVE-2026-12345"], "qdrant-runtime"),
+            "fix-available": (
+                [{**base, "FixedVersion": "1.37.0-r31"}], exception(), "qdrant-runtime"
+            ),
+            "critical": ([{**base, "Severity": "CRITICAL"}], exception(), "qdrant-runtime"),
+            "twice": ([base, dict(base)], exception(), "qdrant-runtime"),
+            "second-finding": (
+                [base, {**base, "VulnerabilityID": "CVE-2026-99999"}],
+                exception(),
+                "qdrant-runtime",
+            ),
+        }
+        for label, (findings, arguments, service) in cases.items():
+            with self.subTest(label=label):
+                report = self.valid_report()
+                report["Results"][0]["Vulnerabilities"] = findings
+                self.write_report(report)
+                receipt = self.root / f"exception-{label}.json"
+                validation = self.run_validator(
+                    self.validation_arguments(receipt=receipt, service=service) + arguments
+                )
+                self.assertNotEqual(validation.returncode, 0, validation.stdout)
+                self.assertIn("ERROR:", validation.stderr)
+                self.assertNotIn("Traceback", validation.stderr)
+                self.assertFalse(receipt.exists())
+
+    def test_workflow_limits_the_temporary_exception_to_one_dated_finding(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(
+            workflow.count("CVE-2026-146838:libc6:2.41-12+deb13u6:2027-01-22"), 1
+        )
+        self.assertEqual(workflow.count("--temporary-exception"), 1)
+        self.assertEqual(workflow.count('"${exception_arguments[@]}"'), 2)
+
     def test_verify_revalidates_receipt_finding_multiset(self) -> None:
         report = self.valid_report()
         result = report["Results"][0]
