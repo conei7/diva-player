@@ -42,7 +42,6 @@ const [
   qdrantService,
   recommendService,
   digDiscoveryService,
-  markovService,
   appsettings,
   workflow,
   apiProject,
@@ -77,7 +76,6 @@ const [
   readFile(new URL('../backend/api/VocadbRecommender/Services/QdrantService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/RecommendService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/Services/DigDiscoveryService.cs', import.meta.url), 'utf8'),
-  readFile(new URL('../backend/api/VocadbRecommender/Services/MarkovService.cs', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/appsettings.json', import.meta.url), 'utf8'),
   readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'),
   readFile(new URL('../backend/api/VocadbRecommender/VocadbRecommender.csproj', import.meta.url), 'utf8'),
@@ -389,7 +387,6 @@ assert.match(audioHealthSelector, /AND " \+ AudioHealthActionablePvPredicateSql 
 assert.match(dbService, /_publicationGenerationLock\.WaitAsync\(cancellationToken\)/);
 assert.match(dbService, /ObserveRecommendationPublicationGenerationAsync/);
 assert.match(dbService, /RecommendationCacheKey\(publicationGeneration, \$"song:\{id\}"\)/);
-assert.match(dbService, /RecommendationCacheKey\(publicationGeneration, "markov_matrix"\)/);
 assert.match(program, /UseMiddleware<RecommendationPublicationMiddleware>/);
 assert.match(compose, /max-size: "10m"/);
 assert.match(compose, /max-file: "5"/);
@@ -1066,7 +1063,6 @@ assert.match(dbService, /\$"diverse-fallback:\{seedSongId\}:\{normalizedLimit\}"
 assert.doesNotMatch(dbService, /_cache\.(?:TryGetValue|Set)/);
 assert.match(dbService, /TimeSpan\.FromMinutes\(30\)/);
 assert.match(dbService, /TimeSpan\.FromMinutes\(15\)/);
-assert.match(dbService, /TimeSpan\.FromHours\(1\)/);
 assert.doesNotMatch(dbService, /CachedSongSearch|song-search:v2|_searchRefreshes|CachedTrending|_trendingRefreshes|\bIMemoryCache\b/);
 assert.doesNotMatch(program, /X-Diva-Ranking-Cache/);
 assert.match(program, /!double\.IsFinite\(bpmFrom\.Value\)/);
@@ -1210,7 +1206,6 @@ for (const call of qdrantCalls)
 assert.match(qdrantService, /catch when \(!cancellationToken\.IsCancellationRequested\)/);
 assert.match(recommendService, /RecommendAsync\([\s\S]*?CancellationToken cancellationToken\)/);
 assert.match(digDiscoveryService, /DiscoverAsync\([\s\S]*?CancellationToken cancellationToken/);
-assert.match(markovService, /FilterAsync\([\s\S]*?CancellationToken cancellationToken\)/);
 const rankingEndpoint = program.match(
   /app\.MapGet\("\/api\/songs\/trending"[\s\S]*?app\.MapGet\("\/api\/songs\/search"/,
 )?.[0];

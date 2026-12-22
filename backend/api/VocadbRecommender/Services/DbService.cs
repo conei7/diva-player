@@ -106,9 +106,6 @@ public partial class DbService
 
     private static long EstimateIdArrayBytes(int[] ids) => 64L + (long)ids.Length * sizeof(int);
 
-    private static long EstimateMarkovMatrixBytes(Dictionary<int, Dictionary<int, double>> matrix) =>
-        256L + matrix.Sum(static row => 192L + row.Value.Count * 64L);
-
     private async Task<ViewWeightProfile?> LoadViewWeightProfileAsync(
         NpgsqlConnection conn,
         CancellationToken cancellationToken)

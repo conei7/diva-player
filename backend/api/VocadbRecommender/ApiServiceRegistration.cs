@@ -73,7 +73,6 @@ internal static class ApiServiceRegistration
         services.AddSingleton<ApiOperationalHealthProbeState>();
         services.AddHostedService<ApiOperationalHealthProbeService>();
         services.AddHostedService<ApiRuntimeTelemetryService>();
-        services.AddSingleton<MarkovService>();
         services.AddScoped<RecommendService>();
         services.AddScoped<DigDiscoveryService>();
         services.AddHttpClient<YouTubePlaylistService>(client =>
