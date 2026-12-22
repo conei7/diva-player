@@ -92,7 +92,7 @@ internal static class SongReadEndpoints
         return Results.Ok(new { items });
     }
 
-    private static async Task<IResult> GetDiscoveryEligibilityAsync(
+    internal static async Task<IResult> GetDiscoveryEligibilityAsync(
         string ids,
         DbService db,
         HttpContext httpContext,
