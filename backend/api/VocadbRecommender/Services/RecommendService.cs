@@ -32,20 +32,17 @@ public class RecommendService
 
     private readonly DbService     _db;
     private readonly QdrantService _qdrant;
-    private readonly MarkovService _markov;
     private readonly RecommenderOptions _opts;
     private readonly ILogger<RecommendService> _logger;
 
     public RecommendService(
         DbService db,
         QdrantService qdrant,
-        MarkovService markov,
         IOptions<RecommenderOptions> opts,
         ILogger<RecommendService>? logger = null)
     {
         _db     = db;
         _qdrant = qdrant;
-        _markov = markov;
         _opts   = opts.Value;
         _logger = logger ?? NullLogger<RecommendService>.Instance;
     }
@@ -241,16 +238,11 @@ public class RecommendService
         mergedCandidates = RecommendationQuality.ApplyEvidencePenalty(
             mergedCandidates,
             candidateInfos);
-        var filtered = await _markov.FilterAsync(
-            seedSong,
-            mergedCandidates,
-            candidateInfos,
-            cancellationToken);
         timer.Lap("filter");
 
         double lambda = Math.Max(0.2, _opts.BaseDiversity - sessionProgress * 0.3);
         var reranked  = MmrRerank(
-            filtered,
+            mergedCandidates,
             candidateInfos,
             count,
             lambda,

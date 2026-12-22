@@ -17,6 +17,7 @@ import { CheckIcon, PersonStarFilledIcon, PersonStarIcon } from '../components/u
 import { Chip, ChipBar } from '../components/ui/Chip';
 import FollowedReleases from '../components/library/FollowedReleases';
 import { useNow } from '../hooks/useNow';
+import { formatUncheckedReleaseCount, useUncheckedReleaseCountStore } from '../stores/uncheckedReleaseCountStore';
 
 type ProducerSortMode = 'added' | 'name';
 
@@ -30,6 +31,7 @@ export default function FavoriteProducersPage() {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
+  const releaseCount = useUncheckedReleaseCountStore();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
   const producers = useFavoriteProducerStore(state => state.producers);
   const [sortMode, setSortMode] = useState<ProducerSortMode>('added');
@@ -89,7 +91,8 @@ export default function FavoriteProducersPage() {
 
       {count > 0 && <div className="mb-4">
         <ChipBar label={t('フォロー中の表示')}>
-          <Chip selected={!showProducers} onClick={() => setSearchParams({ tab: 'releases' })}>{t('新曲')}</Chip>
+          <Chip selected={!showProducers} onClick={() => setSearchParams({ tab: 'releases' })}
+            count={releaseCount.count > 0 ? formatUncheckedReleaseCount(releaseCount) : undefined}>{t('新曲')}</Chip>
           <Chip selected={showProducers} onClick={() => setSearchParams({ tab: 'producers' })}>{t('フォロー中のP')}</Chip>
         </ChipBar>
       </div>}
