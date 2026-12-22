@@ -37,12 +37,42 @@ public static class RecommendationQuality
 
     public static List<(int SongId, double Score)> ApplyEvidencePenalty(
         IEnumerable<(int SongId, double Score)> candidates,
-        IEnumerable<SongInfo> candidateInfos)
+        IEnumerable<SongInfo> candidateInfos) =>
+        Reweight(candidates, candidateInfos, EvidenceMultiplier);
+
+    /// <summary>
+    /// The only popularity correction in the song recommendations. Songs almost
+    /// nobody has played stay behind better-known matches of similar strength;
+    /// from 10,000 plays on, a song competes on similarity alone. Missing audio
+    /// features, a missing original PV and few favourites mostly mean that a song
+    /// is less known, so they are not counted against it again here.
+    /// </summary>
+    public static double AudienceMultiplier(SongInfo song)
+    {
+        var totalViews = Math.Max(0L, song.YoutubeViews) + Math.Max(0L, song.NicoViews);
+        return totalViews switch
+        {
+            0 => 0.55,
+            < 1_000 => 0.65,
+            < 10_000 => 0.95,
+            _ => 1.0,
+        };
+    }
+
+    public static List<(int SongId, double Score)> ApplyAudienceCorrection(
+        IEnumerable<(int SongId, double Score)> candidates,
+        IEnumerable<SongInfo> candidateInfos) =>
+        Reweight(candidates, candidateInfos, AudienceMultiplier);
+
+    private static List<(int SongId, double Score)> Reweight(
+        IEnumerable<(int SongId, double Score)> candidates,
+        IEnumerable<SongInfo> candidateInfos,
+        Func<SongInfo, double> multiplier)
     {
         var infoMap = candidateInfos.ToDictionary(info => info.Id);
         return candidates
             .Select(candidate => infoMap.TryGetValue(candidate.SongId, out var info)
-                ? (candidate.SongId, Score: candidate.Score * EvidenceMultiplier(info))
+                ? (candidate.SongId, Score: candidate.Score * multiplier(info))
                 : candidate)
             .OrderByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.SongId)

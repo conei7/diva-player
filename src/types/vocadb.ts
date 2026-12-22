@@ -147,6 +147,8 @@ export interface SongSearchParams {
   minBpm?: number;
   maxBpm?: number;
   onlyWithPVs?: boolean;
+  /** Default true. False skips our own view counts, for lists that do not show them. */
+  withViews?: boolean;
 }
 
 // ─── アーティスト検索 ───
@@ -154,6 +156,8 @@ export interface Artist {
   id: number;
   name: string;
   artistType: ArtistType;
+  /** Other names, separated by commas (「Kikuo, …」). Only name searches ask for them. */
+  additionalNames?: string;
 }
 
 export type ArtistSearchResult = PartialFindResult<Artist>;

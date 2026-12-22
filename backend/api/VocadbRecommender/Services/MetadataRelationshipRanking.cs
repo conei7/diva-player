@@ -221,7 +221,7 @@ public static class MetadataRelationshipRanking
             info => new PreparedRelationships(info));
         // Catalog fallback order is not similarity evidence. Use the same known
         // seed relationships as metadata recommendations, without a vector term.
-        // The hybrid pipeline applies its existing evidence penalty once later.
+        // The hybrid pipeline applies its own popularity correction once later.
         return candidates.Where(candidate => infos.ContainsKey(candidate.SongId))
             .Select(candidate => (candidate.SongId, Score: RelatedScore(
                 preparedSeed, infos[candidate.SongId], -1, applyEvidencePenalty: false)))

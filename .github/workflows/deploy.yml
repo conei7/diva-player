@@ -871,6 +871,15 @@ jobs:
               inventory_arguments+=(--inventory-bound "$inventory_bound")
             done
 
+            exception_arguments=()
+            if [[ "$service" == qdrant-runtime ]]; then
+              # Accepted by the operator on 2026-12-23 for 30 days. Debian has no fix yet and rates the
+              # bug as minor: it is in the CP1255 converter, which Qdrant does not use. The exception stops
+              # working when the date passes, when Debian ships a fix, or when the libc6 version changes.
+              exception_arguments+=(--temporary-exception \
+                'CVE-2026-146838:libc6:2.41-12+deb13u6:2027-01-22')
+            fi
+
             validation_summary=
             if validation_summary=$(python -B scripts/validate-container-image-scan.py validate \
               --service "$service" \
@@ -883,6 +892,7 @@ jobs:
               --db "$cache_dir/db/trivy.db" \
               --receipt "$receipt" \
               "${inventory_arguments[@]}" \
+              "${exception_arguments[@]}" \
               --scanner-version "$TRIVY_VERSION" \
               --scanner-sha256 "$actual_scanner_sha256" \
               --scan-started-at "$scan_batch_started_at" \
@@ -903,8 +913,20 @@ jobs:
               overall_failure=1
               continue
             fi
-            if [[ "$scan_status" -ne 0 ]]; then
-              echo "::error::Trivy returned status $scan_status for $service despite a validated report."
+            accepted_findings=$(python -c 'import json, sys; print(json.load(sys.stdin)["highCriticalCount"])' \
+              <<< "$validation_summary")
+            if [[ ! "$accepted_findings" =~ ^[0-9]+$ ]]; then
+              echo "::error::$service validation did not report its accepted finding count."
+              overall_failure=1
+              continue
+            fi
+            # Trivy exits with 1 when it finds anything; only a validated exception explains that.
+            expected_scan_status=0
+            if (( accepted_findings > 0 )); then
+              expected_scan_status=1
+            fi
+            if [[ "$scan_status" -ne "$expected_scan_status" ]]; then
+              echo "::error::Trivy returned status $scan_status for $service, expected $expected_scan_status."
               overall_failure=1
               continue
             fi
@@ -919,6 +941,7 @@ jobs:
               --db-metadata "$cache_dir/db/metadata.json" \
               --db "$cache_dir/db/trivy.db" \
               --receipt "$receipt" \
+              "${exception_arguments[@]}" \
               --expected-receipt-sha256 "$receipt_sha256"; then
               echo "::error::$service receipt revalidation failed."
               overall_failure=1

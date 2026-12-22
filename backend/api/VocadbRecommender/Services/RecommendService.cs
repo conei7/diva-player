@@ -8,7 +8,7 @@ namespace VocadbRecommender.Services;
 
 /// <summary>
 /// 推薦メインサービス。
-/// ANN → 知識グラフ探索 → マルコフフィルタ → MMR 再ランキング の順で処理。
+/// ANN → 知識グラフ探索 → タグの重なり → MMR 再ランキング の順で処理。
 /// </summary>
 public class RecommendService
 {
@@ -235,7 +235,7 @@ public class RecommendService
             mergedCandidates,
             seedSong,
             candidateInfos);
-        mergedCandidates = RecommendationQuality.ApplyEvidencePenalty(
+        mergedCandidates = RecommendationQuality.ApplyAudienceCorrection(
             mergedCandidates,
             candidateInfos);
         timer.Lap("filter");

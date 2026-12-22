@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Artist, Song } from '../types/vocadb';
-import { attachExternalViews, buildDigRecommendationRequest, clearDiscoveryEligibilityCache, filterDiscoveryEligibleSongs, getDiscoveryEligibleSongIds, getSongById, getSongsByIds, getTopSongs, getTrendingSongs, rankArtistsByName, resolveProducerByName, searchProducersByName, searchVocalistsByName, selectVocalistVariants } from './vocadb';
+import { attachExternalViews, buildDigRecommendationRequest, clearDiscoveryEligibilityCache, filterDiscoveryEligibleSongs, findBetterKnownNamesake, getDiscoveryEligibleSongIds, getSearchSuggestions, getSongById, getSongsByIds, getTopSongs, getTrendingSongs, rankArtistsByName, resolveProducerByName, searchProducersByName, searchVocalistsByName, selectVocalistVariants } from './vocadb';
 
 describe('VocaDB entry spelling', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -77,6 +77,44 @@ describe('rankArtistsByName', () => {
       artist(2, 'ＭＩＭＩ'),
     ], ' mimi ');
     expect(ranked[0]?.id).toBe(2);
+  });
+});
+
+describe('names people search for', () => {
+  const named = (id: number, name: string, additionalNames = '') => ({ ...artist(id, name), additionalNames });
+  const respond = (artists: ReturnType<typeof named>[], songs: Partial<Song>[] = []) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const items = url.includes('/songs?') ? songs : url.includes('Producer') ? artists : [];
+      return { ok: true, json: async () => ({ items }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ranks an exact other name above a longer name', () => {
+    const ranked = rankArtistsByName([named(829, 'Kikuo Sound Works'), named(470, 'きくお', 'Kikuo, Asian melancholic')], 'kikuo');
+    expect(ranked.map(item => item.id)).toEqual([470, 829]);
+  });
+
+  it('suggests the producer whose name was typed before songs that only contain it', async () => {
+    const fetchMock = respond([named(1, 'てすとP'), named(2, 'てすとPはな')], [{ id: 10, name: 'てすとP Live', defaultName: 'てすとP Live' }]);
+    const suggestions = await getSearchSuggestions('てすとP');
+    expect(suggestions.map(item => `${item.kind}:${item.id}`)).toEqual(['producer:1', 'song:10', 'producer:2']);
+    // View counts are not shown in the list, so nothing asks our backend for them.
+    expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('https://vocadb.net/'))).toBe(true);
+  });
+
+  it('keeps a song with exactly the typed title first', async () => {
+    respond([named(3, 'てすとメルト')], [{ id: 11, name: 'てすとメルト', defaultName: 'てすとメルト' }]);
+    expect((await getSearchSuggestions('てすとメルト')).map(item => item.kind)).toEqual(['song', 'producer']);
+  });
+
+  it('finds the producer with more songs whose name starts with the query', async () => {
+    respond([named(26956, 'shizy', 'Decotest., Syekun'), named(45, 'DECOTEST*27'), named(7, 'DeCOtest')]);
+    expect((await findBetterKnownNamesake('decotest', { id: 7 }))?.id).toBe(45);
+    expect(await findBetterKnownNamesake('decotest', { id: 45 })).toBeNull();
   });
 });
 
