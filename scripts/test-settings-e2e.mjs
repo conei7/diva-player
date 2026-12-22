@@ -253,7 +253,8 @@ async function runViewport(page, baseUrl, width, height, backupPath, { restore =
         return key === undefined ? original.call(this, value) : original.call(this, value, key);
       };
     });
-    await clickButton(page, RESTORE, '復元');
+    // Pressed from the keyboard: focus must start on the button, as it does for a person.
+    await pressButton(page, RESTORE, '復元');
     await page.waitForSelector(`${RESTORE} [role="alert"]`, { visible: true });
     const failure = await page.$eval(`${RESTORE} [role="alert"]`, alert => ({
       head: alert.querySelector('p')?.textContent?.trim(),
