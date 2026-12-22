@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import type { ArtistType, Song, SongSortRule, SongType, VocalistMatchMode } from '../types/vocadb';
 import {
   findArtistByName,
+  findBetterKnownNamesake,
   resolveProducerByName,
   searchSongs,
   searchVocalistsByName,
@@ -146,6 +147,9 @@ interface SearchState {
 }
 
 const PAGE_SIZE = 24;
+
+/** Below this many songs, words that match a producer exactly may still be the start of a well-known name. */
+const LITTLE_KNOWN_PRODUCER_SONGS = 10;
 
 // ホームへ戻ったあと、古い非同期検索レスポンスが結果を復活させないための世代番号。
 let searchGeneration = 0;
@@ -581,8 +585,8 @@ export const useSearchStore = create<SearchState>((set, get) => {
       // Keep an ID selected from a direct P/singer navigation when advanced
       // vocalist filters are added; name resolution is producer-only and can
       // otherwise drop a singer constraint.
-      const producerArtistId = resolvedArtistId ?? artist?.id;
-      const producerArtist: ResolvedSearchArtist | null = resolvedArtistId
+      let producerArtistId = resolvedArtistId ?? artist?.id;
+      let producerArtist: ResolvedSearchArtist | null = resolvedArtistId
         ? resolvedArtist
         : artist ? { id: artist.id, name: artist.name, artistType: artist.artistType } : null;
       const titleHasExactMatch = hasExactSongTitleMatch(titleResult.items, query);
@@ -611,17 +615,27 @@ export const useSearchStore = create<SearchState>((set, get) => {
           isLoading: false,
         });
       } else if (producerArtistId && !titleHasExactMatch) {
-        const artistResult = isLocal
-          ? await searchSongsBackend({ artistIds: [producerArtistId], artistRole: artistRole || undefined, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
-          : await searchSongsPreferBackend({
-              artistIds: [producerArtistId],
+        const songsBy = (artistId: number) => (isLocal
+          ? searchSongsBackend({ artistIds: [artistId], artistRole: artistRole || undefined, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
+          : searchSongsPreferBackend({
+              artistIds: [artistId],
               sort,
               sortOrder,
               maxResults: PAGE_SIZE,
               start: 0,
               getTotalCount: true,
               songTypes,
-            });
+            }));
+        let artistResult = await songsBy(producerArtistId);
+        if (artist && !resolvedArtistId && artistResult.totalCount < LITTLE_KNOWN_PRODUCER_SONGS) {
+          // Optional: the exact match stays when the lookup fails.
+          const namesake = await findBetterKnownNamesake(query, artist).catch(() => null);
+          if (namesake) {
+            artistResult = await songsBy(namesake.id);
+            producerArtistId = namesake.id;
+            producerArtist = { id: namesake.id, name: namesake.name, artistType: namesake.artistType };
+          }
+        }
         // Once the query resolves to a producer, keep that producer search as
         // the authoritative result set. Merging a separate title page here
         // made results.length exceed artistResult.totalCount and stopped

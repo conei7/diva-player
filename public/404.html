@@ -1,20 +1,39 @@
 <!DOCTYPE html>
-<html>
+<html lang="ja">
   <head>
     <meta charset="utf-8">
-    <title>DIVA Player</title>
-    <script>
-      // GitHub Pages SPA redirect
-      // https://github.com/rafgraph/spa-github-pages
-      var pathSegmentsToKeep = 1;
-      var l = window.location;
-      l.replace(
-        l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') +
-        l.pathname.split('/').slice(0, 1 + pathSegmentsToKeep).join('/') + '/?/' +
-        l.pathname.slice(1).split('/').slice(pathSegmentsToKeep).join('/').replace(/&/g, '~and~') +
-        (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') +
-        l.hash
-      );
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>ページが見つかりません | DIVA Player</title>
+    <!-- No script: the Content-Security-Policy blocks inline ones, so the page must work without. -->
+    <style>
+      :root { color-scheme: dark light; }
+      body {
+        margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 24px; padding: 0 16px; box-sizing: border-box;
+        background: #0f0f0f; color: #f1f1f1; text-align: center;
+        font-family: Roboto, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+      }
+      h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+      p { margin: 4px 0 0; font-size: 14px; line-height: 20px; opacity: .7; }
+      a {
+        display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 20px;
+        background: #272727; color: inherit; font-size: 14px; font-weight: 500; text-decoration: none;
+      }
+      a:hover { background: #3f3f3f; }
+      a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+      @media (prefers-color-scheme: light) {
+        body { background: #fff; color: #0f0f0f; }
+        a { background: #f2f2f2; }
+        a:hover { background: #e5e5e5; }
+      }
+    </style>
   </head>
+  <body>
+    <div>
+      <h1>ページが見つかりません</h1>
+      <p lang="en">Page not found</p>
+    </div>
+    <a href="/">ホームに戻る</a>
+  </body>
 </html>

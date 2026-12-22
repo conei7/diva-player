@@ -3,6 +3,7 @@ import type { Artist, Song } from '../types/vocadb';
 
 const api = vi.hoisted(() => ({
   findArtistByName: vi.fn<(query: string) => Promise<Artist | null>>(),
+  findBetterKnownNamesake: vi.fn<(query: string, found: { id: number }) => Promise<Artist | null>>(),
   resolveProducerByName: vi.fn<(query: string) => Promise<Artist | null>>(),
   searchVocalistsByName: vi.fn<(query: string, maxResults?: number) => Promise<Artist[]>>(),
   searchSongs: vi.fn(),
@@ -15,6 +16,7 @@ const backend = vi.hoisted(() => ({
 vi.mock('../api/vocadb', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/vocadb')>()),
   findArtistByName: api.findArtistByName,
+  findBetterKnownNamesake: api.findBetterKnownNamesake,
   resolveProducerByName: api.resolveProducerByName,
   searchVocalistsByName: api.searchVocalistsByName,
   searchSongs: api.searchSongs,
@@ -42,6 +44,7 @@ describe('URL-driven search modes', () => {
     vi.clearAllMocks();
     useSearchStore.getState().reset();
     api.findArtistByName.mockResolvedValue(null);
+    api.findBetterKnownNamesake.mockResolvedValue(null);
     api.resolveProducerByName.mockResolvedValue(null);
     api.searchVocalistsByName.mockResolvedValue([]);
     backend.searchSongsBackend.mockImplementation(async params => (
@@ -130,6 +133,32 @@ describe('URL-driven search modes', () => {
     const state = useSearchStore.getState();
     expect(state.resolvedArtist).toEqual({ id: 9, name: 'ハチ', artistType: 'Producer' });
     expect(state.results.map(item => item.id)).toEqual([200]);
+  });
+
+  it('shows the well-known producer when the exact match has next to no songs', async () => {
+    api.findArtistByName.mockResolvedValue(artist(7, 'DeCO'));
+    api.findBetterKnownNamesake.mockResolvedValue(artist(45, 'DECO*27'));
+    backend.searchSongsBackend.mockImplementation(async params => {
+      if (!Array.isArray(params.artistIds)) return { items: [song(100, 'Title song')], totalCount: 201 };
+      return params.artistIds[0] === 45
+        ? { items: [song(300, 'Known song')], totalCount: 300 }
+        : { items: [song(301, 'Rare song')], totalCount: 2 };
+    });
+
+    await useSearchStore.getState().searchWithMode('deco');
+
+    const state = useSearchStore.getState();
+    expect(state.resolvedArtistId).toBe(45);
+    expect(state.resolvedArtist).toEqual({ id: 45, name: 'DECO*27', artistType: 'Producer' });
+    expect(state.results.map(item => item.id)).toEqual([300]);
+    expect(state.totalCount).toBe(300);
+  });
+
+  it('keeps an exact producer with enough songs without another lookup', async () => {
+    api.findArtistByName.mockResolvedValue(artist(9, 'ハチ'));
+    await useSearchStore.getState().searchWithMode('ハチ');
+    expect(api.findBetterKnownNamesake).not.toHaveBeenCalled();
+    expect(useSearchStore.getState().resolvedArtistId).toBe(9);
   });
 
   it('keys artist pages by id and role', async () => {

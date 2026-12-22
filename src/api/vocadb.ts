@@ -15,6 +15,7 @@ import { AsyncTtlCache } from '../utils/asyncTtlCache';
 import { performanceNow, recordPerformanceMetric, type PerformanceSegment } from '../utils/performanceMetrics';
 import { scheduleFetch, type RequestPriority } from '../utils/requestScheduler';
 import { withDefaultSongName } from '../utils/entryNames';
+import { hasExactSongTitleMatch } from '../search/searchModel';
 
 const BASE_URL = 'https://vocadb.net/api';
 const RECOMMENDER_API = import.meta.env.VITE_RECOMMENDER_API || '/backend-api';
@@ -487,7 +488,7 @@ export async function searchSongs(params: SongSearchParams): Promise<SongSearchR
   });
 
   const url = `${BASE_URL}/songs?${queryParams}`;
-  const cacheKey = url;
+  const cacheKey = params.withViews === false ? `without-views:${url}` : url;
   const segments: PerformanceSegment[] = [];
   const { value, status } = await cache.get<SongSearchResult>(cacheKey, async () => {
     const fetchStartedAt = performanceNow();
@@ -495,7 +496,7 @@ export async function searchSongs(params: SongSearchParams): Promise<SongSearchR
     const responseAt = performanceNow();
     const data: SongSearchResult = await response.json();
     const parsedAt = performanceNow();
-    data.items = await attachExternalViews(data.items);
+    if (params.withViews !== false) data.items = await attachExternalViews(data.items);
     const enrichedAt = performanceNow();
     segments.push(
       { name: 'network', durationMs: responseAt - fetchStartedAt },
@@ -818,31 +819,39 @@ export type SearchSuggestion =
   | { kind: 'vocalist'; id: number; label: string; sublabel: string; artist: Artist };
 
 const PRODUCER_ARTIST_TYPES = 'Producer%2CCircle%2CBand';
+/** VocaDB sorts by song count only, so ask for enough names to find the one that was typed. */
+const NAME_CANDIDATES = 20;
+const SUGGESTED_ARTISTS = 4;
 
 function normalizeArtistQuery(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase('ja-JP').replace(/[\s・._-]+/g, '');
 }
 
+/** 0: the name, 1: another name of the artist, 2: starts with it, 3: contains it, 4: only another name is similar. */
+function artistNameRank(artist: Artist, query: string): number {
+  const normalizedQuery = normalizeArtistQuery(query);
+  const normalizedName = normalizeArtistQuery(artist.name);
+  if (normalizedName === normalizedQuery) return 0;
+  if (artist.additionalNames?.split(',').some(name => normalizeArtistQuery(name) === normalizedQuery)) return 1;
+  if (normalizedName.startsWith(normalizedQuery)) return 2;
+  return normalizedName.includes(normalizedQuery) ? 3 : 4;
+}
+
+/** The query is this artist's name or one of their other names (Kikuo for きくお, 米津玄師 for ハチ). */
+function isArtistNamed(artist: Artist, query: string): boolean {
+  return artistNameRank(artist, query) <= 1;
+}
+
 /** APIの曲数順だけに依存せず、入力名との一致度を最優先する。 */
 export function rankArtistsByName(artists: Artist[], query: string): Artist[] {
-  const normalizedQuery = normalizeArtistQuery(query);
   return artists
-    .map((artist, index) => {
-      const normalizedName = normalizeArtistQuery(artist.name);
-      const rank = normalizedName === normalizedQuery
-        ? 0
-        : normalizedName.startsWith(normalizedQuery)
-          ? 1
-          : normalizedName.includes(normalizedQuery)
-            ? 2
-            : 3;
-      return { artist, rank, index };
-    })
+    .map((artist, index) => ({ artist, rank: artistNameRank(artist, query), index }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(item => item.artist);
 }
 
-async function searchArtistsByName(
+/** Artists with a name (or other name) that starts with the query, the one with the most songs first. */
+async function fetchArtistsByName(
   query: string,
   artistTypes: string,
   maxResults: number,
@@ -858,7 +867,7 @@ async function searchArtistsByName(
     lang: DEFAULT_LANG,
   });
 
-  const url = `${BASE_URL}/artists?${queryParams}&artistTypes=${artistTypes}&sort=SongCount`;
+  const url = `${BASE_URL}/artists?${queryParams}&artistTypes=${artistTypes}&sort=SongCount&fields=AdditionalNames`;
   const cacheKey = `${cachePrefix}:${url}`;
 
   const cached = getCached<ArtistSearchResult>(cacheKey);
@@ -869,7 +878,16 @@ async function searchArtistsByName(
     return result;
   })();
 
-  return rankArtistsByName(data.items, trimmed);
+  return data.items;
+}
+
+async function searchArtistsByName(
+  query: string,
+  artistTypes: string,
+  maxResults: number,
+  cachePrefix: string,
+): Promise<Artist[]> {
+  return rankArtistsByName(await fetchArtistsByName(query, artistTypes, maxResults, cachePrefix), query);
 }
 
 export async function searchProducersByName(query: string, maxResults = 8): Promise<Artist[]> {
@@ -907,8 +925,22 @@ export async function searchCreditArtistsByName(query: string, maxResults = 12):
  * ranking instead of asking the API for a single result.
  */
 export async function resolveProducerByName(query: string): Promise<Artist | null> {
-  const producers = await searchProducersByName(query, 20);
+  const producers = await searchProducersByName(query, NAME_CANDIDATES);
   return producers[0] ?? null;
+}
+
+/**
+ * The producer people usually mean when the exact match `found` has next to no songs: 「deco」 is a
+ * producer with two songs, but also how DECO*27 starts. VocaDB lists the producers by song count, so
+ * one listed before `found` has more songs.
+ */
+export async function findBetterKnownNamesake(query: string, found: { id: number }): Promise<Artist | null> {
+  const artists = await fetchArtistsByName(query, PRODUCER_ARTIST_TYPES, NAME_CANDIDATES, 'producer');
+  const normalizedQuery = normalizeArtistQuery(query);
+  const best = artists.find(artist => (
+    artist.id === found.id || normalizeArtistQuery(artist.name).startsWith(normalizedQuery)
+  ));
+  return best && best.id !== found.id ? best : null;
 }
 
 /**
@@ -928,9 +960,11 @@ export async function getSearchSuggestions(query: string): Promise<SearchSuggest
       getTotalCount: false,
       onlyWithPVs: true,
       nameMatchMode: 'Auto',
+      // The suggestions show no view counts, so do not wait for them.
+      withViews: false,
     }),
-    searchArtistsByName(trimmed, PRODUCER_ARTIST_TYPES, 4, 'suggest-producer'),
-    searchArtistsByName(trimmed, VOCALIST_ARTIST_TYPES, 4, 'suggest-vocalist'),
+    searchArtistsByName(trimmed, PRODUCER_ARTIST_TYPES, NAME_CANDIDATES, 'producer'),
+    searchArtistsByName(trimmed, VOCALIST_ARTIST_TYPES, NAME_CANDIDATES, 'suggest-vocalist'),
   ]);
 
   const suggestions: SearchSuggestion[] = [];
@@ -951,7 +985,7 @@ export async function getSearchSuggestions(query: string): Promise<SearchSuggest
     });
   }
 
-  for (const artist of producers) {
+  for (const artist of producers.slice(0, SUGGESTED_ARTISTS)) {
     const key = `producer:${artist.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -964,7 +998,7 @@ export async function getSearchSuggestions(query: string): Promise<SearchSuggest
     });
   }
 
-  for (const artist of vocalists) {
+  for (const artist of vocalists.slice(0, SUGGESTED_ARTISTS)) {
     const key = `vocalist:${artist.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -977,7 +1011,12 @@ export async function getSearchSuggestions(query: string): Promise<SearchSuggest
     });
   }
 
-  return suggestions.slice(0, 10);
+  // A typed artist name comes first; a song with exactly that title still goes before it, as in the search itself.
+  const isNamed = (suggestion: SearchSuggestion) => suggestion.kind === 'song'
+    ? hasExactSongTitleMatch([suggestion.song], trimmed)
+    : isArtistNamed(suggestion.artist, trimmed);
+  const named = suggestions.filter(isNamed);
+  return [...named, ...suggestions.filter(suggestion => !isNamed(suggestion))].slice(0, 10);
 }
 
 /**
