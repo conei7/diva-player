@@ -305,6 +305,7 @@ const HistoryContent = memo(function HistoryContent({ isWide, rowSize }: History
           playedText,
           hasViewCounts(row.song) ? <ViewCounts key="views" song={row.song} /> : null,
         ]}
+        dateNote={playedText}
         badges={hiddenSongs[String(row.song.id)] ? <RowBadge>{t('非表示中')}</RowBadge> : undefined}
         trailing={isSelectionMode ? undefined : <SongActionsMenu song={row.song} />}
         selectionMode={isSelectionMode}

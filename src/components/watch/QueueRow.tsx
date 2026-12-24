@@ -5,6 +5,8 @@ import { useRatingStore } from '../../stores/ratingStore';
 import { usePlayerStore } from '../../stores/playerStore';
 import { formatArtistLine } from '../../utils/songMeta';
 import SongThumbnail from '../ui/SongThumbnail';
+import SquareArt from '../music/SquareArt';
+import { useIsMusicLayout } from '../../hooks/useMusicLayout';
 import SongActionsMenu from '../ui/SongActionsMenu';
 import { MenuItem } from '../ui/Menu';
 import { StarIcon, TrashIcon, VolumeBarsIcon } from '../ui/icons';
@@ -33,6 +35,7 @@ export default function QueueRow({ song, index, current, hint, onJump, rowRef }:
   const rating = useRatingStore(state => state.ratings[String(song.id)] ?? 0);
   const setRating = useRatingStore(state => state.setRating);
   const artist = formatArtistLine(song);
+  const music = useIsMusicLayout();
   const restoring = usePlayerStore(state => state.queueRestoring);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -63,7 +66,7 @@ export default function QueueRow({ song, index, current, hint, onJump, rowRef }:
         <span className="flex w-6 shrink-0 items-center justify-center text-xs tabular-nums text-yt-text-secondary">
           {current ? <VolumeBarsIcon size={16} className="text-brand" /> : index + 1}
         </span>
-        <SongThumbnail song={song} radius="sm" className="w-[100px]" />
+        {music ? <SquareArt song={song} className="size-11" /> : <SongThumbnail song={song} radius="sm" className="w-[100px]" />}
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 break-words text-sm font-medium leading-5 text-yt-text">{song.name}</span>
           <span className="block truncate text-xs leading-[18px] text-yt-text-secondary">

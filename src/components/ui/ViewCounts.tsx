@@ -40,13 +40,15 @@ function badgeStyle(service: PVService, unofficial: boolean): CSSProperties {
 export interface ViewCountsProps {
   song: Song;
   className?: string;
+  /** Quiet form for the music layout's rows: gray numbers, only the service mark is colored. */
+  plain?: boolean;
 }
 
 /**
  * 「▶4470万 N1378万」: one badge per service that has a video or a count. A video without a known
  * count shows the badge without a number; SoundCloud / Bilibili show 「SC」「Bili」.
  */
-export default function ViewCounts({ song, className }: ViewCountsProps) {
+export default function ViewCounts({ song, className, plain = false }: ViewCountsProps) {
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const pvs = song.pvs ?? [];
@@ -73,18 +75,18 @@ export default function ViewCounts({ song, className }: ViewCountsProps) {
     badges.push(
       <span
         key={item.service}
-        className={BADGE_CLASS}
-        style={badgeStyle(item.service, unofficial)}
+        className={plain ? 'inline-flex items-center gap-1 tabular-nums' : BADGE_CLASS}
+        style={plain ? undefined : badgeStyle(item.service, unofficial)}
         title={description}
       >
-        {item.glyph}
+        {plain ? <span className={cx('flex', item.service === 'Youtube' ? 'text-[#f0615d]' : 'text-[#6ea0ff]', unofficial && 'opacity-50')}>{item.glyph}</span> : item.glyph}
         <span className="sr-only">{description}</span>
         {count && <span aria-hidden="true">{count}</span>}
       </span>,
     );
   }
 
-  for (const [service, text] of [['SoundCloud', 'SC'], ['Bilibili', 'Bili']] as const) {
+  if (!plain || badges.length === 0) for (const [service, text] of [['SoundCloud', 'SC'], ['Bilibili', 'Bili']] as const) {
     if (!hasActivePV(song, service)) continue;
     badges.push(
       <span key={service} className={BADGE_CLASS} style={badgeStyle(service, isUnofficialOnly(pvs, service))} title={service}>
@@ -94,5 +96,5 @@ export default function ViewCounts({ song, className }: ViewCountsProps) {
   }
 
   if (badges.length === 0) return null;
-  return <span className={cx('inline-flex items-center gap-1 align-[-3px]', className)}>{badges}</span>;
+  return <span className={cx('inline-flex items-center', plain ? 'gap-2.5' : 'gap-1 align-[-3px]', className)}>{badges}</span>;
 }
