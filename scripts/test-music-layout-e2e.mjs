@@ -175,7 +175,10 @@ async function preparePage(context, { layout, viewport, playing = true, failMusi
     } else if (path.includes('/api/songs/trending') || path.includes('/api/songs/search')) {
       response = json({ items: homeSongs, totalCount: homeSongs.length });
     } else if (path.includes('/api/songs/batch')) {
-      response = json({ items: allSongs });
+      // The sound map places its songs by release date and plays.
+      const mapSongs = (url.searchParams.get('ids') ?? '').split(',').map(Number).filter(id => id >= 123 && id <= 151)
+        .map(id => ({ ...song(id, `近傍デモ曲 ${id}`, `mapsong${id}`), publishDate: `${2008 + id % 18}-06-01T00:00:00Z`, youtubeViews: 1000 * 2 ** (id % 11) }));
+      response = json({ items: [...allSongs, ...mapSongs] });
     } else if (path.includes('/api/recommend')) {
       response = json({ items: homeSongs.slice(0, 12).map(item => ({ songId: item.id, score: 1 })), cards: homeSongs.slice(0, 12) });
     } else if (path.match(/\/api\/songs\/\d+$/)) {

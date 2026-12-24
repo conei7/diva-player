@@ -30,4 +30,6 @@ export const SOUND_MAP_COLORS = {
   origin: 'var(--color-brand)',
   selected: 'var(--color-yt-focus)',
   focus: 'var(--color-yt-text)',
+  /** The year × plays scale: quieter than any dot. */
+  grid: 'var(--color-yt-tonal)',
 } as const;

@@ -11,6 +11,7 @@ import { fetchSoundMap, SoundMapRequestError } from '../api/soundMap';
 import { getSongsByIds } from '../api/vocadb';
 import type { Song } from '../types/vocadb';
 import { isPlayablePV } from '../utils/playablePV';
+import { isSameSongVersion } from '../utils/sameSongVersion';
 
 /** The sound-map API's largest page. */
 export const SOUND_MAP_NEIGHBOR_LIMIT = 200;
@@ -28,11 +29,19 @@ interface SoundMapWalk {
   anchorIds: Set<number>;
   /** Songs this walk put in the queue: one the user removed from the queue does not come back. */
   queued: Set<number>;
+  /** Other versions of the origin itself. */
+  versionIds: Set<number>;
   /** Songs without a playable video. */
   unplayable: Set<number>;
 }
 
-const neighborLists = new Map<number, number[]>();
+interface NeighborList {
+  /** Nearest first, without other versions of the song itself. */
+  ids: number[];
+  versionIds: number[];
+}
+
+const neighborLists = new Map<number, NeighborList>();
 let walk: SoundMapWalk | null = null;
 
 function walkFrom(originSongId: number): SoundMapWalk {
@@ -42,28 +51,31 @@ function walkFrom(originSongId: number): SoundMapWalk {
       anchors: [originSongId],
       anchorIds: new Set([originSongId]),
       queued: new Set(),
+      versionIds: new Set(),
       unplayable: new Set(),
     };
   }
   return walk;
 }
 
-async function loadNeighbors(songId: number, signal?: AbortSignal): Promise<number[]> {
-  let ids: number[];
+async function loadNeighbors(songId: number, signal?: AbortSignal): Promise<NeighborList> {
+  let list: NeighborList;
   try {
     const map = await fetchSoundMap(songId, { limit: SOUND_MAP_NEIGHBOR_LIMIT, signal });
-    ids = map.items.filter(item => item.songId !== map.origin.songId).map(item => item.songId);
+    const neighbors = map.items.filter(item => item.songId !== map.origin.songId);
+    const versionIds = neighbors.filter(item => isSameSongVersion(item, map.origin)).map(item => item.songId);
+    list = { ids: neighbors.map(item => item.songId).filter(id => !versionIds.includes(id)), versionIds };
   } catch (error) {
     // A song outside the current map has no neighbours to add; anything else is a real failure.
     if (!(error instanceof SoundMapRequestError) || error.status !== 404) throw error;
-    ids = [];
+    list = { ids: [], versionIds: [] };
   }
   neighborLists.delete(songId);
-  neighborLists.set(songId, ids);
+  neighborLists.set(songId, list);
   while (neighborLists.size > MAX_CACHED_NEIGHBOR_LISTS) {
     neighborLists.delete(neighborLists.keys().next().value!);
   }
-  return ids;
+  return list;
 }
 
 export interface NextSoundMapSongsOptions {
@@ -97,14 +109,17 @@ export async function nextSoundMapQueueSongs({
     const chosen = new Set<number>();
     for (let index = 0; index < state.anchors.length && ids.length < wanted; index++) {
       const anchor = state.anchors[index];
-      let neighbors = neighborLists.get(anchor);
-      if (!neighbors) {
+      let list = neighborLists.get(anchor);
+      if (!list) {
         const budget = picked.length + ids.length > 0 ? SOUND_MAP_REQUESTS_PER_REFILL : SOUND_MAP_REQUESTS_WHEN_EMPTY;
         if (requests >= budget) break;
         requests += 1;
-        neighbors = await loadNeighbors(anchor, signal);
+        list = await loadNeighbors(anchor, signal);
         signal?.throwIfAborted();
       }
+      // The song the queue started from does not come back as another version of itself.
+      if (anchor === originSongId) list.versionIds.forEach(id => state.versionIds.add(id));
+      const neighbors = list.ids.filter(id => !state.versionIds.has(id));
       for (const id of neighbors) {
         if (state.anchorIds.has(id)) continue;
         state.anchorIds.add(id);
