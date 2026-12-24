@@ -54,6 +54,27 @@ describe('URL-driven search modes', () => {
     ));
   });
 
+  it.each(['all', 'song'] as const)('finds a title and a name typed together (%s)', async type => {
+    const melt = { ...song(1, 'メルト'), artistString: 'ryo feat. 初音ミク' } as Song;
+    backend.searchSongsBackend.mockImplementation(async params => (
+      params.query === 'メルト' ? { items: [melt], totalCount: 1 } : { items: [], totalCount: 0 }
+    ));
+    await useSearchStore.getState().searchWithMode('メルト ryo', type);
+    expect(useSearchStore.getState()).toMatchObject({
+      query: 'メルト ryo', results: [melt], totalCount: 1, searchedAs: ['メルト', 'ryo'], isLoading: false, error: null,
+    });
+
+    // The next search starts without the note.
+    await useSearchStore.getState().searchWithMode('メルト', type);
+    expect(useSearchStore.getState()).toMatchObject({ results: [melt], searchedAs: null });
+  });
+
+  it('stays at no songs when the second look fails or finds nothing', async () => {
+    backend.searchSongsBackend.mockResolvedValueOnce({ items: [], totalCount: 0 }).mockRejectedValue(new Error('down'));
+    await useSearchStore.getState().searchWithMode('ない曲 だれか', 'all');
+    expect(useSearchStore.getState()).toMatchObject({ results: [], totalCount: 0, searchedAs: null, isLoading: false, error: null });
+  });
+
   it('searches titles only for 曲名 and keeps doing so after the sort changes', async () => {
     await useSearchStore.getState().searchWithMode(' シャルル ', 'song', 'key-1');
 

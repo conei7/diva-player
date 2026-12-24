@@ -67,6 +67,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
     results,
     isLoading,
     totalCount,
+    searchedAs,
     error,
     loadMore,
     resolvedArtist,
@@ -78,6 +79,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
     results: state.results,
     isLoading: state.isLoading,
     totalCount: state.totalCount,
+    searchedAs: state.searchedAs,
     error: state.error,
     loadMore: state.loadMore,
     resolvedArtist: state.resolvedArtist,
@@ -163,7 +165,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
   ) : isGlobalSongFilterActive(globalFilterSettings) ? (
     <EmptyState icon={<SearchIcon />} title={t('noSongsMatchFilters')} action={{ label: ts('フィルターを変更'), onClick: () => openSettings('filter') }} />
   ) : (
-    <EmptyState icon={<SearchIcon />} title={ts('一致する曲がありません')} />
+    <EmptyState icon={<SearchIcon />} title={ts('一致する曲がありません')} action={{ label: ts('曲を探す'), to: '/' }} />
   );
 
   const showError = Boolean(error) && !pending;
@@ -205,6 +207,12 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
         >
           {error === ADVANCED_SEARCH_UNAVAILABLE_ERROR ? ts('いまは詳細検索を使えません') : ts('検索できませんでした')}
         </InlineNotice>
+      )}
+
+      {!loading && searchedAs && (
+        <p role="status" className="m-0 mt-2 text-sm leading-5 text-yt-text-secondary">
+          {ts('「{words}」で探した結果です', { words: searchedAs.join(' + ') })}
+        </p>
       )}
 
       <div className={showProducerHeader ? 'mt-4' : 'mt-2'}>
