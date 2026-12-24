@@ -99,6 +99,7 @@ export default function SoundMapNearby({
                 className={point.songId === selectedId ? 'bg-yt-tonal' : undefined}
                 onActivate={() => onSelect(point)}
                 meta={[percent === null ? artist : `${artist} · ${t('類似度 {percent}%', { percent })}`]}
+                note={percent === null ? undefined : t('類似度 {percent}%', { percent })}
                 thumbnailOverlay={playOverlay}
                 trailing={full ? <SongActionsMenu song={full} /> : undefined}
               />

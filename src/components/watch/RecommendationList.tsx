@@ -22,6 +22,7 @@ import { SkeletonListRow, SkeletonTile } from '../ui/Skeleton';
 import { MusicNoteIcon } from '../ui/icons';
 import RelatedSongCard from './RelatedSongCard';
 import { useExposureObserver } from './useExposureObserver';
+import { useIsMusicLayout } from '../../hooks/useMusicLayout';
 import { useNow } from '../../hooks/useNow';
 
 export interface RecommendationListEmpty {
@@ -64,6 +65,7 @@ function RelatedItem({
   const navigate = useNavigate();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
+  const music = useIsMusicLayout();
   const recordVisible = useRecommendationExposureStore(state => state.recordVisible);
   const recordClicked = useRecommendationExposureStore(state => state.recordClicked);
   const isSelectionMode = useSelectionStore(state => state.isSelectionMode);
@@ -132,7 +134,7 @@ function RelatedItem({
       selectionMode={isSelectionMode}
       selected={selected}
       onToggleSelect={() => toggleSong(song)}
-      className={rowSize === 'lg' || rowSize === 'fluid' ? '-mx-2' : '-mx-2 py-1!'}
+      className={music || rowSize === 'lg' || rowSize === 'fluid' ? '-mx-2' : '-mx-2 py-1!'}
     />
   );
 }

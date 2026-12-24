@@ -13,12 +13,8 @@ import { CheckBoxIcon, CheckBoxOutlineIcon } from './icons';
 import { SONG_ROW_LAYOUT } from './listLayout';
 import { cx } from './overlay';
 import type { SongRowSize } from './listLayout';
+import { useMusicShell } from '../../hooks/useMusicLayout';
 import { useNow } from '../../hooks/useNow';
-import { useIsMusicLayout } from '../../hooks/useMusicLayout';
-import { formatClockDuration } from '../../utils/songMeta';
-import { getPlayablePV } from '../../stores/playerStore';
-import SquareArt from '../music/SquareArt';
-import { VolumeBarsIcon } from './icons';
 
 export type { SongRowSize } from './listLayout';
 
@@ -40,10 +36,13 @@ export interface SongListRowProps {
    * Links and buttons inside meta / badges stay clickable (they sit above the row link).
    */
   meta?: ReactNode[];
+  /**
+   * Music layout only: what this list is about, when the row's own columns don't say it (played at,
+   * similarity…). `meta` is not used there.
+   */
+  note?: ReactNode;
   /** e.g. 「非表示中」「サビ 1:16〜」「★4」. */
   badges?: ReactNode;
-  /** Music layout: shown in the date column instead of the release date (e.g. when it was played). */
-  dateNote?: string;
   /** ⋮ (SongActionsMenu) or a pill. Rendered outside the link. */
   trailing?: ReactNode;
   /**
@@ -84,9 +83,9 @@ export default function SongListRow({
   leading,
   title,
   meta,
+  note,
   badges,
   trailing,
-  dateNote,
   thumbnailOverlay,
   trailingAlign,
   active = false,
@@ -101,7 +100,7 @@ export default function SongListRow({
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
-  const music = useIsMusicLayout();
+  const musicShell = useMusicShell();
   const layout = SONG_ROW_LAYOUT[size];
   const to = href ?? watchPath(song.id, { autoplay: false });
   const highlighted = active || (selectionMode && selected);
@@ -149,49 +148,6 @@ export default function SongListRow({
     </button>
   ) : leading;
 
-  if (music) {
-    const seconds = song.lengthSeconds || getPlayablePV(song)?.length || 0;
-    const dateText = dateNote ?? formatSongRelativeDate(song, now, language);
-    return (
-      <div
-        ref={ref}
-        data-testid={testId}
-        data-now-playing={active ? 'true' : undefined}
-        data-selected={selectionMode && selected ? 'true' : undefined}
-        className={cx('group @container relative rounded-[4px] transition-colors duration-150', highlighted ? 'bg-yt-tonal' : 'hover:bg-yt-tonal', selectionMode && 'select-none', className)}
-      >
-        <div className="flex h-14 items-center gap-3 px-2 max-sm:h-16">
-          {leadingNode && <div className="relative z-[1] flex shrink-0 items-center">{leadingNode}</div>}
-          <SquareArt song={song} className="size-11 max-sm:size-[52px]" radius="sm">
-            {active && <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/50 text-white"><VolumeBarsIcon size={20} /></span>}
-          </SquareArt>
-          <div className="min-w-0 flex-1">
-            <h3 className={cx('m-0 truncate text-[15px] font-medium leading-[22px]', active ? 'text-brand' : 'text-yt-text')}>
-              <Link
-                to={to}
-                onClick={handleClick}
-                onAuxClick={handleAuxClick}
-                aria-current={active ? 'true' : undefined}
-                className="text-inherit no-underline after:absolute after:inset-0 after:rounded-[4px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-yt-focus"
-              >
-                {title ?? song.name}
-              </Link>
-            </h3>
-            <div className="flex items-center gap-2.5 text-[13px] leading-[18px] text-yt-text-secondary">
-              <span className="truncate">{formatArtistLine(song, { withVocalists: true })}</span>
-              <span className="shrink-0 text-xs @min-[34rem]:hidden">{dateNote ?? <ViewCounts song={song} plain />}</span>
-            </div>
-          </div>
-          {badges && <div className={cx('hidden shrink-0 items-center gap-1 text-xs @min-[34rem]:flex', CLICK_THROUGH)}>{badges}</div>}
-          <span className="hidden w-36 shrink-0 justify-end text-[13px] text-yt-text-secondary @min-[34rem]:flex"><ViewCounts song={song} plain /></span>
-          <span className="hidden w-20 shrink-0 text-right text-[13px] text-yt-text-secondary @min-[44rem]:block">{dateText || '—'}</span>
-          <span className="w-10 shrink-0 text-right text-[13px] text-yt-text-secondary tabular-nums max-sm:hidden">{seconds > 0 ? formatClockDuration(seconds) : '—'}</span>
-          {trailing && <div className="relative z-[1] flex shrink-0">{trailing}</div>}
-        </div>
-      </div>
-    );
-  }
-
   const alignTrailing = trailingAlign ?? (layout.large ? 'start' : 'center');
 
   // Above the row link's ::after (z-[1]) while the thumbnail itself lets clicks through to the
@@ -201,6 +157,31 @@ export default function SongListRow({
       {thumbnailOverlay}
     </div>
   ) : null;
+
+  if (musicShell) {
+    return (
+      <musicShell.MusicSongRow
+        song={song}
+        title={title ?? song.name}
+        to={to}
+        onClick={handleClick}
+        onAuxClick={handleAuxClick}
+        leading={leadingNode}
+        note={note}
+        badges={badges}
+        overlay={overlayNode}
+        trailing={trailing}
+        active={active}
+        highlighted={highlighted}
+        selecting={selectionMode}
+        selected={selected}
+        clickThrough={CLICK_THROUGH}
+        className={className}
+        testId={testId}
+        rowRef={ref}
+      />
+    );
+  }
 
   return (
     <div

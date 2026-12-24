@@ -59,6 +59,7 @@ export default function KnowledgeRanking({ title, headingId, tiles, empty, songs
                   size="sm"
                   leading={<span className="w-5 text-center text-sm tabular-nums text-yt-text-secondary">{index + 1}</span>}
                   meta={[[formatArtistLine(song), formatViewCount(tile.views, language)].filter(Boolean).join(' · ')]}
+                  note={formatViewCount(tile.views, language)}
                   trailing={full ? (
                     <SongActionsMenu
                       song={full}

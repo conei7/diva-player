@@ -75,19 +75,24 @@ export default function ViewCounts({ song, className, plain = false }: ViewCount
     badges.push(
       <span
         key={item.service}
-        className={plain ? 'inline-flex items-center gap-1 tabular-nums' : BADGE_CLASS}
+        className={plain ? 'inline-flex shrink-0 items-center gap-1 tabular-nums' : BADGE_CLASS}
         style={plain ? undefined : badgeStyle(item.service, unofficial)}
         title={description}
       >
-        {plain ? <span className={cx('flex', item.service === 'Youtube' ? 'text-[#f0615d]' : 'text-[#6ea0ff]', unofficial && 'opacity-50')}>{item.glyph}</span> : item.glyph}
+        {plain ? (
+          <span className={cx('flex', item.service === 'Youtube' ? 'text-[#e5484d]' : 'text-[#4f86f7]', unofficial && 'opacity-50')}>
+            {item.glyph}
+          </span>
+        ) : item.glyph}
         <span className="sr-only">{description}</span>
         {count && <span aria-hidden="true">{count}</span>}
       </span>,
     );
   }
 
-  if (!plain || badges.length === 0) for (const [service, text] of [['SoundCloud', 'SC'], ['Bilibili', 'Bili']] as const) {
-    if (!hasActivePV(song, service)) continue;
+  // The quiet form names the other services only when there is no count to show.
+  for (const [service, text] of [['SoundCloud', 'SC'], ['Bilibili', 'Bili']] as const) {
+    if (!hasActivePV(song, service) || (plain && counted.some(item => item.count > 0))) continue;
     badges.push(
       <span key={service} className={BADGE_CLASS} style={badgeStyle(service, isUnofficialOnly(pvs, service))} title={service}>
         {text}
