@@ -105,6 +105,8 @@ interface SearchState {
   // 結果
   results: Song[];
   totalCount: number;
+  /** The words that found the results when the text as typed found nothing (曲名 + 作者名 …). */
+  searchedAs: string[] | null;
   currentPage: number;
 
   // 完全一致モード専用: 次のAPI取得開始位置
@@ -407,6 +409,33 @@ async function fetchByArtistIds(
 }
 
 export const useSearchStore = create<SearchState>((set, get) => {
+  /** The text found no title: read it again as 曲名 + 作者名 and so on. Still nothing → no songs. */
+  const searchAgain = async (
+    query: string,
+    songTypes: SongType[] | undefined,
+    globalFilters: GlobalFilterSettings,
+  ): Promise<Pick<SearchState, 'results' | 'totalCount' | 'searchedAs'>> => {
+    const nothing = { results: [], totalCount: 0, searchedAs: null };
+    try {
+      const { OTHER_WORD_POOL, searchOtherWords } = await import('../search/otherWordSearch');
+      const { sort, sortOrder, advancedFilters } = get();
+      const searchTitle = async (title: string, artistIds?: number[]) => (await searchSongsBackend({
+        query: title, artistIds, sort, sortOrder, start: 0, maxResults: OTHER_WORD_POOL, songTypes,
+        filters: advancedFilters, globalFilters, compactCards: true, includeTotal: false,
+      })).items;
+      const found = await searchOtherWords(query, {
+        searchTitle: title => searchTitle(title),
+        searchTitleByArtist: (title, artistId) => searchTitle(title, [artistId]),
+        // Optional: the names shown on the songs still match when the lookup fails.
+        findArtist: name => findArtistByName(name).catch(() => null),
+      });
+      return found ? { results: found.items, totalCount: found.items.length, searchedAs: found.words } : nothing;
+    } catch {
+      // The first search did answer: it found nothing.
+      return nothing;
+    }
+  };
+
   const runTitleOnly = async (query: string, meta: SearchMeta) => {
     const generation = ++searchGeneration;
     const { sort, sortOrder, songTypeFilter, advancedFilters } = get();
@@ -419,6 +448,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
       error: null,
       results: [],
       totalCount: 0,
+      searchedAs: null,
       currentPage: 0,
       hasSearched: true,
       resolvedArtistId: null,
@@ -445,9 +475,12 @@ export const useSearchStore = create<SearchState>((set, get) => {
           });
 
       if (generation !== searchGeneration) return;
+      const again = result.totalCount === 0 && trimmed ? await searchAgain(trimmed, songTypes, globalFilters) : null;
+      if (generation !== searchGeneration) return;
       set({
         results: result.items,
         totalCount: result.totalCount,
+        ...again,
         isLoading: false,
       });
     } catch (error) {
@@ -471,6 +504,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
       error: null,
       results: [],
       totalCount: 0,
+      searchedAs: null,
       currentPage: 0,
       hasSearched: true,
       resolvedArtistId: artistId,
@@ -529,6 +563,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
       error: null,
       results: [],
       totalCount: 0,
+      searchedAs: null,
       currentPage: 0,
       hasSearched: true,
       resolvedArtistId,
@@ -654,9 +689,12 @@ export const useSearchStore = create<SearchState>((set, get) => {
         // producer alias (for example シャルル / シャルルP). An exact song
         // title wins; users can still force the producer through P mode.
         if (generation !== searchGeneration) return;
+        const again = titleResult.totalCount === 0 && query.trim() ? await searchAgain(query, songTypes, globalFilters) : null;
+        if (generation !== searchGeneration) return;
         set({
           results: titleResult.items,
           totalCount: titleResult.totalCount,
+          ...again,
           resolvedArtistId: null,
           resolvedArtist: null,
           isLoading: false,
@@ -693,6 +731,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
     advancedFilters: DEFAULT_ADVANCED_FILTERS,
     results: [],
     totalCount: 0,
+    searchedAs: null,
     currentPage: 0,
     exactApiOffset: 0,
     isLoading: false,
@@ -793,6 +832,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
           error: null,
           results: [],
           totalCount: 0,
+          searchedAs: null,
           currentPage: 0,
           hasSearched: true,
           resolvedArtistId: null,
@@ -978,6 +1018,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         advancedFilters: DEFAULT_ADVANCED_FILTERS,
         results: [],
         totalCount: 0,
+        searchedAs: null,
         currentPage: 0,
         exactApiOffset: 0,
         isLoading: false,

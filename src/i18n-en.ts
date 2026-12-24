@@ -684,6 +684,7 @@ export const englishSourceText: Record<string, string> = {
   '1曲が一致 · 上位{saved}曲を保存': '1 match · top {saved} saved',
   '{matched}曲が一致 · 上位{saved}曲を保存': '{matched} matches · top {saved} saved',
   '一致する曲がありません': 'No matches',
+  '「{words}」で探した結果です': 'Results for “{words}”',
   '0曲でも保存する': 'Save anyway',
   'プレビューを読み込めませんでした': "Couldn't load preview",
   '開くたびに自動で更新されます（手動の変更は保持されません）': "Updates every time you open it. Manual changes aren't kept.",
