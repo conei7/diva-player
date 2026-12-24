@@ -2,6 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import type { SoundMapPoint, SoundMapResponse } from '../../api/soundMap';
 import { useTranslateSourceText } from '../../i18n';
+import { useLanguageStore } from '../../stores/languageStore';
+import { formatCompactCount, formatViewCount } from '../../utils/songMeta';
+import { playsTicks, yearTicks, type YearPlays } from '../../utils/soundMapYearPlays';
 import { arrowKeyDirection, clampSoundMapZoom, nearestInDirection, soundMapItemLabel } from '../../utils/soundMap';
 import type { SoundMapViewport } from '../../utils/soundMap';
 import IconButton from '../ui/IconButton';
@@ -17,6 +20,9 @@ const FALLBACK_SIZE = { width: 640, height: 480 };
 /** A click or hover picks the nearest dot within this distance (a ~40px target). */
 const HIT_RADIUS_PX = 20;
 const ZOOM_STEP = 0.35;
+/** Year / play-count labels stay this far apart, and clear of the legend (top) and the buttons (right). */
+const TICK_GAP_PX = { x: 48, y: 36 };
+const TICK_INSET_PX = { top: 84, right: 64, bottom: 28, left: 56 };
 /** A mouse press that moves farther than this pans the map instead of selecting a dot. */
 const DRAG_THRESHOLD_PX = 4;
 
@@ -30,6 +36,8 @@ export interface SoundMapCanvasProps {
   selectedId: number | null;
   viewport: SoundMapViewport;
   axes: SoundMapResponse['axes'];
+  /** Set when the dots stand at release year × plays: draws that scale and adds both to the hover label. */
+  yearPlays?: ReadonlyMap<number, YearPlays>;
   loading: boolean;
   /** First-visit coach mark (rendered over the top of the map). */
   guide?: ReactNode;
@@ -61,6 +69,7 @@ export default function SoundMapCanvas({
   selectedId,
   viewport,
   axes,
+  yearPlays,
   loading,
   guide,
   canGoBack,
@@ -70,6 +79,7 @@ export default function SoundMapCanvas({
   onBack,
 }: SoundMapCanvasProps) {
   const t = useTranslateSourceText();
+  const language = useLanguageStore(state => state.language);
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState(FALLBACK_SIZE);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -230,6 +240,12 @@ export default function SoundMapCanvas({
     : Math.max(.75, Math.min(maxZoom, viewport.zoom * (delta > 0 ? 1.6 : 1 / 1.6))) });
   const hoverScreen = hoverPoint ? projection.toScreen(displayPosition(hoverPoint).x, displayPosition(hoverPoint).y) : null;
   const unit = projection.unit;
+  const hoverYearPlays = hoverPoint ? yearPlays?.get(hoverPoint.songId) : undefined;
+  // Map units at the edges of the whole canvas (the square view leaves room on its longer side).
+  const halfWidth = size.width * unit / 2;
+  const halfHeight = size.height * unit / 2;
+  const scaleX = yearPlays ? yearTicks(centerX - halfWidth, centerX + halfWidth, TICK_GAP_PX.x * unit) : [];
+  const scaleY = yearPlays ? playsTicks(centerY - halfHeight, centerY + halfHeight, TICK_GAP_PX.y * unit) : [];
 
   return (
     <section
@@ -257,6 +273,12 @@ export default function SoundMapCanvas({
         onPointerCancel={event => endDrag(event, false)}
         onPointerLeave={() => setHoverId(null)}
       >
+        {yearPlays && (
+          <g pointerEvents="none" stroke={SOUND_MAP_COLORS.grid} strokeWidth={unit}>
+            {scaleX.map(tick => <line key={`x${tick.value}`} x1={tick.position} x2={tick.position} y1={centerY - halfHeight} y2={centerY + halfHeight} />)}
+            {scaleY.map(tick => <line key={`y${tick.value}`} y1={tick.position} y2={tick.position} x1={centerX - halfWidth} x2={centerX + halfWidth} />)}
+          </g>
+        )}
         <g pointerEvents="none">
           {[...originNumbers.keys()].map(id => {
             const point = items.find(p => p.songId === id);
@@ -351,6 +373,23 @@ export default function SoundMapCanvas({
         </>
       )}
 
+      {yearPlays && (
+        <div data-testid="sound-map-scale" className="pointer-events-none absolute inset-0 text-xs leading-4 text-yt-text-secondary tabular-nums">
+          {scaleX.map(tick => {
+            const left = projection.toScreen(tick.position, 0).x;
+            return left < TICK_INSET_PX.left || left > size.width - TICK_INSET_PX.right ? null
+              : <span key={tick.value} data-year={tick.value} className="absolute bottom-1.5 -translate-x-1/2" style={{ left }}>{tick.value}</span>;
+          })}
+          {scaleY.map(tick => {
+            const top = projection.toScreen(0, tick.position).y;
+            return top < TICK_INSET_PX.top || top > size.height - TICK_INSET_PX.bottom ? null
+              : <span key={tick.value} data-plays={tick.value} className="absolute left-2 -translate-y-1/2" style={{ top }}>{formatCompactCount(tick.value, language)}</span>;
+          })}
+          <span className="absolute left-2 top-14 text-yt-text">↑ {t('再生数')}</span>
+          <span className="absolute bottom-6 left-1/2 -translate-x-1/2 text-yt-text">{t('公開年')} →</span>
+        </div>
+      )}
+
       {hoverPoint && hoverScreen && (
         <div
           aria-hidden="true"
@@ -365,6 +404,7 @@ export default function SoundMapCanvas({
         >
           <span className="block truncate font-medium">{hoverPoint.name}</span>
           {hoverPoint.artistString && <span className="block truncate text-white/80">{hoverPoint.artistString}</span>}
+          {hoverYearPlays && <span className="block truncate text-white/80 tabular-nums">{hoverYearPlays.year} · {formatViewCount(hoverYearPlays.plays, language)}</span>}
         </div>
       )}
 

@@ -47,7 +47,9 @@ try {
     // Point selection must not race live metadata replacing the fixture name.
     // Keep both the map and its card hydration at the same network boundary.
     if (/\/api\/songs\/(?:batch|details|\d+)$/.test(url.pathname)) {
-      const song = id => ({ id, name: `試験曲 ${id}`, defaultName: `試験曲 ${id}`, artistString: 'Test artist', songType: 'Original', artists: [], pvs: [] });
+      const song = id => ({ id, name: `試験曲 ${id}`, defaultName: `試験曲 ${id}`, artistString: 'Test artist', songType: 'Original', artists: [], pvs: [],
+        // 8 has no known plays: it is listed, but has no place on the year × plays map.
+        publishDate: `${2005 + id % 20}-07-01T00:00:00Z`, youtubeViews: id === 8 ? 0 : 1000 * id, nicoViews: 0 });
       const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean).map(Number);
       const body = /\/\d+$/.test(url.pathname)
         ? song(Number(url.pathname.split('/').at(-1)))
@@ -72,8 +74,27 @@ try {
     }) });
   });
   await page.goto(new URL('sound-map?seedSongId=7', baseUrl), { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('layout') === 'years');
+  await page.waitForSelector('[data-testid="sound-map-scale"] [data-year]');
+  const yearPlays = await page.evaluate(() => {
+    const at = id => {
+      const [x, y] = document.querySelector(`[data-song-id="${id}"]`).getAttribute('transform').match(/-?[\d.]+(?:e-?\d+)?/g).map(Number);
+      return { x, y };
+    };
+    return { older: at(7), newer: at(12), dots: document.querySelectorAll('[data-testid="sound-map-canvas"] g[role="button"]').length,
+      unknown: Boolean(document.querySelector('[data-song-id="8"]')),
+      rows: document.querySelectorAll('section[aria-labelledby="sound-map-nearby-heading"] li').length,
+      plays: document.querySelectorAll('[data-testid="sound-map-scale"] [data-plays]').length };
+  });
+  assert.ok(yearPlays.newer.x > yearPlays.older.x, 'a newer song stands further right');
+  assert.ok(yearPlays.newer.y < yearPlays.older.y, 'a more played song stands higher');
+  assert.ok(yearPlays.plays > 0, 'the play-count scale is labelled');
+  assert.equal(yearPlays.dots, 20, 'a song without plays is not drawn');
+  assert.equal(yearPlays.unknown, false);
+  assert.equal(yearPlays.rows, 20, 'and it stays in the nearby list');
+  assert.equal(await page.$('[data-testid="sound-map-axis-x"]'), null, 'year × plays has no feature axes');
+  await page.click('[data-testid="sound-map-layout"] [data-layout="features"]');
   await page.waitForFunction(() => new URL(location.href).searchParams.get('layout') === 'features');
-  await page.waitForSelector('[data-testid="sound-map-canvas"] g[role="button"]');
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '軸を適用' && !button.disabled));
   async function button(label) {
     await page.waitForFunction(label => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === label), {}, label);
@@ -141,7 +162,7 @@ try {
   await page.setViewport({ width: 390, height: 844 });
   await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
   legacyApi = true;
-  await page.goto(new URL('sound-map?seedSongId=7', baseUrl), { waitUntil: 'domcontentloaded' });
+  await page.goto(new URL('sound-map?seedSongId=7&layout=features', baseUrl), { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => new URL(location.href).searchParams.get('layout') === 'pca');
   await page.waitForSelector('[data-testid="sound-map-canvas"] g[role="button"]');
   assert.equal(await page.$('[data-testid="sound-map-axis-x"]'), null, 'Legacy PCA must not be labelled as feature axes');

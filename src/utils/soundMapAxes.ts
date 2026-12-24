@@ -1,5 +1,15 @@
 export const SOUND_MAP_DIMENSIONS = 1024;
 
+/** How the single-song map places its dots: year × plays, the automatic projection, or two audio features. */
+export type SoundMapLayout = 'years' | 'pca' | 'features';
+
+/** A fresh URL opens year × plays. A URL shared before `layout` existed (map version only) keeps the projection. */
+export function readSoundMapLayout(params: URLSearchParams): SoundMapLayout {
+  const layout = params.get('layout');
+  if (layout === 'years' || layout === 'features') return layout;
+  return layout === null && !params.get('mapVersion') ? 'years' : 'pca';
+}
+
 export function readSoundMapAxes(params: URLSearchParams): [number, number] {
   const read = (key: string, fallback: number) => {
     const text = params.get(key);
@@ -22,9 +32,14 @@ export function randomSoundMapAxes(current: [number, number], random = Math.rand
   return [x, y];
 }
 
-export function changeSoundMapAxes(params: URLSearchParams, axes: [number, number] | null): URLSearchParams {
+/** Switches to two features, or (without axes) to another layout; the zoom and selection start over. */
+export function changeSoundMapAxes(
+  params: URLSearchParams,
+  axes: [number, number] | null,
+  layout: Exclude<SoundMapLayout, 'features'> = 'pca',
+): URLSearchParams {
   const next = new URLSearchParams(params);
-  next.set('layout', axes ? 'features' : 'pca');
+  next.set('layout', axes ? 'features' : layout);
   if (axes) {
     next.set('axisX', String(axes[0]));
     next.set('axisY', String(axes[1]));

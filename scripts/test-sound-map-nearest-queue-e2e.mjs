@@ -8,6 +8,8 @@ import { offlineBrowserArgs } from './e2e-offline-browser.mjs';
 
 const baseUrl = new URL(process.argv[2] || 'http://127.0.0.1:4173/diva-player/');
 const ORIGIN = 950000;
+/** The API's nearest song: the origin again, from an album. It is on the map but not in the list or the queue. */
+const OTHER_VERSION = ORIGIN - 10;
 const neighborIds = count => Array.from({ length: count }, (_, index) => ORIGIN + 1 + index);
 
 function songFixture(id) {
@@ -119,7 +121,7 @@ try {
       await respondJson(request, {
         mapVersion: 'nearest-v1', generatedAt: '2026-11-01T00:00:00Z', method: 'pca', coordinateCount: 70000,
         state: 'ready', origin: point(ORIGIN, null),
-        items: [point(ORIGIN, null), ...neighborIds(limit).map((id, index) => point(id, .99 - index / 1000))],
+        items: [point(ORIGIN, null), { ...point(OTHER_VERSION, .999), name: `近い順 ${ORIGIN}` }, ...neighborIds(limit).map((id, index) => point(id, .99 - index / 1000))],
         axes: null,
       });
     } else if (path === '/backend-api/api/songs/batch' || path === '/backend-api/api/songs/details') {
@@ -145,6 +147,7 @@ try {
     .some(button => button.textContent?.trim() === 'すべて再生'), { timeout: 60_000 });
   const listed = await page.$$eval('section[aria-labelledby="sound-map-nearby-heading"] li', rows => rows.length);
   assert.equal(listed, 20, 'the list shows its first 20 rows before 「もっと見る」');
+  assert.ok(await page.$(`[data-song-id="${OTHER_VERSION}"]`), 'another version of the starting song stays on the map');
   await page.evaluate(() => {
     const button = [...document.querySelectorAll('section[aria-labelledby="sound-map-nearby-heading"] button')]
       .find(item => item.textContent?.trim() === 'すべて再生');
