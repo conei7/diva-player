@@ -168,7 +168,7 @@ export function getProducerIds(song: Song): number[] {
     .filter((id): id is number => id !== undefined);
 }
 
-function getTasteTagKeys(song: Song): string[] {
+export function getTasteTagKeys(song: Song): string[] {
   return [...new Set((song.tags ?? [])
     .map(item => item.tag?.name.normalize('NFKC').trim().toLocaleLowerCase('ja-JP'))
     .filter((name): name is string => Boolean(name)))]

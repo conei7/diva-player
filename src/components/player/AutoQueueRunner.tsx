@@ -1,3 +1,4 @@
+import { useMixReorder } from '../../hooks/useMixReorder';
 import { useAutoQueue } from '../../hooks/useAutoQueue';
 import { usePlayerStore } from '../../stores/playerStore';
 import { useHistoryStore } from '../../stores/historyStore';
@@ -27,6 +28,7 @@ export default function AutoQueueRunner() {
   const implicitFeedback = useImplicitFeedbackStore(s => s.feedback);
   const autoPlaySession = useAutoPlaySessionStore(s => s.session);
 
+  useMixReorder();
   useAutoQueue({
     currentSong: queueRestoring || !playlistsHydrated ? null : currentSong,
     playbackSequence,
