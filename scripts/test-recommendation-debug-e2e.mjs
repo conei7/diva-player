@@ -46,9 +46,9 @@ async function main() {
     console.log(`PASS recommendation debug home (${dialog.rows} trace rows)`);
 
     await page.goto(new URL('watch?v=1501', baseUrl).toString(), { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('button', { timeout: TIMEOUT_MS });
-    const preserved = await page.evaluate(() => [...document.querySelectorAll('button')]
-      .some(button => button.textContent?.includes('推薦デバッグ')));
+    // The button is loaded after the page's first buttons.
+    const preserved = await page.waitForFunction(() => [...document.querySelectorAll('button')]
+      .some(button => button.textContent?.includes('推薦デバッグ')), { timeout: 20_000 }).then(() => true, () => false);
     assert(preserved, 'Debug mode was not preserved when navigating to the watch page.');
     console.log('PASS recommendation debug watch navigation');
   } finally {
