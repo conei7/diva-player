@@ -97,23 +97,27 @@ export default function MusicSongRow({
         </SquareArt>
 
         {/* Narrow: the badges follow the title. Wide: they stand in a column of their own. */}
-        <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,max-content)_minmax(min-content,1fr)] items-center gap-x-2 @min-[34rem]:grid-cols-[minmax(0,1fr)_auto]">
-          <h3 className={cx('m-0 min-w-0 truncate text-[15px] font-medium leading-[22px]', active ? 'text-brand' : 'text-yt-text')}>
-            <Link
-              to={to}
-              onClick={onClick}
-              onAuxClick={onAuxClick}
-              aria-current={active ? 'true' : undefined}
-              title={typeof title === 'string' ? title : undefined}
-              className="text-inherit no-underline after:absolute after:inset-0 after:rounded-[4px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-yt-focus"
-            >
-              {title}
-            </Link>
-          </h3>
-          <div className={cx('col-start-2 row-start-1 flex items-center gap-1 whitespace-nowrap text-xs leading-[18px] text-yt-text-secondary @min-[34rem]:row-span-2', clickThrough)}>
-            {badges}
+        <div className="min-w-0 flex-1 items-center gap-x-2 @min-[34rem]:grid @min-[34rem]:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 items-center gap-2 @min-[34rem]:contents">
+            <h3 className={cx('m-0 min-w-0 truncate text-[15px] font-medium leading-[22px]', active ? 'text-brand' : 'text-yt-text')}>
+              <Link
+                to={to}
+                onClick={onClick}
+                onAuxClick={onAuxClick}
+                aria-current={active ? 'true' : undefined}
+                title={typeof title === 'string' ? title : undefined}
+                className="text-inherit no-underline after:absolute after:inset-0 after:rounded-[4px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-yt-focus"
+              >
+                {title}
+              </Link>
+            </h3>
+            {badges && (
+              <div className={cx('flex max-w-1/2 shrink-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-yt-text-secondary @min-[34rem]:col-start-2 @min-[34rem]:row-span-2 @min-[34rem]:row-start-1 @min-[34rem]:max-w-none', clickThrough)}>
+                {badges}
+              </div>
+            )}
           </div>
-          <div className="col-span-2 row-start-2 flex min-w-0 items-center gap-2.5 text-[13px] leading-[18px] text-yt-text-secondary @min-[34rem]:col-span-1">
+          <div className="flex min-w-0 items-center gap-2.5 text-[13px] leading-[18px] text-yt-text-secondary @min-[34rem]:col-start-1 @min-[34rem]:row-start-2">
             <span className="min-w-0 truncate">{formatArtistLine(song, { withVocalists: true })}</span>
             {narrowNote && <span className="shrink-0 text-xs leading-[18px] @min-[34rem]:hidden">{narrowNote}</span>}
           </div>

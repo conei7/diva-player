@@ -32,6 +32,8 @@ function render({ musicLayout, contentWidth, queries }: { musicLayout: boolean; 
     // The list is still loading here: its placeholder rows have the rows' thumbnail width.
     largeRows: html.includes('w-[246px]'),
     mediumRows: html.includes('w-[168px]'),
+    // Music layout: the short rows with square artwork, whatever the width.
+    shortRows: html.includes('size-11'),
   };
 }
 
@@ -42,16 +44,16 @@ afterEach(() => {
 describe('HistoryPage layout', () => {
   it('keeps md rows beside the column in a 1024-1279px standard window, although 1080px would fit lg rows', () => {
     expect(render({ musicLayout: false, contentWidth: 1080, queries: [WIDE] }))
-      .toEqual({ rail: true, headerMenu: false, largeRows: false, mediumRows: true });
+      .toEqual({ rail: true, headerMenu: false, largeRows: false, mediumRows: true, shortRows: false });
     expect(render({ musicLayout: false, contentWidth: 1160, queries: [WIDE, XL] }))
-      .toEqual({ rail: true, headerMenu: false, largeRows: true, mediumRows: false });
+      .toEqual({ rail: true, headerMenu: false, largeRows: true, mediumRows: false, shortRows: false });
   });
 
   it('follows the measured width in the music layout', () => {
     // 1440px window, library with names + 再生中 panel
     expect(render({ musicLayout: true, contentWidth: 734, queries: [WIDE, XL] }))
-      .toEqual({ rail: false, headerMenu: true, largeRows: true, mediumRows: false });
+      .toEqual({ rail: false, headerMenu: true, largeRows: false, mediumRows: false, shortRows: true });
     expect(render({ musicLayout: true, contentWidth: 1088, queries: [WIDE, XL] }))
-      .toEqual({ rail: true, headerMenu: false, largeRows: true, mediumRows: false });
+      .toEqual({ rail: true, headerMenu: false, largeRows: false, mediumRows: false, shortRows: true });
   });
 });
