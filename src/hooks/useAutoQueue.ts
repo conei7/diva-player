@@ -147,7 +147,7 @@ function buildRecommendationMetadata(
       : '履歴・評価をもとにした既知のおすすめ';
     return {
       songId: song.id,
-      strategyVersion: 'continuous-root-near-v5',
+      strategyVersion: 'continuous-root-near-v6',
       reasonCode,
       reasonText,
       seedSongIds,
