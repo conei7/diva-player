@@ -24,7 +24,7 @@ import {
   watchUnavailableDocumentTitle,
 } from './utils/documentTitle';
 import { shouldRecordPlayback } from './utils/playbackHistory';
-import { isWatchPath, MUSIC_ANALYSIS_PATH } from './utils/routes';
+import { isWatchPath } from './utils/routes';
 import { useLanguageStore } from './stores/languageStore';
 import { loadRoute } from './routes/routeLoaders';
 import type { WatchPageDocumentTitleState } from './pages/WatchPage';
@@ -42,7 +42,6 @@ const PAGE_TITLE_NAV_IDS: Readonly<Record<string, NavId>> = {
   '/chorus-highlights': 'chorus',
   '/knowledge-map': 'knowledgeMap',
   '/sound-map': 'soundMap',
-  [MUSIC_ANALYSIS_PATH]: 'charts',
   '/settings/hidden-songs': 'hiddenSongs',
 };
 
@@ -59,7 +58,6 @@ const HiddenSongsPage = lazy(() => loadRoute('hiddenSongs'));
 const ChorusHighlightsPage = lazy(() => loadRoute('chorusHighlights'));
 const KnowledgeMapPage = lazy(() => loadRoute('knowledgeMap'));
 const SoundMapPage = lazy(() => loadRoute('soundMap'));
-const MusicAnalysisPage = lazy(() => loadRoute('charts'));
 // Not needed for the first paint: loaded right after it, outside the initial JavaScript (§1-12).
 const AutoQueueRunner = lazy(() => import('./components/player/AutoQueueRunner'));
 const MediaSession = lazy(() => import('./components/player/MediaSession'));
@@ -307,7 +305,6 @@ function AppContent() {
           <Route path="/chorus-highlights" element={<ChorusHighlightsPage />} />
           <Route path="/knowledge-map" element={<KnowledgeMapPage />} />
           <Route path="/sound-map" element={<SoundMapPage />} />
-          <Route path={MUSIC_ANALYSIS_PATH} element={<MusicAnalysisPage />} />
           <Route path="/settings/hidden-songs" element={<HiddenSongsPage />} />
           {/* 旧ルートの互換性 */}
           <Route path="/playing" element={<LegacyPlayingRedirect />} />

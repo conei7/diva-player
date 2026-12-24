@@ -28,7 +28,6 @@ export function useNavLabels(): { full: Record<NavId, string>; short: Partial<Re
       ratings: t('評価した曲'),
       reports: t('レポート'),
       soundMap: t('曲調マップ'),
-      charts: t('コード・メロディ'),
       knowledgeMap: t('網羅率'),
       hiddenSongs: t('表示しない曲'),
     },
