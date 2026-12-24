@@ -13,6 +13,7 @@ import { CheckBoxIcon, CheckBoxOutlineIcon } from './icons';
 import { SONG_ROW_LAYOUT } from './listLayout';
 import { cx } from './overlay';
 import type { SongRowSize } from './listLayout';
+import { useMusicShell } from '../../hooks/useMusicLayout';
 import { useNow } from '../../hooks/useNow';
 
 export type { SongRowSize } from './listLayout';
@@ -35,6 +36,11 @@ export interface SongListRowProps {
    * Links and buttons inside meta / badges stay clickable (they sit above the row link).
    */
   meta?: ReactNode[];
+  /**
+   * Music layout only: what this list is about, when the row's own columns don't say it (played at,
+   * similarity…). `meta` is not used there.
+   */
+  note?: ReactNode;
   /** e.g. 「非表示中」「サビ 1:16〜」「★4」. */
   badges?: ReactNode;
   /** ⋮ (SongActionsMenu) or a pill. Rendered outside the link. */
@@ -77,6 +83,7 @@ export default function SongListRow({
   leading,
   title,
   meta,
+  note,
   badges,
   trailing,
   thumbnailOverlay,
@@ -93,6 +100,7 @@ export default function SongListRow({
   const t = useTranslateSourceText();
   const language = useLanguageStore(state => state.language);
   const now = useNow();
+  const musicShell = useMusicShell();
   const layout = SONG_ROW_LAYOUT[size];
   const to = href ?? watchPath(song.id, { autoplay: false });
   const highlighted = active || (selectionMode && selected);
@@ -149,6 +157,31 @@ export default function SongListRow({
       {thumbnailOverlay}
     </div>
   ) : null;
+
+  if (musicShell) {
+    return (
+      <musicShell.MusicSongRow
+        song={song}
+        title={title ?? song.name}
+        to={to}
+        onClick={handleClick}
+        onAuxClick={handleAuxClick}
+        leading={leadingNode}
+        note={note}
+        badges={badges}
+        overlay={overlayNode}
+        trailing={trailing}
+        active={active}
+        highlighted={highlighted}
+        selecting={selectionMode}
+        selected={selected}
+        clickThrough={CLICK_THROUGH}
+        className={className}
+        testId={testId}
+        rowRef={ref}
+      />
+    );
+  }
 
   return (
     <div

@@ -1,4 +1,5 @@
 import { SONG_ROW_LAYOUT } from './listLayout';
+import { useIsMusicLayout } from '../../hooks/useMusicLayout';
 import { cx } from './overlay';
 import type { SongRowSize } from './listLayout';
 
@@ -25,7 +26,16 @@ export interface SkeletonListRowProps {
 
 /** Placeholder with the same height as a SongListRow of the given size. */
 export function SkeletonListRow({ size = 'md' }: SkeletonListRowProps) {
+  const music = useIsMusicLayout();
   const layout = SONG_ROW_LAYOUT[size];
+  if (music) {
+    return (
+      <div aria-hidden="true" className="flex h-14 items-center gap-3 px-2 max-sm:h-16">
+        <div className="skeleton size-11 shrink-0 rounded-[4px] max-sm:size-[52px]" />
+        <div className="min-w-0 flex-1 space-y-2"><div className="skeleton h-3.5 w-2/5 rounded-badge" /><div className="skeleton h-3 w-1/4 rounded-badge" /></div>
+      </div>
+    );
+  }
   const lineHeight = layout.large ? 'h-[18px]' : 'h-3.5';
 
   return (

@@ -38,6 +38,15 @@ const songs = [
 ];
 const homeSongs = Array.from({ length: 24 }, (_, index) => song(971000 + index, `Shelf song ${index + 1}`, `shelfsong${String(index).padStart(2, '0')}`));
 const allSongs = [...songs, ...homeSongs];
+// Search results with every part of a song row filled: long and short titles, a type tag, both counts.
+const LONG_ROWS_QUERY = 'longrows';
+const longRowSongs = ['千本桜', 'アコースティックギターのための長い曲名のバージョン', 'Piano Ballad ver.', 'Q'].map((name, index) => ({
+  ...song(972000 + index, name, `longrowsng${index}`),
+  songType: index % 2 === 0 ? 'Remix' : 'Cover',
+  artistString: '長い名前のプロデューサーと仲間たち feat. 初音ミク V4X (Original), 鏡音リン V4X (Power)',
+  nicoViews: 13_900_000,
+  youtubeViews: 46_200_000,
+}));
 const playlistId = 'music-e2e-playlist';
 const pageErrors = [];
 // The cases of short windows (runCase) run to the end and report every failure together.
@@ -172,6 +181,10 @@ async function preparePage(context, { layout, viewport, playing = true, failMusi
     } else if (path.endsWith('/api/songs/views')) {
       const ids = (url.searchParams.get('ids') ?? '').split(',').filter(Boolean);
       response = json(Object.fromEntries(ids.map(id => [id, { youtubeViews: 1234, nicoViews: 0 }])));
+    } else if (path.endsWith('/api/artists')) {
+      response = json({ items: [], totalCount: 0 });
+    } else if (path.includes('/api/songs/search') && url.searchParams.get('query') === LONG_ROWS_QUERY) {
+      response = json({ items: longRowSongs, totalCount: longRowSongs.length });
     } else if (path.includes('/api/songs/trending') || path.includes('/api/songs/search')) {
       response = json({ items: homeSongs, totalCount: homeSongs.length });
     } else if (path.includes('/api/songs/batch')) {
@@ -700,6 +713,25 @@ try {
     await page.waitForFunction(() => window.__yt.getPlayerState() === 1);
     await assertNoHorizontalOverflow(page, `phone at ${viewport.width}px`);
     console.log(`PASS ${viewport.width}×${viewport.height}: video ${Math.round(card.width)}×${Math.round(card.height)}, mini bar and bottom nav`);
+
+    // Song lists: short rows whose title, counts and ⋮ all stay inside the row.
+    await open(page, `?q=${LONG_ROWS_QUERY}`);
+    await page.waitForSelector('main [data-music-song-row] h3', { timeout: 15_000 });
+    const rows = await page.evaluate(() => [...document.querySelectorAll('main [data-music-song-row]')].map(row => {
+      const box = row.getBoundingClientRect();
+      return {
+        height: box.height,
+        title: row.querySelector('h3').clientWidth,
+        fullTitle: row.querySelector('h3').scrollWidth,
+        outside: [...row.querySelectorAll('h3, span, button')]
+          .filter(item => !item.parentElement.closest('.truncate, .overflow-hidden'))
+          .some(item => item.getBoundingClientRect().right > box.right + 0.5),
+      };
+    }));
+    if (rows.length !== longRowSongs.length || rows.some(row => row.height > 72 || row.title < Math.min(row.fullTitle, 60) || row.outside)) {
+      throw new Error(`A song row of a phone list is cut off or too tall at ${viewport.width}px: ${JSON.stringify(rows.slice(0, 6))}`);
+    }
+    console.log(`PASS ${viewport.width}px search: ${rows.length} short song rows with nothing cut off`);
     await context.close();
   }
 
@@ -1044,7 +1076,7 @@ async function checkHistoryWidthChanges() {
       database.close();
     }, homeSongs.slice(0, 12).map(item => item.id));
     await open(page, 'history');
-    await page.waitForFunction(() => document.querySelector('main [class*="w-[246px]"], main [class*="w-[168px]"]')
+    await page.waitForFunction(() => document.querySelector('main [data-music-song-row]')
       && !document.querySelector('main [aria-busy="true"]'), { timeout: 20_000 });
     await wait(500);
   }
@@ -1080,7 +1112,7 @@ async function checkHistoryWidthChanges() {
         frames.push({
           width: Math.round((content?.getBoundingClientRect().width ?? 0) * 10) / 10,
           rail: Boolean(document.querySelector('main [data-testid="history-actions"]')),
-          rows: document.querySelector('main [class*="w-[246px]"]') ? 'lg' : document.querySelector('main [class*="w-[168px]"]') ? 'md' : null,
+          rows: document.querySelector('main [data-music-song-row]') ? 'music' : document.querySelector('main [class*="w-[246px]"]') ? 'lg' : document.querySelector('main [class*="w-[168px]"]') ? 'md' : null,
         });
       };
       const frame = () => {

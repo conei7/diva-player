@@ -102,6 +102,7 @@ function ReleaseFeed({ producers, settings }: { producers: FavoriteProducer[]; s
       {visible.map(song => (
         <SongListRow key={song.id} song={song} size={rowSize} data-testid="followed-release-row"
           meta={mobile ? [formatArtistLine(song), formatSongRelativeDate(song, now, language)] : undefined}
+          note={formatSongRelativeDate(song, now, language)}
           active={song.id === playingId} onActivate={() => navigate(watchPath(song.id))}
           badges={isUncheckedRelease(song, producers, now) ? <RowBadge>{t('未確認')}</RowBadge> : undefined}
           trailing={<SongActionsMenu song={song} />} />

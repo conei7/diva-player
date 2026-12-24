@@ -4,3 +4,4 @@
  */
 export { default as MusicLibrary } from './MusicLibrary';
 export { default as MusicDock } from './MusicDock';
+export { default as MusicSongRow } from './MusicSongRow';

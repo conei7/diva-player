@@ -36,6 +36,7 @@ import { MetaTag, SongArtistLine } from './SongCardBadges';
 import { getSongProducerLinks, useSongTypeTagLabel } from './songCardMeta';
 import { useAppliedFilterItems } from './appliedFilters';
 import { useNow } from '../../hooks/useNow';
+import { useIsMusicLayout } from '../../hooks/useMusicLayout';
 
 export interface UrlArtist {
   id: number;
@@ -101,6 +102,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
   })));
   const appliedItems = useAppliedFilterItems();
   const isMobile = useMediaQuery(MOBILE_MEDIA_QUERY);
+  const musicLayout = useIsMusicLayout();
   const isWide = useMediaQuery('(min-width: 1280px)');
   const isMedium = useMediaQuery('(min-width: 768px)');
   const rowSize: SongRowSize = isWide ? 'xl' : isMedium ? 'lg' : 'md';
@@ -216,7 +218,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
       )}
 
       <div className={showProducerHeader ? 'mt-4' : 'mt-2'}>
-        {showError && songs.length === 0 ? null : isMobile ? (
+        {showError && songs.length === 0 ? null : isMobile && !musicLayout ? (
           <VideoGrid songs={songs} loading={loading} visibilityIntent="search" emptyState={emptyState} />
         ) : (
           <SearchResultList songs={songs} loading={loading} size={rowSize} emptyState={emptyState} />

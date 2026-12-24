@@ -131,6 +131,7 @@ export default function HiddenSongsPage() {
               meta={[
                 `${formatArtistLine(record.song)} · ${hiddenText(record.hiddenAt)}`,
               ]}
+              note={hiddenText(record.hiddenAt)}
               trailing={(
                 <Button
                   ref={element => {

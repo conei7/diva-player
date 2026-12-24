@@ -655,7 +655,7 @@ export default function WatchPage({ onDocumentTitleStateChange }: WatchPageProps
             recommendationReasons={activeTab === 'recommended' ? currentTab.reasons : undefined}
             exposureSurface={activeTab === 'producer' ? 'watch-producer' : activeTab === 'related' ? 'watch-related' : activeTab === 'recommended' ? 'watch-recommended' : 'watch-deep'}
             empty={empty}
-            cards={isMobile}
+            cards={isMobile && !isMusicLayout}
             rowSize={isDesktop ? 'fluid' : 'md'}
           />
         ) : (
