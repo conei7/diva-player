@@ -4,7 +4,14 @@ import {
   type DetailedRerankResult,
   type RecommendationRerankOptions,
 } from './recommendationReranking';
-import { getProducerIds, type HistoryLikeEntry, type QueueScoringOptions } from './recommendationScoring';
+import { buildListeningOutcomeProfile, mixOutcomeAdjustment } from './listeningOutcomes';
+import {
+  getPlaylistSongs,
+  getProducerIds,
+  type HistoryLikeEntry,
+  type ImplicitSongFeedbackLike,
+  type QueueScoringOptions,
+} from './recommendationScoring';
 
 /** A liked song the taste profile offers as a seed (see services/userTasteProfile). */
 export interface MixTasteSeed {
@@ -143,7 +150,8 @@ export interface MixCandidatePools {
 /**
  * The continuous mix's ranking: closeness to the root first, liking second, recent plays rest.
  * Songs skipped or removed in this mix stay out of it whatever their stars, and their producers
- * are lowered a little.
+ * are lowered a little. Songs like the ones this listener finishes move up, and songs like the ones
+ * they skip move down.
  */
 export function rerankMixCandidates(
   pools: MixCandidatePools,
@@ -154,6 +162,11 @@ export function rerankMixCandidates(
     ...pools.rootVector,
     ...pools.rootProducer,
   ]);
+  const outcomes = buildListeningOutcomeProfile(
+    [...options.historyEntries.map(entry => entry.song), ...getPlaylistSongs(options.playlists)],
+    options.implicitFeedback,
+    now,
+  );
   const known = [...nearKnown, ...(pools.rediscovery ? [pools.rediscovery] : [])];
   return rerankRecommendationCandidatesDetailed({
     known,
@@ -165,6 +178,7 @@ export function rerankMixCandidates(
     excludeIds: new Set([...(options.excludeIds ?? []), ...rejections.map(rejection => rejection.songId)]),
     preferenceCap: MIX_PREFERENCE_CAP,
     scoring: MIX_SCORING,
+    outcomeAdjustment: song => mixOutcomeAdjustment(song, outcomes),
     sourceWeights: MIX_SOURCE_WEIGHTS,
     fatiguePenalties: buildListeningFatiguePenalties(options.historyEntries, now),
     rejectedProducerPenalties: buildRejectedProducerPenalties(
@@ -172,4 +186,53 @@ export function rerankMixCandidates(
       rejections,
     ),
   });
+}
+
+/** One place in the queue is worth this much when a skip reorders it. */
+const QUEUE_PLACE_VALUE = 0.01;
+
+export interface MixReorderInput {
+  /** The songs the mix has queued after the current one, in order. */
+  upcoming: Song[];
+  rejection: MixRejection;
+  /** The song the mix started from: other songs by its producer keep their places. */
+  rootSeed?: Song | null;
+  /** Every song whose details are known; the skipped one should be among them. */
+  heardSongs: Song[];
+  /** The record with this skip already counted. */
+  implicitFeedback: Record<string, ImplicitSongFeedbackLike>;
+}
+
+/**
+ * The mix queues about 40 songs ahead, so a skip has to change the songs already waiting. Songs
+ * like the skipped one (same producer, singer or tags) move back by how much the skip lowered
+ * them; the rest keep their order. One skip does not push back the producer the mix was started
+ * for. Returns the same array when nothing moves.
+ */
+export function reorderMixAfterRejection(
+  { upcoming, rejection, rootSeed = null, heardSongs, implicitFeedback }: MixReorderInput,
+  now = Date.now(),
+): Song[] {
+  const key = String(rejection.songId);
+  const feedback = implicitFeedback[key];
+  const before = { ...implicitFeedback };
+  if (feedback) {
+    before[key] = feedback.skipCount > 0
+      ? { ...feedback, skipCount: feedback.skipCount - 1 }
+      : { ...feedback, removeCount: Math.max(0, feedback.removeCount - 1) };
+  }
+  const oldProfile = buildListeningOutcomeProfile(heardSongs, before, now);
+  const newProfile = buildListeningOutcomeProfile(heardSongs, implicitFeedback, now);
+  const producerIds = new Set(rejection.producerIds);
+  const rootProducerIds = new Set(rootSeed ? getProducerIds(rootSeed) : []);
+  const places = new Map(upcoming.map((song, index) => {
+    const songProducerIds = getProducerIds(song);
+    if (songProducerIds.some(id => rootProducerIds.has(id))) return [song.id, index] as const;
+    const sameProducer = songProducerIds.some(id => producerIds.has(id));
+    const lowered = Math.max(0, mixOutcomeAdjustment(song, oldProfile) - mixOutcomeAdjustment(song, newProfile))
+      + (sameProducer ? MIX_REJECTED_PRODUCER_PENALTY : 0);
+    return [song.id, index + lowered / QUEUE_PLACE_VALUE] as const;
+  }));
+  const reordered = [...upcoming].sort((a, b) => places.get(a.id)! - places.get(b.id)!);
+  return reordered.some((song, index) => song.id !== upcoming[index].id) ? reordered : upcoming;
 }

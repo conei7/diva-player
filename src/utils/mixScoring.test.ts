@@ -210,5 +210,19 @@ describe('continuous mix ranking', () => {
     expect(selectKnownSongsNearRoot([unrelated, sameProducer, neighbour, closer, root], root, [closer, song(9, 702), neighbour])
       .map(item => item.id)).toEqual([5, 2, 3]);
   });
-});
 
+  it('moves songs like the ones this listener skips behind equally close ones', () => {
+    const root = song(5000, 500);
+    const heard = Array.from({ length: 24 }, (_, i) => song(100 + i, i % 2 ? 501 : 502));
+    const neighbours = Array.from({ length: 12 }, (_, i) => song(6000 + i, i % 2 ? 501 : 502));
+    const feedback = (likes: number) => Object.fromEntries(heard.map((item, i) => [item.id, i % 2 === likes
+      ? { skipCount: 0, removeCount: 0, completeCount: 1, autoCompleteCount: 1 }
+      : { skipCount: 1, removeCount: 0, completeCount: 0 }]));
+    const firstFour = (likes: number) => rerankMixCandidates({ known: [], hybrid: neighbours, rootVector: [], rootProducer: [] }, {
+      total: 12, rootSeed: root, historyEntries: heard.map(item => ({ song: item, playedAt: NOW - 30 * DAY })),
+      playlists: [], ratings: {}, implicitFeedback: feedback(likes),
+    }, NOW).ranked.slice(0, 4).filter(item => item.song.artists?.some(artist => artist.artist?.id === (likes ? 501 : 502))).length;
+    expect(firstFour(1)).toBeGreaterThanOrEqual(3);
+    expect(firstFour(0)).toBeGreaterThanOrEqual(3);
+  });
+});
