@@ -27,6 +27,25 @@ export const WATCH_LATER_ID = 'watch-later';
 /** Legacy generated-playlist ID, retained only to remove old ephemeral data. */
 export const LEGACY_DIG_PLAYLIST_ID = 'dig-playlist';
 
+/** 「後で聴く」と、以前の復元で増えたその写し。 */
+export const isWatchLater = (p: Playlist) => p.id === WATCH_LATER_ID || (p.isPinned === true && p.name === '後で聴く');
+
+/** 以前の復元で増えた「後で聴く」（ID が違い、削除できない）を、曲を落とさず本来のリストへまとめる。 */
+export function foldWatchLater(playlists: Playlist[]): Playlist[] {
+  const lists = playlists.filter(isWatchLater);
+  const main = lists.find(p => p.id === WATCH_LATER_ID);
+  if (!main || lists.length < 2) return playlists;
+  const seen = new Set(main.songs.map(song => song.id));
+  const added = lists.flatMap(p => p === main ? [] : p.songs).filter(song => !seen.has(song.id) && seen.add(song.id));
+  const merged = added.length === 0 ? main : {
+    ...main,
+    songs: [...main.songs, ...added],
+    coverArtUrl: main.coverArtUrl ?? added[0].thumbUrl,
+    updatedAt: Date.now(),
+  };
+  return playlists.flatMap(p => p === main ? [merged] : lists.includes(p) ? [] : [p]);
+}
+
 // ─── 追加結果 ───────────────────────────────────────────────────────────────
 export interface AddSongResult {
   success: boolean;
@@ -250,11 +269,11 @@ export const usePlaylistStore = create<AsyncPlaylistState>((set, readState) => {
     const folders = typeof indexedDB !== 'undefined' ? get().folders : storage.get<PlaylistFolder[]>(FOLDERS_KEY) ?? [];
     // 「後で聴く」がなければ作成
     const hasWL = stored.some(p => p.id === WATCH_LATER_ID);
-    const playlists = hasWL ? stored : [
+    const playlists = foldWatchLater(hasWL ? stored : [
       { id: WATCH_LATER_ID, name: '後で聴く', songs: [], isPinned: true, createdAt: Date.now(), updatedAt: Date.now() },
       ...stored,
-    ];
-    if (!hasWL || hadLegacyDigPlaylist) commit(playlists, folders);
+    ]);
+    if (!hasWL || hadLegacyDigPlaylist || playlists.length !== stored.length) commit(playlists, folders);
     else {
       rememberPublishedStorage();
       set({ playlists, folders });

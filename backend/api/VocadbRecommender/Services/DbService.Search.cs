@@ -516,6 +516,9 @@ public partial class DbService
             _ => "favorited_times"
         };
         string orderDir = (order.ToLower() == "asc") ? "ASC" : "DESC";
+        // 同じ値の曲の順番がページごとに変わると、続きの読み込みで曲が重複・欠落する。
+        // idで順番を固定する（先頭の列は検索用indexの定義のままなので、indexの順に読める）。
+        string orderByClause = $"ORDER BY {orderBy} {orderDir} NULLS LAST, id DESC";
 
         // --- 3. Total Count (フィルターなしは推定値で高速化) ---
         var countStopwatch = Stopwatch.StartNew();
@@ -569,7 +572,7 @@ public partial class DbService
         // --- 4. データ取得 (行単位で読み取り、C#側でJSON配列構築) ---
         var dataStopwatch = Stopwatch.StartNew();
         string dataSql = request.CompactCards
-            ? $@"SELECT id FROM songs {whereClause} ORDER BY {orderBy} {orderDir} NULLS LAST OFFSET ${paramIndex} LIMIT ${paramIndex + 1}"
+            ? $@"SELECT id FROM songs {whereClause} {orderByClause} OFFSET ${paramIndex} LIMIT ${paramIndex + 1}"
             : $@"
             SELECT (raw_json - 'lyrics') || jsonb_strip_nulls(jsonb_build_object(
                 'youtubeViews', youtube_views,
@@ -601,7 +604,7 @@ public partial class DbService
             ))
             FROM songs
             {whereClause}
-            ORDER BY {orderBy} {orderDir} NULLS LAST
+            {orderByClause}
             OFFSET ${paramIndex} LIMIT ${paramIndex + 1}";
 
         await using var dataCmd = new NpgsqlCommand(dataSql, conn);

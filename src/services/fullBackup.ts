@@ -1,13 +1,13 @@
 import type { ListeningPlayEvent } from '../stores/historyStore';
-import type { Playlist, PlaylistFolder, Song, SmartPlaylistRule } from '../types/vocadb';
-import { normalizeSmartPlaylistRule } from '../utils/smartPlaylist';
+import type { Playlist, PlaylistFolder, Song } from '../types/vocadb';
+import { isSameSmartPlaylistRule, normalizeSmartPlaylistRule } from '../utils/smartPlaylist';
 import { useHistoryStore } from '../stores/historyStore';
-import { getPlaylistDatabaseRevision, LEGACY_DIG_PLAYLIST_ID, usePlaylistStore, WATCH_LATER_ID } from '../stores/playlistStore';
+import { foldWatchLater, getPlaylistDatabaseRevision, isWatchLater, LEGACY_DIG_PLAYLIST_ID, usePlaylistStore, WATCH_LATER_ID } from '../stores/playlistStore';
 import { useRatingStore } from '../stores/ratingStore';
 import { storage } from '../utils/storage';
 import { HISTORY_STORES, openHistoryDb } from './historyDatabase';
 import { normalizeImportedEvent, playEventFingerprint } from './historyBackup';
-import { downloadJson, parseNicoPlaylistSync, parseYouTubePlaylistSync } from '../utils/playlistBackup';
+import { downloadJson, parseNicoPlaylistSync, parseSmartRule, parseYouTubePlaylistSync } from '../utils/playlistBackup';
 import {
   getGlobalFilterSettings,
   normalizeGlobalFilterSettings,
@@ -208,38 +208,17 @@ function parsePlaylist(value: unknown): Playlist | null {
   };
 }
 
-function parseSmartRule(value: unknown): SmartPlaylistRule | undefined {
-  if (!isRecord(value)) return undefined;
-  const excludedSongTypes = Array.isArray(value.excludedSongTypes)
-    ? value.excludedSongTypes.filter((item): item is SmartPlaylistRule['excludedSongTypes'][number] => typeof item === 'string' && [
-      'Original', 'Remaster', 'Remix', 'Cover', 'Arrangement', 'Instrumental', 'Mashup', 'MusicPV', 'DramaPV', 'Other', 'Unspecified',
-    ].includes(item))
-    : [];
-  if (typeof value.minYoutubeViews !== 'number' || !Number.isInteger(value.minYoutubeViews) || value.minYoutubeViews < 0) return undefined;
-  if (typeof value.minNicoViews !== 'number' || !Number.isInteger(value.minNicoViews) || value.minNicoViews < 0) return undefined;
-  const producerId = finiteInteger(value.producerId, 1);
-  return normalizeSmartPlaylistRule({
-    minYoutubeViews: value.minYoutubeViews,
-    minNicoViews: value.minNicoViews,
-    excludedSongTypes,
-    maxSongs: value.maxSongs as SmartPlaylistRule['maxSongs'],
-    sortBy: value.sortBy as SmartPlaylistRule['sortBy'],
-    producerId,
-    producerName: typeof value.producerName === 'string' ? value.producerName : undefined,
-    publishYearFrom: typeof value.publishYearFrom === 'string' ? value.publishYearFrom : undefined,
-    publishYearTo: typeof value.publishYearTo === 'string' ? value.publishYearTo : undefined,
-    lengthMinSeconds: typeof value.lengthMinSeconds === 'string' ? value.lengthMinSeconds : undefined,
-    lengthMaxSeconds: typeof value.lengthMaxSeconds === 'string' ? value.lengthMaxSeconds : undefined,
-    pvService: value.pvService as SmartPlaylistRule['pvService'],
-    audioComputed: value.audioComputed as SmartPlaylistRule['audioComputed'],
-  });
+/** 付いている評価だけを残す（以前の版は、消した評価を 0 で残していた）。 */
+function withoutClearedRatings(ratings: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(ratings).filter(([, rating]) => rating !== 0));
 }
 
-function copyRatings(value: unknown, onInvalid: () => void): Record<string, number> {
+function copyRatings(value: unknown, onInvalid: () => void, onCleared: () => void): Record<string, number> {
   if (!isRecord(value)) return {};
   const ratings: Record<string, number> = {};
   for (const [key, rating] of Object.entries(value)) {
     if (/^\d+$/.test(key) && typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5) ratings[key] = rating;
+    else if (/^\d+$/.test(key) && rating === 0) onCleared();
     else onInvalid();
   }
   return ratings;
@@ -317,7 +296,7 @@ export async function createFullBackup(): Promise<FullBackupPayload> {
   const { playlists, folders } = await readPersistedPlaylistsForBackup();
   const sections: FullBackupPayload['sections'] = {
     history: { events },
-    ratings: { ...useRatingStore.getState().ratings },
+    ratings: withoutClearedRatings(useRatingStore.getState().ratings),
     playlists: {
       folders: folders.map(folder => ({ ...folder })),
       playlists: playlists.map(playlist => ({ ...playlist, songs: playlist.songs.map(song => ({ ...song })) })),
@@ -363,7 +342,8 @@ export function parseFullBackup(data: unknown): FullBackupPreview | null {
     if (!event) invalidItems += 1;
     return event !== null;
   });
-  const ratings = copyRatings(rawRatings, () => { invalidItems += 1; });
+  let clearedRatings = 0;
+  const ratings = copyRatings(rawRatings, () => { invalidItems += 1; }, () => { clearedRatings += 1; });
   if (rawItems.length > MAX_PLAYLISTS) return null;
   const folders = rawFolders.map(parseFolder).filter((folder): folder is PlaylistFolder => {
     if (!folder) invalidItems += 1;
@@ -402,11 +382,15 @@ export function parseFullBackup(data: unknown): FullBackupPreview | null {
       invalidItems += raw.length - favoriteProducers.length;
     } else invalidItems += 1;
   }
+  // 消した評価（0）も数えて保存されたファイルは、0 を除いた件数に直してから照合する
+  const manifest = isRecord(data.manifest) && typeof data.manifest.ratingCount === 'number' && clearedRatings > 0
+    ? { ...data.manifest, ratingCount: data.manifest.ratingCount - clearedRatings }
+    : data.manifest;
   const parsed: FullBackupPayload = {
     kind: BACKUP_KIND,
     version,
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : new Date().toISOString(),
-    ...(version >= 4 && isRecord(data.manifest) ? { manifest: data.manifest as unknown as FullBackupManifest } : {}),
+    ...(version >= 4 && isRecord(manifest) ? { manifest: manifest as unknown as FullBackupManifest } : {}),
     sections: {
       history: { events },
       ratings,
@@ -424,7 +408,7 @@ export function parseFullBackup(data: unknown): FullBackupPreview | null {
   };
   const counts = getCountsFromSections(parsed.sections);
   const legacyFormat = version < 4;
-  const manifestValid = legacyFormat || manifestMatches(data.manifest, counts, version as 4 | 5 | 6 | 7 | 8);
+  const manifestValid = legacyFormat || manifestMatches(manifest, counts, version as 4 | 5 | 6 | 7 | 8);
   if (legacyFormat) validationIssues.push({ kind: 'legacy-format' });
   if (version >= 4 && !manifestValid) validationIssues.push({ kind: 'manifest-mismatch' });
   if (invalidItems > 0) validationIssues.push({ kind: 'invalid-items', count: invalidItems });
@@ -534,15 +518,47 @@ function uniqueId(existing: Set<string>, candidate: string): string {
   return next;
 }
 
+/** 曲を自動で入れ替えているリンク先（リンクしていなければ空）。 */
+function linkedSource({ youtubeSync, nicoSync }: Playlist): string {
+  if (youtubeSync?.enabled) return `youtube:${youtubeSync.playlistId}`;
+  return nicoSync?.enabled ? `${nicoSync.sourceKind}:${nicoSync.sourceId}` : '';
+}
+
+/** 名前・置き場所と中身が同じなら、同じ文字列になる。スマートとリンクの曲は自動で入れ替わるので、条件とリンク先を比べる。 */
+function playlistContentKey(playlist: Playlist): string {
+  const { name, description, folderId, smartRule, songs } = playlist;
+  return JSON.stringify([
+    name, description ?? '', folderId ?? '',
+    smartRule ? normalizeSmartPlaylistRule(smartRule) : linkedSource(playlist) || songs.map(song => song.id),
+  ]);
+}
+
+/** ID が同じ今のプレイリストに、バックアップの曲が同じ順ですべてあるか（スマートは条件、リンクはリンク先が同じか）。 */
+function containsPlaylist(current: Playlist, incoming: Playlist): boolean {
+  if (!isSameSmartPlaylistRule(current.smartRule, incoming.smartRule)) return false;
+  if (incoming.smartRule) return true;
+  const source = linkedSource(incoming);
+  if (source) return linkedSource(current) === source;
+  let matched = 0;
+  for (const song of current.songs) if (song.id === incoming.songs[matched]?.id) matched += 1;
+  return matched === incoming.songs.length;
+}
+
 function mergePlaylists(current: Playlist[], incoming: Playlist[], currentFolders: PlaylistFolder[], incomingFolders: PlaylistFolder[]): { playlists: Playlist[]; folders: PlaylistFolder[] } {
   const folderIds = new Set(currentFolders.map(folder => folder.id));
   const folders = [...currentFolders, ...incomingFolders.filter(folder => !folderIds.has(folder.id))];
   const retained = current.filter(playlist => playlist.id !== LEGACY_DIG_PLAYLIST_ID);
-  const playlistIds = new Set(retained.map(playlist => playlist.id));
-  const imported = incoming.filter(playlist => playlist.id !== LEGACY_DIG_PLAYLIST_ID).map(playlist => {
+  const retainedById = new Map(retained.map(playlist => [playlist.id, playlist]));
+  const retainedKeys = new Set(retained.map(playlistContentKey));
+  const playlistIds = new Set(retainedById.keys());
+  const imported = incoming.filter(playlist => playlist.id !== LEGACY_DIG_PLAYLIST_ID).flatMap(playlist => {
+    // 「後で聴く」は、このあと foldWatchLater で今のリストへまとめる
+    if (isWatchLater(playlist)) return [playlist];
+    const same = retainedById.get(playlist.id);
+    if ((same && containsPlaylist(same, playlist)) || retainedKeys.has(playlistContentKey(playlist))) return [];
     const id = uniqueId(playlistIds, playlist.id);
     playlistIds.add(id);
-    return { ...playlist, id };
+    return [{ ...playlist, id, isPinned: false }];
   });
   return { playlists: [...retained, ...imported], folders };
 }
@@ -571,7 +587,7 @@ export async function executeFullBackupImport(preview: FullBackupPreview, option
   }
   const currentPlaylistRevision = getPlaylistDatabaseRevision();
   let writtenPlaylistRevision: string | undefined;
-  const currentRatings = { ...useRatingStore.getState().ratings };
+  const currentRatings = withoutClearedRatings(useRatingStore.getState().ratings);
   const currentPlaylists = usePlaylistStore.getState().playlists.map(playlist => ({ ...playlist, songs: [...playlist.songs] }));
   const currentFolders = usePlaylistStore.getState().folders.map(folder => ({ ...folder }));
   const currentGlobalFilters = getGlobalFilterSettings();
@@ -606,7 +622,7 @@ export async function executeFullBackupImport(preview: FullBackupPreview, option
     const merged = options.mode === 'replace'
       ? null
       : mergePlaylists(currentPlaylists, incoming.playlists.playlists, currentFolders, incoming.playlists.folders);
-    const nextPlaylists = options.mode === 'replace'
+    let nextPlaylists = options.mode === 'replace'
       ? incoming.playlists.playlists.filter(playlist => playlist.id !== LEGACY_DIG_PLAYLIST_ID)
       : merged!.playlists;
     const nextFolders = options.mode === 'replace' ? incoming.playlists.folders : merged!.folders;
@@ -614,6 +630,7 @@ export async function executeFullBackupImport(preview: FullBackupPreview, option
       const watchLater = currentPlaylists.find(playlist => playlist.id === WATCH_LATER_ID);
       if (watchLater) nextPlaylists.unshift(watchLater);
     }
+    nextPlaylists = foldWatchLater(nextPlaylists);
     writing = 'playlists';
     changed.playlists = typeof indexedDB === 'undefined';
     if (typeof indexedDB !== 'undefined') {

@@ -47,6 +47,7 @@ describe('URL-driven search modes', () => {
     api.findBetterKnownNamesake.mockResolvedValue(null);
     api.resolveProducerByName.mockResolvedValue(null);
     api.searchVocalistsByName.mockResolvedValue([]);
+    api.searchSongs.mockRejectedValue(new Error('VocaDB is down'));
     backend.searchSongsBackend.mockImplementation(async params => (
       Array.isArray(params.artistIds)
         ? { items: [song(200, 'Producer song')], totalCount: 61 }
@@ -237,6 +238,191 @@ describe('URL-driven search modes', () => {
     useSearchStore.getState().reset();
     expect(useSearchStore.getState().searchOrigin).toBeNull();
     expect(useSearchStore.getState().searchType).toBe('all');
+  });
+});
+
+describe('paging, order and fallback', () => {
+  const ids = () => useSearchStore.getState().results.map(item => item.id);
+  const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => song(from + index, `曲${from + index}`));
+  /** A server that already sorts its songs and pages them by offset. */
+  const pages = (songs: Song[]) => async (params: Record<string, unknown>) => ({
+    items: songs.slice(Number(params.start), Number(params.start) + Number(params.maxResults)),
+    totalCount: songs.length,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSearchStore.getState().reset();
+    useSearchStore.getState().setVocalistMatchMode('All');
+    api.findArtistByName.mockResolvedValue(null);
+    api.searchSongs.mockRejectedValue(new Error('VocaDB is down'));
+  });
+
+  it.each([
+    ['several voicebanks', 'Any', [{ id: 1, name: '初音ミク' }, { id: 2, name: '初音ミク V3' }]],
+    ['one voicebank', 'All', [{ id: 1, name: '初音ミク' }]],
+  ] as const)('keeps the server order of an ascending singer search (%s)', async (_, mode, vocalists) => {
+    backend.searchSongsBackend.mockImplementation(pages(range(1, 30)));
+    // VocaDB has no direction: it answers newest first.
+    api.searchSongs.mockImplementation(pages(range(1, 30).reverse()));
+    const store = useSearchStore.getState();
+    store.setSort('PublishDate');
+    store.setSortOrder('asc');
+    store.setVocalistFilters([...vocalists]);
+    store.setVocalistMatchMode(mode);
+
+    await store.search();
+    expect(ids()).toEqual(range(1, 24).map(item => item.id));
+    await store.loadMore();
+    expect(ids()).toEqual(range(1, 30).map(item => item.id));
+  });
+
+  it('loads every このボーカルだけ match and stops at the end', async () => {
+    const singer = (id: number) => ({ id, categories: 'Vocalist', artist: { id, name: `歌手${id}` } });
+    // Every second song has a third singer; 60 of the 120 match.
+    const songs = range(1, 120).map((item, index) => ({
+      ...item, artists: [singer(14), singer(15), ...(index % 2 ? [singer(16)] : [])],
+    }) as unknown as Song);
+    backend.searchSongsBackend.mockImplementation(pages(songs));
+    const store = useSearchStore.getState();
+    store.setVocalistFilters([{ id: 14, name: '歌手14' }, { id: 15, name: '歌手15' }]);
+    store.setVocalistMatchMode('Exact');
+
+    await store.search();
+    const counts = [];
+    for (let page = 0; page < 4; page++) {
+      counts.push([ids().length, useSearchStore.getState().totalCount]);
+      await store.loadMore();
+    }
+    expect(counts).toEqual([[24, 25], [48, 49], [60, 60], [60, 60]]);
+  });
+
+  it('drops songs already listed, keeps the page offsets and ends at the listed songs', async () => {
+    // Songs 23 and 24 come again at the start of the second page.
+    const songs = [...range(1, 24), ...range(23, 24), ...range(47, 6)];
+    backend.searchSongsBackend.mockImplementation(pages(songs));
+    const store = useSearchStore.getState();
+    await store.searchWithMode('桜', 'song');
+    await store.loadMore();
+    expect(ids()).toHaveLength(46);
+    expect(useSearchStore.getState().totalCount).toBe(54);
+    await store.loadMore();
+
+    expect(backend.searchSongsBackend.mock.calls.map(([params]) => params.start)).toEqual([0, 24, 48]);
+    expect(ids()).toEqual(range(1, 52).map(item => item.id));
+    // Nothing is left to load, so the count follows and the page stops asking.
+    expect(useSearchStore.getState().totalCount).toBe(52);
+  });
+
+  it.each(['all', 'song', 'artist'] as const)('lists the songs of VocaDB when the home server is down (%s)', async type => {
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 502'));
+    api.searchSongs.mockImplementation(pages(range(1, 30)));
+    const store = useSearchStore.getState();
+    await (type === 'artist' ? store.searchArtistFromUrl(5, 'wowaka') : store.searchWithMode('桜', type));
+
+    expect(useSearchStore.getState()).toMatchObject({ sort: 'TotalViews', totalCount: 30, error: null });
+    expect(api.searchSongs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'FavoritedTimes' }));
+
+    // The server is back, but its order differs: the rest still comes from VocaDB.
+    backend.searchSongsBackend.mockImplementation(pages(range(500, 30)));
+    await store.loadMore();
+    expect(ids()).toEqual(range(1, 30).map(item => item.id));
+  });
+
+  it('does not continue a 再生数順 list with the VocaDB order, nor replace a search VocaDB cannot do', async () => {
+    backend.searchSongsBackend.mockImplementation(pages(range(1, 30)));
+    api.searchSongs.mockImplementation(pages(range(500, 30)));
+    const store = useSearchStore.getState();
+    await store.searchWithMode('桜', 'song');
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 502'));
+    await store.loadMore();
+    expect(ids()).toHaveLength(24);
+    expect(useSearchStore.getState().error).toBe(SEARCH_FAILED_ERROR);
+
+    store.setSortOrder('asc');
+    await store.search();
+    expect(useSearchStore.getState()).toMatchObject({ results: [], error: SEARCH_FAILED_ERROR });
+    expect(api.searchSongs).not.toHaveBeenCalled();
+  });
+
+  it('shows the songs of the home server when VocaDB is down', async () => {
+    api.findArtistByName.mockRejectedValue(new Error('API Error 503'));
+    backend.searchSongsBackend.mockImplementation(pages(range(1, 3)));
+    const store = useSearchStore.getState();
+    await store.searchWithMode('桜');
+    expect(ids()).toEqual([1, 2, 3]);
+    expect(useSearchStore.getState().error).toBeNull();
+
+    // With a vocalist filter the songs would no longer have anything to do with the words.
+    store.setVocalistFilters([{ id: 1, name: '初音ミク' }]);
+    await store.search();
+    expect(useSearchStore.getState()).toMatchObject({ results: [], error: ADVANCED_SEARCH_UNAVAILABLE_ERROR });
+
+    // An artist that is already chosen needs no lookup.
+    await store.searchArtistFromUrl(5, 'wowaka');
+    store.setVocalistFilters([{ id: 1, name: '初音ミク' }]);
+    await store.search();
+    expect(backend.searchSongsBackend).toHaveBeenLastCalledWith(expect.objectContaining({ artistIds: [5, 1] }));
+    expect(ids()).toEqual([1, 2, 3]);
+    expect(useSearchStore.getState().error).toBeNull();
+  });
+
+  it('keeps loading the newer search from VocaDB when an older one answers late', async () => {
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 502'));
+    let answerOld: (page: { items: Song[]; totalCount: number }) => void = () => {};
+    api.searchSongs.mockImplementation(async params => (params.query === '古い'
+      ? new Promise(resolve => { answerOld = resolve; })
+      : pages(range(1, 60))(params)));
+    const store = useSearchStore.getState();
+    const old = store.searchWithMode('古い', 'song');
+    await vi.waitFor(() => expect(api.searchSongs).toHaveBeenCalled());
+    await store.searchWithMode('新しい', 'song');
+    answerOld({ items: range(500, 24), totalCount: 60 });
+    await old;
+
+    await store.loadMore();
+    expect(ids()).toEqual(range(1, 48).map(item => item.id));
+    expect(useSearchStore.getState().error).toBeNull();
+  });
+
+  it.each(['producer', 'namesake'] as const)('asks for no songs of an older search once a newer one began (%s)', async step => {
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 502'));
+    api.searchSongs.mockImplementation(async params => pages(range(1, params.artistIds ? 3 : 60))(params));
+    let answer: (found: Artist | null) => void = () => {};
+    const waiting = () => new Promise<Artist | null>(resolve => { answer = resolve; });
+    if (step === 'producer') api.findArtistByName.mockImplementationOnce(waiting);
+    else {
+      api.findArtistByName.mockResolvedValueOnce(artist(5, '古いP'));
+      api.findBetterKnownNamesake.mockImplementationOnce(waiting);
+    }
+    const store = useSearchStore.getState();
+    const old = store.searchWithMode('古い');
+    await vi.waitFor(() => expect(step === 'producer' ? api.findArtistByName : api.findBetterKnownNamesake).toHaveBeenCalled());
+    await store.searchWithMode('新しい', 'song');
+    api.searchSongs.mockClear();
+    answer(artist(6, '古いP'));
+    await old;
+    expect(api.searchSongs).not.toHaveBeenCalled();
+
+    await store.loadMore();
+    expect(ids()).toEqual(range(1, 48).map(item => item.id));
+  });
+
+  it.each([['PublishDate', 'asc'], ['Name', 'asc'], ['Name', 'desc']] as const)('does not replace the %s %s order with the one of VocaDB', async (sort, order) => {
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 502'));
+    api.searchSongs.mockImplementation(pages(range(1, 60)));
+    const store = useSearchStore.getState();
+    store.setSort(sort);
+    store.setSortOrder(order);
+    for (const search of [
+      () => store.searchWithMode('桜', 'song'),
+      () => store.searchWithMode('桜'),
+      () => store.searchArtistFromUrl(5, 'wowaka'),
+    ]) {
+      await search();
+      expect(useSearchStore.getState()).toMatchObject({ results: [], error: SEARCH_FAILED_ERROR });
+    }
+    expect(api.searchSongs).not.toHaveBeenCalled();
   });
 });
 

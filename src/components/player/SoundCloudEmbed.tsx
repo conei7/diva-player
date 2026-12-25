@@ -43,6 +43,7 @@ declare global {
   }
 }
 
+const API_LOAD_TIMEOUT_MS = 15_000;
 let soundCloudApiPromise: Promise<SoundCloudWidgetFactory> | null = null;
 
 function loadSoundCloudWidgetApi(): Promise<SoundCloudWidgetFactory> {
@@ -50,21 +51,24 @@ function loadSoundCloudWidgetApi(): Promise<SoundCloudWidgetFactory> {
   if (soundCloudApiPromise) return soundCloudApiPromise;
 
   const promise = new Promise<SoundCloudWidgetFactory>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-diva-soundcloud-widget]');
-    const script = existing ?? document.createElement('script');
-    const handleLoad = () => {
-      if (window.SC?.Widget) resolve(window.SC.Widget);
-      else reject(new Error('SoundCloud Widget API did not initialize'));
+    const script = document.createElement('script');
+    // A finished script tag never reports again, so it goes and the next attempt adds a new one.
+    const fail = () => {
+      window.clearTimeout(timeout);
+      script.remove();
+      reject(new Error('SoundCloud Widget API failed to load'));
     };
-    const handleError = () => reject(new Error('SoundCloud Widget API failed to load'));
-    script.addEventListener('load', handleLoad, { once: true });
-    script.addEventListener('error', handleError, { once: true });
-    if (!existing) {
-      script.src = 'https://w.soundcloud.com/player/api.js';
-      script.async = true;
-      script.dataset.divaSoundcloudWidget = 'true';
-      document.head.appendChild(script);
-    }
+    const timeout = window.setTimeout(fail, API_LOAD_TIMEOUT_MS);
+    script.onload = () => {
+      if (!window.SC?.Widget) return fail();
+      window.clearTimeout(timeout);
+      resolve(window.SC.Widget);
+    };
+    script.onerror = fail;
+    script.src = 'https://w.soundcloud.com/player/api.js';
+    script.async = true;
+    script.dataset.divaSoundcloudWidget = 'true';
+    document.head.appendChild(script);
   }).catch(error => {
     soundCloudApiPromise = null;
     throw error;

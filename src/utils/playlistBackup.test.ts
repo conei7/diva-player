@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatTotalDuration, parsePlaylistBackup, uniquePlaylistName } from './playlistBackup';
+import type { SmartPlaylistRule } from '../types/vocadb';
+import { createAllPlaylistsBackupPayload, formatTotalDuration, parsePlaylistBackup, uniquePlaylistName } from './playlistBackup';
 
 describe('smart playlist backup compatibility', () => {
   it('fills new options for legacy playlist exports', () => {
@@ -42,6 +43,17 @@ describe('smart playlist backup compatibility', () => {
       maxSongs,
       sortBy: 'PublishDate',
     });
+  });
+
+  it('keeps every condition through an export and import', () => {
+    const smartRule: SmartPlaylistRule = {
+      minYoutubeViews: 1000, minNicoViews: 200, excludedSongTypes: ['Cover'], maxSongs: 50, sortBy: 'NicoViews',
+      producerId: 42, producerName: 'P', publishYearFrom: '2020', publishYearTo: '2021',
+      lengthMinSeconds: '60', lengthMaxSeconds: '300', pvService: 'niconico', audioComputed: 'yes',
+    };
+    const exported = createAllPlaylistsBackupPayload([], [{ id: 'smart', name: 'smart', songs: [], smartRule, createdAt: 1, updatedAt: 1 }]);
+
+    expect(parsePlaylistBackup(JSON.parse(JSON.stringify(exported)))?.playlists[0].smartRule).toEqual(smartRule);
   });
 
   it('preserves valid YouTube sync metadata while ignoring malformed links', () => {

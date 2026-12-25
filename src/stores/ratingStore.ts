@@ -3,18 +3,18 @@
  *
  * Zustand persist ミドルウェアで LocalStorage (キー: "diva-ratings") に保存。
  * 評価は songId (number | string) をキーとした Record で管理する。
- * 同じ星を再クリックすると評価がリセット（未評価=0）される。
+ * 同じ星を再クリックすると評価が消え、未評価に戻る。
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 interface RatingState {
-  /** songId (文字列化) → 評価値 (1-5)。0 または未定義は未評価。 */
+  /** songId (文字列化) → 評価値 (1-5)。未定義は未評価（以前の版は、消した評価を 0 で残していた）。 */
   ratings: Record<string, number>;
 
   /**
    * 評価を更新する。
-   * 現在と同じ rating を渡すとリセット（0）になる。
+   * 現在と同じ rating を渡すと評価を消す。
    */
   setRating: (songId: string | number, rating: number) => void;
 
@@ -29,9 +29,10 @@ export const useRatingStore = create<RatingState>()(
 
       setRating: (songId, rating) => {
         const key = String(songId);
-        const current = get().ratings[key] ?? 0;
-        const next = current === rating ? 0 : rating; // 同じ星でリセット
-        set((state) => ({ ratings: { ...state.ratings, [key]: next } }));
+        const ratings = { ...get().ratings };
+        if (!rating || ratings[key] === rating) delete ratings[key]; // 同じ星でリセット
+        else ratings[key] = rating;
+        set({ ratings });
       },
 
       getRating: (songId) => get().ratings[String(songId)] ?? 0,

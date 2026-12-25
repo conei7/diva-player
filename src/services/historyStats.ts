@@ -5,7 +5,8 @@ import { HISTORY_STORES, openHistoryDb } from './historyDatabase';
 import { getSongsByIds } from '../api/vocadb';
 import { serializeCsv } from '../utils/csv';
 
-const STATS_VERSION = 2;
+/** Raising it rebuilds the totals once from the play log (3: overlapping reads had counted plays twice). */
+const STATS_VERSION = 3;
 /** Calendar days, months and years of the history and reports are counted in this time zone. */
 export const DEFAULT_TIME_ZONE = 'Asia/Tokyo';
 const HISTORY_METADATA_BATCH_SIZE = 100;
@@ -186,7 +187,10 @@ async function readAllEvents(db: IDBDatabase): Promise<ListeningPlayEvent[]> {
 }
 
 async function rebuildStats(db: IDBDatabase, timeZone: string): Promise<void> {
-  const events = await readAllEvents(db);
+  // Reading the log and replacing the totals share one transaction: a play finished
+  // in between would otherwise be missing from both the totals and the waiting list.
+  const tx = db.transaction(Object.values(HISTORY_STORES), 'readwrite');
+  const events = await requestToPromise(tx.objectStore(HISTORY_STORES.plays).getAll()) as ListeningPlayEvent[];
   const songStats = new Map<number, HistorySongStats>();
   const yearStats = new Map<string, YearSongStats>();
   const monthStats = new Map<string, MonthSongStats>();
@@ -208,10 +212,6 @@ async function rebuildStats(db: IDBDatabase, timeZone: string): Promise<void> {
     monthStats.set(monthKey, monthly);
   }
 
-  const tx = db.transaction(
-    [HISTORY_STORES.songStats, HISTORY_STORES.yearStats, HISTORY_STORES.monthStats, HISTORY_STORES.pending, HISTORY_STORES.applied, HISTORY_STORES.meta],
-    'readwrite',
-  );
   const songs = tx.objectStore(HISTORY_STORES.songStats);
   const years = tx.objectStore(HISTORY_STORES.yearStats);
   const months = tx.objectStore(HISTORY_STORES.monthStats);
@@ -227,79 +227,39 @@ async function rebuildStats(db: IDBDatabase, timeZone: string): Promise<void> {
   await transactionToPromise(tx);
 }
 
-async function readPending(db: IDBDatabase): Promise<PendingEvent[]> {
-  const tx = db.transaction(HISTORY_STORES.pending, 'readonly');
-  return requestToPromise(tx.objectStore(HISTORY_STORES.pending).getAll()) as Promise<PendingEvent[]>;
-}
+async function applyPendingEvent(tx: IDBTransaction, eventId: number, timeZone: string): Promise<void> {
+  const get = <T>(store: string, key: IDBValidKey) =>
+    requestToPromise(tx.objectStore(store).get(key)) as Promise<T | undefined>;
 
-async function readEvent(db: IDBDatabase, eventId: number): Promise<ListeningPlayEvent | undefined> {
-  const tx = db.transaction(HISTORY_STORES.plays, 'readonly');
-  return requestToPromise(tx.objectStore(HISTORY_STORES.plays).get(eventId)) as Promise<ListeningPlayEvent | undefined>;
-}
-
-async function readSongStat(db: IDBDatabase, songId: number): Promise<HistorySongStats | undefined> {
-  const tx = db.transaction(HISTORY_STORES.songStats, 'readonly');
-  return requestToPromise(tx.objectStore(HISTORY_STORES.songStats).get(songId)) as Promise<HistorySongStats | undefined>;
-}
-
-async function readYearStat(db: IDBDatabase, key: string): Promise<YearSongStats | undefined> {
-  const tx = db.transaction(HISTORY_STORES.yearStats, 'readonly');
-  return requestToPromise(tx.objectStore(HISTORY_STORES.yearStats).get(key)) as Promise<YearSongStats | undefined>;
-}
-
-async function readMonthStat(db: IDBDatabase, key: string): Promise<MonthSongStats | undefined> {
-  const tx = db.transaction(HISTORY_STORES.monthStats, 'readonly');
-  return requestToPromise(tx.objectStore(HISTORY_STORES.monthStats).get(key)) as Promise<MonthSongStats | undefined>;
-}
-
-async function wasEventApplied(db: IDBDatabase, eventId: number): Promise<boolean> {
-  const tx = db.transaction(HISTORY_STORES.applied, 'readonly');
-  return (await requestToPromise(tx.objectStore(HISTORY_STORES.applied).get(eventId))) !== undefined;
-}
-
-async function applyPendingEvent(db: IDBDatabase, eventId: number, timeZone: string): Promise<void> {
-  const event = await readEvent(db, eventId);
+  const event = await get<ListeningPlayEvent>(HISTORY_STORES.plays, eventId);
   if (!event || !isFinalizedPlayEvent(event)) return;
 
-  if (await wasEventApplied(db, eventId)) {
-    const cleanupTx = db.transaction(HISTORY_STORES.pending, 'readwrite');
-    cleanupTx.objectStore(HISTORY_STORES.pending).delete(eventId);
-    await transactionToPromise(cleanupTx);
-    return;
-  }
+  tx.objectStore(HISTORY_STORES.pending).delete(eventId);
+  if (await get<PendingEvent>(HISTORY_STORES.applied, eventId)) return;
 
-  const existingSong = await readSongStat(db, event.s);
   const { year, month } = getYearAndMonth(event.t, timeZone);
   const key = `${year}:${event.s}`;
-  const existingYear = await readYearStat(db, key);
   const monthKey = `${month}:${event.s}`;
-  const existingMonth = await readMonthStat(db, monthKey);
-
-  const tx = db.transaction(
-    [HISTORY_STORES.songStats, HISTORY_STORES.yearStats, HISTORY_STORES.monthStats, HISTORY_STORES.pending, HISTORY_STORES.applied],
-    'readwrite',
-  );
-  const songStore = tx.objectStore(HISTORY_STORES.songStats);
-  const song = existingSong ?? emptyHistorySongStats(event.s);
-  applyHistoryEventToStats(song, event, timeZone);
-  songStore.put(song);
-
-  const yearStore = tx.objectStore(HISTORY_STORES.yearStats);
-  const yearly = existingYear ?? { ...emptyHistorySongStats(event.s), key, year };
-  applyHistoryEventToStats(yearly, event, timeZone);
-  yearStore.put(yearly);
-  const monthStore = tx.objectStore(HISTORY_STORES.monthStats);
-  const monthly = existingMonth ?? { ...emptyHistorySongStats(event.s), key: monthKey, month };
-  applyHistoryEventToStats(monthly, event, timeZone);
-  monthStore.put(monthly);
+  const song = await get<HistorySongStats>(HISTORY_STORES.songStats, event.s) ?? emptyHistorySongStats(event.s);
+  const yearly = await get<YearSongStats>(HISTORY_STORES.yearStats, key) ?? { ...emptyHistorySongStats(event.s), key, year };
+  const monthly = await get<MonthSongStats>(HISTORY_STORES.monthStats, monthKey)
+    ?? { ...emptyHistorySongStats(event.s), key: monthKey, month };
+  for (const stats of [song, yearly, monthly]) applyHistoryEventToStats(stats, event, timeZone);
+  tx.objectStore(HISTORY_STORES.songStats).put(song);
+  tx.objectStore(HISTORY_STORES.yearStats).put(yearly);
+  tx.objectStore(HISTORY_STORES.monthStats).put(monthly);
   tx.objectStore(HISTORY_STORES.applied).put({ eventId });
-  tx.objectStore(HISTORY_STORES.pending).delete(eventId);
-  await transactionToPromise(tx);
 }
 
 async function processPending(db: IDBDatabase, timeZone: string): Promise<void> {
-  const pending = await readPending(db);
-  for (const item of pending) await applyPendingEvent(db, item.eventId, timeZone);
+  // The waiting list, the totals and the writes share one transaction, so overlapping reads
+  // (another page or tab) cannot count the same play twice.
+  const tx = db.transaction(Object.values(HISTORY_STORES), 'readwrite');
+  const apply = async () => {
+    const pending = await requestToPromise(tx.objectStore(HISTORY_STORES.pending).getAll()) as PendingEvent[];
+    for (const item of pending) await applyPendingEvent(tx, item.eventId, timeZone);
+  };
+  await Promise.all([apply(), transactionToPromise(tx)]);
 }
 
 async function ensureStats(timeZone = DEFAULT_TIME_ZONE): Promise<IDBDatabase> {

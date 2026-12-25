@@ -209,9 +209,36 @@ public sealed class DbServiceCancellationTests
         Assert.NotNull(nextPermit);
     }
 
+    [Fact]
+    public async Task GenerationReaderWaitingForAConnection_DoesNotBlockThePublicationGuard()
+    {
+        using var objectCache = CreateObjectCache();
+        using var searchCache = CreateSearchCache();
+        var budget = CreateConnectionBudget();
+        var service = CreateService(objectCache, searchCache, budget);
+        using var canceled = new CancellationTokenSource();
+
+        // A ranking refresh holds the only maintenance connection while the seed
+        // warmer, which runs outside any request, asks for the generation.
+        using var rankingRefresh = await budget.AcquireConnectionAsync(CancellationToken.None);
+        var warmerRead = service.GetRecommendationPublicationGenerationAsync(canceled.Token);
+        Assert.False(warmerRead.IsCompleted);
+
+        // The guard observes the generation for every recommendation request.
+        await service.ObserveRecommendationPublicationGenerationAsync("basis:build", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(
+            "basis:build",
+            await service.GetRecommendationPublicationGenerationAsync(CancellationToken.None));
+
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => warmerRead);
+    }
+
     private static DbService CreateService(
         RecommendationObjectCache objectCache,
-        SearchResponseCache searchCache)
+        SearchResponseCache searchCache,
+        ApiDatabaseConnectionBudget? connectionBudget = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -223,7 +250,7 @@ public sealed class DbServiceCancellationTests
         var bulkheadOptions = ApiBulkheadOptions.FromConfiguration(configuration);
         return new DbService(
             configuration,
-            new ApiDatabaseConnectionBudget(bulkheadOptions),
+            connectionBudget ?? new ApiDatabaseConnectionBudget(bulkheadOptions),
             objectCache,
             searchCache,
             Options.Create(new RecommenderOptions()));
