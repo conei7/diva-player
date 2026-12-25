@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 
 const backend = vi.hoisted(() => ({
   searchSongsBackend: vi.fn<(params: Record<string, unknown>) => Promise<{ items: Song[]; totalCount: number }>>(),
+  findCloseSpelling: vi.fn<(text: string) => Promise<string[]>>(),
 }));
 
 vi.mock('../api/vocadb', async importOriginal => ({
@@ -25,6 +26,7 @@ vi.mock('../api/vocadb', async importOriginal => ({
 vi.mock('../search/searchBackendClient', async importOriginal => ({
   ...(await importOriginal<typeof import('../search/searchBackendClient')>()),
   searchSongsBackend: backend.searchSongsBackend,
+  findCloseSpelling: backend.findCloseSpelling,
 }));
 
 const { textSearchKey, artistSearchKey, useSearchStore } = await import('./searchStore');
@@ -48,6 +50,7 @@ describe('URL-driven search modes', () => {
     api.resolveProducerByName.mockResolvedValue(null);
     api.searchVocalistsByName.mockResolvedValue([]);
     api.searchSongs.mockRejectedValue(new Error('VocaDB is down'));
+    backend.findCloseSpelling.mockResolvedValue([]);
     backend.searchSongsBackend.mockImplementation(async params => (
       Array.isArray(params.artistIds)
         ? { items: [song(200, 'Producer song')], totalCount: 61 }
@@ -68,6 +71,23 @@ describe('URL-driven search modes', () => {
     // The next search starts without the note.
     await useSearchStore.getState().searchWithMode('メルト', type);
     expect(useSearchStore.getState()).toMatchObject({ results: [melt], searchedAs: null });
+  });
+
+  it('shows the closest title for a misspelled one, and asks only when nothing was found', async () => {
+    const rolling = song(3, 'ローリンガール');
+    backend.searchSongsBackend.mockImplementation(async params => (
+      params.query === 'ローリンガール' ? { items: [rolling], totalCount: 1 } : { items: [], totalCount: 0 }
+    ));
+    backend.findCloseSpelling.mockResolvedValue(['ローリンガール']);
+    await useSearchStore.getState().searchWithMode('ローリンガル', 'all');
+    expect(useSearchStore.getState()).toMatchObject({
+      query: 'ローリンガル', results: [rolling], totalCount: 1, searchedAs: ['ローリンガール'], isLoading: false, error: null,
+    });
+
+    backend.findCloseSpelling.mockClear();
+    await useSearchStore.getState().searchWithMode('ローリンガール', 'all');
+    expect(useSearchStore.getState()).toMatchObject({ results: [rolling], searchedAs: null });
+    expect(backend.findCloseSpelling).not.toHaveBeenCalled();
   });
 
   it('stays at no songs when the second look fails or finds nothing', async () => {

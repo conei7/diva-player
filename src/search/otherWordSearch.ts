@@ -18,6 +18,8 @@ export interface OtherWordSources {
   searchTitle: (title: string) => Promise<Song[]>;
   searchTitleByArtist: (title: string, artistId: number) => Promise<Song[]>;
   findArtist: (name: string) => Promise<{ id: number; name: string } | null | undefined>;
+  /** The title, the name, or the title and the name a misspelled text is closest to. */
+  findCloseSpelling: (text: string) => Promise<string[]>;
 }
 
 function shiftKana(value: string, from: RegExp, offset: number): string {
@@ -52,7 +54,8 @@ export function splitTitleAndNames(words: string[]): Array<{ title: string; name
 /**
  * A search looks for the whole text in the title, so 「メルト supercell」 finds nothing. When that
  * happens this reads the text again: another kana, without words such as 歌詞, and as a title next to
- * the name of a producer or singer.
+ * the name of a producer or singer. Only when all of that finds nothing does it ask for the closest
+ * spelling in the catalogue: 「ローリンガル」 → ローリンガール.
  */
 export async function searchOtherWords(query: string, sources: OtherWordSources): Promise<OtherWordResult | null> {
   const original = query.trim();
@@ -66,15 +69,24 @@ export async function searchOtherWords(query: string, sources: OtherWordSources)
   const spelled = await Promise.all(spellings.map(sources.searchTitle));
   const spelledIndex = spelled.findIndex(items => items.length > 0);
   if (spelledIndex >= 0) return { items: spelled[spelledIndex], words: [spellings[spelledIndex]] };
+  return await searchTitleAndNames(words, sources) ?? searchCloseSpelling(plain, sources);
+}
+
+async function searchTitleAndNames(words: string[], sources: OtherWordSources): Promise<OtherWordResult | null> {
   if (words.length < 2 || words.length > MAX_WORDS) return null;
 
   const splits = splitTitleAndNames(words);
-  const readings = await Promise.all(splits.map(async ({ title, names }) => {
-    const [titled, artist] = await Promise.all([sources.searchTitle(title), sources.findArtist(names.join(' '))]);
-    // The artist also finds songs that show another name: メルト by supercell is listed under ryo.
-    const byArtist = artist && titled.length > 0 ? await sources.searchTitleByArtist(title, artist.id) : [];
-    return { title, names, byArtist, byName: titled.filter(song => matchesWords(song, names)) };
-  }));
+  return mergeReadings(await Promise.all(splits.map(({ title, names }) => readTitleAndNames(title, names, sources))));
+}
+
+async function readTitleAndNames(title: string, names: string[], sources: OtherWordSources) {
+  const [titled, artist] = await Promise.all([sources.searchTitle(title), sources.findArtist(names.join(' '))]);
+  // The artist also finds songs that show another name: メルト by supercell is listed under ryo.
+  const byArtist = artist && titled.length > 0 ? await sources.searchTitleByArtist(title, artist.id) : [];
+  return { title, names, byArtist, byName: titled.filter(song => matchesWords(song, names)) };
+}
+
+function mergeReadings(readings: Awaited<ReturnType<typeof readTitleAndNames>>[]): OtherWordResult | null {
   const items = new Map<number, Song>();
   for (const song of [...readings.flatMap(reading => reading.byArtist), ...readings.flatMap(reading => reading.byName)]) {
     if (!items.has(song.id)) items.set(song.id, song);
@@ -82,4 +94,12 @@ export async function searchOtherWords(query: string, sources: OtherWordSources)
   if (items.size === 0) return null;
   const best = readings.find(reading => reading.byArtist.length > 0) ?? readings.find(reading => reading.byName.length > 0)!;
   return { items: [...items.values()], words: [best.title, ...best.names] };
+}
+
+async function searchCloseSpelling(text: string, sources: OtherWordSources): Promise<OtherWordResult | null> {
+  const [title, name] = await sources.findCloseSpelling(text);
+  if (!title) return null;
+  if (name) return mergeReadings([await readTitleAndNames(title, [name], sources)]);
+  const items = await sources.searchTitle(title);
+  return items.length > 0 ? { items, words: [title] } : null;
 }

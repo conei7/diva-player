@@ -14,7 +14,7 @@ import {
 } from '../api/vocadb';
 import { getGlobalFilterSettings, type GlobalFilterSettings } from './globalFilterStore';
 import { registerSearchReset } from './searchReset';
-import { refreshSearchRandomSeed, searchSongsBackend } from '../search/searchBackendClient';
+import { findCloseSpelling, refreshSearchRandomSeed, searchSongsBackend } from '../search/searchBackendClient';
 import type { SearchType } from '../utils/routes';
 import {
   DEFAULT_ADVANCED_FILTERS,
@@ -448,6 +448,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         searchTitleByArtist: (title, artistId) => searchTitle(title, [artistId]),
         // Optional: the names shown on the songs still match when the lookup fails.
         findArtist: name => findArtistByName(name).catch(() => null),
+        findCloseSpelling,
       });
       return found ? { results: found.items, totalCount: found.items.length, searchedAs: found.words } : nothing;
     } catch {

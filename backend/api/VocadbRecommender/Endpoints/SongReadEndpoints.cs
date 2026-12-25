@@ -25,6 +25,7 @@ internal static class SongReadEndpoints
             GetDiscoveryEligibilityAsync(ids, db, httpContext, cancellationToken));
         endpoints.MapGet("/api/songs/views", GetExternalViewsAsync);
         endpoints.MapGet("/api/songs/{id}/history", GetViewHistoryAsync);
+        endpoints.MapGet("/api/songs/search/close-spelling", GetCloseSpellingAsync);
         return endpoints;
     }
 
@@ -59,6 +60,24 @@ internal static class SongReadEndpoints
         ServerTiming.Append(httpContext, "cards", timing.Elapsed, $"{hits}/{orderedIds.Length} cached");
         EdgeCache.MarkPublic(httpContext);
         return Results.Text("{\"items\":[" + string.Join(',', cards) + "]}", "application/json");
+    }
+
+    /// <summary>What a text that found no song may have meant: a title, a name, or both.</summary>
+    private static async Task<IResult> GetCloseSpellingAsync(
+        string? query,
+        DbService db,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var text = query?.Trim() ?? string.Empty;
+        if (text.Length is < 1 or > CloseSpelling.MaxLength || text.Contains('\0'))
+            return Results.BadRequest(new { error = $"query must be 1 to {CloseSpelling.MaxLength} characters of text" });
+
+        var timing = System.Diagnostics.Stopwatch.StartNew();
+        var words = await db.FindCloseSpellingAsync(text, cancellationToken);
+        ServerTiming.Append(httpContext, "spelling", timing.Elapsed);
+        EdgeCache.MarkPublic(httpContext);
+        return Results.Ok(new { words });
     }
 
     private static async Task<IResult> GetSongsByIdsAsync(

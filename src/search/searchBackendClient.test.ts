@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import startup from '../../public/startup.js?raw';
-import { buildSearchQuery, searchSongsBackend } from './searchBackendClient';
+import { buildSearchQuery, findCloseSpelling, searchSongsBackend } from './searchBackendClient';
 
 const baseParams = {
   sort: 'FavoritedTimes' as const,
@@ -25,6 +25,21 @@ describe('backend search card responses', () => {
 
     expect(result.items[0].name).toBe('GEDO');
     expect(result.totalCount).toBe(1);
+  });
+
+  it('reads the closest spelling and treats a server without it as none', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ words: ['ローリンガール'] }) })
+      .mockResolvedValueOnce({ ok: false, status: 404 });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await findCloseSpelling('ローリンガル')).toEqual(['ローリンガール']);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `/backend-api/api/songs/search/close-spelling?query=${encodeURIComponent('ローリンガル')}`,
+    );
+    expect(await findCloseSpelling('ローリンガル')).toEqual([]);
+    expect(await findCloseSpelling('あ'.repeat(61))).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('opts into compact cards without changing default search requests', () => {

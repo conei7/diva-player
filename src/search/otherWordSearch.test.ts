@@ -15,6 +15,7 @@ function sources(titles: Record<string, Song[]>, overrides: Partial<OtherWordSou
     searchTitle: vi.fn(async (title: string) => titles[title] ?? []),
     searchTitleByArtist: vi.fn(async () => [] as Song[]),
     findArtist: vi.fn(async () => null),
+    findCloseSpelling: vi.fn(async () => [] as string[]),
     ...overrides,
   };
 }
@@ -43,11 +44,29 @@ describe('searching again when a text finds no title', () => {
     expect(ids(await searchOtherWords('メルト　歌詞', sources(titles)))).toEqual([1]);
   });
 
-  it('gives up without extra requests when one word finds nothing', async () => {
+  it('asks once for the closest spelling when one word finds nothing', async () => {
     const all = sources({});
     expect(await searchOtherWords('wowakaa', all)).toBeNull();
+    expect(all.findCloseSpelling).toHaveBeenCalledExactlyOnceWith('wowakaa');
     expect(all.searchTitle).not.toHaveBeenCalled();
     expect(all.findArtist).not.toHaveBeenCalled();
+  });
+
+  it('shows the songs of the closest title', async () => {
+    const all = sources({ 'ローリンガール': [rolling] }, { findCloseSpelling: async () => ['ローリンガール'] });
+    expect(await searchOtherWords('ローリンガル 歌詞', all)).toEqual({ items: [rolling], words: ['ローリンガール'] });
+  });
+
+  it('keeps only the songs of the closest name next to the closest title', async () => {
+    const all = sources({ 'メルト': [ryo, cover] }, { findCloseSpelling: async () => ['メルト', 'KAITO'] });
+    expect(await searchOtherWords('メルド kaitoo', all)).toEqual({ items: [cover], words: ['メルト', 'KAITO'] });
+  });
+
+  it('does not look for another spelling when the words found songs', async () => {
+    const all = sources({ 'メルト': [ryo] });
+    expect(ids(await searchOtherWords('メルト ryo', all))).toEqual([1]);
+    expect(ids(await searchOtherWords('めると', all))).toEqual([1]);
+    expect(all.findCloseSpelling).not.toHaveBeenCalled();
   });
 
   it('does not split long sentences', async () => {
