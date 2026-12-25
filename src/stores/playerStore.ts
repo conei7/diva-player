@@ -368,6 +368,34 @@ function appendRestoringQueue(songs: Song[], source: PlaybackSource): boolean {
   return true;
 }
 
+// 最後に曲頭へ戻した再生・時刻・それまでに聴いた位置。直後は埋め込みが古い再生位置を報告することがある。
+let rewound = { sequence: -1, at: 0, progress: 0 };
+
+/** 前の曲で曲頭へ戻す前に、この再生で聴いていた位置（秒）。戻していなければ0。 */
+export function getRewoundProgress(sequence: number): number {
+  return rewound.sequence === sequence ? rewound.progress : 0;
+}
+
+// 続けて再生できなかった曲の数。曲が終わるか、曲が選び直されると0に戻る。
+let unplayableSongs = 0;
+
+// 動画の無い曲を飛ばすまでの待ち時間。一時停止すると取り消す。
+let skipTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** 現在の曲は再生できない。次の曲へ進むが、1曲ループと、一巡しても再生できない全体ループは停止する。 */
+function skipUnplayableSong(): void {
+  const { queue, loopMode, next, pause } = usePlayerStore.getState();
+  const length = restoringQueue?.valid() ? restoringQueue.stored.songIds!.length : queue.length;
+  const failed = unplayableSongs + 1;
+  unplayableSongs = 0;
+  if (loopMode === 'one' || (loopMode === 'all' && failed >= length)) {
+    pause();
+    return;
+  }
+  next();
+  if (usePlayerStore.getState().isPlaying) unplayableSongs = failed;
+}
+
 function savePlayerQueue(
   queue: Song[],
   queueIndex: number,
@@ -760,12 +788,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     if (!pv) {
       set({ error: `再生可能な動画が見つかりません: ${song.name}` });
       // 自動スキップ
-      const { queue, queueIndex } = get();
+      const { queue, queueIndex, playbackSequence } = get();
+      clearTimeout(skipTimer);
       if (queueIndex < queue.length - 1) {
-        setTimeout(() => get().next(), 500);
+        skipTimer = setTimeout(() => {
+          // 待つ間に別の曲が選ばれていたら何もしない
+          const latest = get();
+          if (latest.playbackSequence === playbackSequence
+            && latest.queue[latest.queueIndex]?.id === song.id) skipUnplayableSong();
+        }, 500);
       }
       return;
     }
+    if (isUserAction) unplayableSongs = 0;
     const shouldStartPlaying = canStartPlayback(pv, startPlaying, allowHiddenPlayback);
     useProgressStore.getState().setDuration(song.lengthSeconds || pv.length || 0);
     useProgressStore.getState().setProgress(0);
@@ -799,14 +834,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     });
   },
 
-  pause: () => set({ isPlaying: false }),
+  pause: () => {
+    clearTimeout(skipTimer);
+    set({ isPlaying: false });
+  },
   resume: () => {
-    const { currentPV } = get();
+    const { currentSong, currentPV, isPlaying, playbackSequence } = get();
     if (currentPV && !canStartPlayback(currentPV, true)) return;
-    set({ isPlaying: true });
+    // 失敗して停止した動画は、埋め込みが止まったままなので新しい再生としてやり直す。
+    const retry = !isPlaying && currentSong && currentPV
+      && getFailedPVKeys(currentSong.id).has(getPVFailureKey(currentPV));
+    set({ isPlaying: true, playbackSequence: retry ? playbackSequence + 1 : playbackSequence });
   },
 
   next: () => {
+    unplayableSongs = 0;
     const { queue, queueIndex, loopMode } = get();
     if (restoringQueue?.valid()) {
       const length = restoringQueue.stored.songIds!.length;
@@ -839,11 +881,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   previous: () => {
-    const { queue, queueIndex } = get();
+    const { queue, queueIndex, playbackSequence } = get();
     const progress = useProgressStore.getState().progress;
-    // 再生3秒以上なら曲頭に戻る
-    if (progress > 3) {
+    // 再生3秒以上なら曲頭に戻る（戻した直後にもう一度押したら前の曲へ）
+    if (progress > 3 && (rewound.sequence !== playbackSequence || Date.now() - rewound.at > 3_000)) {
+      rewound = {
+        sequence: playbackSequence,
+        at: Date.now(),
+        progress: Math.max(progress, getRewoundProgress(playbackSequence)),
+      };
       useProgressStore.getState().setProgress(0);
+      set({ seekTarget: 0 });
       return;
     }
     if (restoringQueue?.valid()) {
@@ -899,16 +947,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   tryNextPV: () => {
     const { currentSong, currentPV } = get();
-    if (!currentSong || !currentSong.pvs) { get().next(); return; }
+    if (!currentSong) { get().next(); return; }
 
     if (currentPV) {
       markPVFailed(currentSong.id, currentPV);
     }
 
     const failedPVKeys = getFailedPVKeys(currentSong.id);
-    const enabledPVs = getEnabledPlayablePVs(currentSong).filter(pv => pv.id !== currentPV?.id);
-    const unfailedPVs = enabledPVs.filter(pv => !failedPVKeys.has(getPVFailureKey(pv)));
-    const nextPV = choosePVByPriority(unfailedPVs, get().pvPreference) || choosePVByPriority(enabledPVs, get().pvPreference);
+    const unfailedPVs = getEnabledPlayablePVs(currentSong)
+      .filter(pv => pv.id !== currentPV?.id && !failedPVKeys.has(getPVFailureKey(pv)));
+    const nextPV = choosePVByPriority(unfailedPVs, get().pvPreference);
 
     if (nextPV) {
       set({
@@ -916,9 +964,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
         playbackSequence: get().playbackSequence + 1,
         error: null,
       });
-    } else {
-      get().next();
+    } else if (get().isPlaying) {
+      skipUnplayableSong();
     }
+    // 停止中の失敗では曲を進めない（再生を押すと resume がやり直す）。
   },
 
   setQueue: (
@@ -930,6 +979,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     continuation: QueueContinuation | null = null,
   ) => {
     restoringQueue = null;
+    unplayableSongs = 0;
     const { shuffleEnabled } = get();
     const queueSources = songs.map(() => source);
     const queueContinuation = normalizeQueueContinuation(continuation);
@@ -1049,7 +1099,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   restoreQueueItem: (removed) => {
-    const { queue, queueIndex, queueSources, currentSong, currentPlaybackSource } = get();
+    const { queue, queueIndex, queueSources, currentSong, currentPV, currentPlaybackSource } = get();
     const index = Math.max(0, Math.min(removed.index, queue.length));
     const nextQueue = [...queue];
     const nextSources = [...queueSources];
@@ -1064,14 +1114,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       queueSources: nextSources,
       queueTitle: removed.queueTitle,
       currentSong: nextCurrentSong,
-      currentPV: getPlayablePV(nextCurrentSong),
+      // 再生中の曲は、選んである動画のまま
+      currentPV: currentSong && currentPV ? currentPV : getPlayablePV(nextCurrentSong),
       currentPlaybackSource: nextPlaybackSource,
     });
     savePlayerQueue(nextQueue, nextIndex, nextCurrentSong, nextSources, nextPlaybackSource, removed.queueTitle);
   },
 
   removeDuplicateQueueSongs: () => {
-    const { queue, queueIndex, queueSources, currentSong, currentPlaybackSource } = get();
+    const { queue, queueIndex, queueSources, currentSong, currentPV, currentPlaybackSource } = get();
     const { queue: newQueue, queueIndex: nextIndex, currentSong: nextCurrentSong, removed } =
       dedupeQueueBySongId(queue, queueIndex, currentSong);
     if (removed === 0) return 0;
@@ -1082,7 +1133,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       queueIndex: nextIndex,
       queueSources: nextSources,
       currentSong: nextCurrentSong,
-      currentPV: nextCurrentSong ? getPlayablePV(nextCurrentSong) : null,
+      currentPV: currentPV && nextCurrentSong?.id === currentSong?.id
+        ? currentPV : nextCurrentSong ? getPlayablePV(nextCurrentSong) : null,
       isPlaying: nextCurrentSong ? get().isPlaying : false,
     });
     savePlayerQueue(newQueue, nextIndex, nextCurrentSong, nextSources, currentPlaybackSource);
@@ -1216,19 +1268,45 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const { shuffleEnabled, queue, queueIndex, queueSources, currentSong, currentPlaybackSource, originalQueue } = get();
 
     if (shuffleEnabled) {
-      // シャッフル解除: 元の順序に戻す
-      const newIndex = currentSong
-        ? originalQueue.findIndex(s => s.id === currentSong.id)
-        : queueIndex;
-      const restoredSources = mapSourcesBySongId(originalQueue, queue, queueSources);
+      // シャッフル解除: 今のキューを元の順序に並べ直す（外した曲は戻さない）
+      const positions = new Map<number, number[]>();
+      originalQueue.forEach((song, i) => positions.set(song.id, [...(positions.get(song.id) ?? []), i]));
+      const isAuto = (i: number) => queueSources[i] === 'auto';
+      const restored: number[] = [];
+      const added: number[] = [];
+      // おすすめにある曲をもう一度追加したときは、おすすめの方を元の位置に戻す
+      [...queue.keys()].sort((a, b) => Number(isAuto(b)) - Number(isAuto(a))).forEach(i => {
+        const rank = positions.get(queue[i].id)?.shift();
+        if (rank === undefined) added.push(i);
+        else restored[rank] = i;
+      });
+      added.sort((a, b) => a - b);
+      // 外した曲の位置は空なので filter で詰まる
+      const order = restored.filter(() => true);
+      // シャッフル中に追加した曲: 再生中までの分は再生中の曲の直前に置く。再生中の曲自体が
+      // 追加した曲なら、まだ再生していない曲がすべてその後ろに残る位置に置く。
+      let at = order.indexOf(queueIndex);
+      if (at < 0) at = order.findIndex(i => i > queueIndex);
+      order.splice(at < 0 ? order.length : at, 0, ...added.filter(i => i <= queueIndex));
+      const newIndex = order.indexOf(queueIndex);
+      // これから再生する分は、追加した時と同じくおすすめの前（自動追加の分は最後）に置く。
+      const upcoming = added.filter(i => i > queueIndex);
+      order.splice(
+        manualInsertIndex(order.map(i => queueSources[i]), newIndex, order.length),
+        0,
+        ...upcoming.filter(i => !isAuto(i)),
+      );
+      order.push(...upcoming.filter(isAuto));
+      const restoredQueue = order.map(i => queue[i]);
+      const restoredSources = order.map(i => queueSources[i]);
       set({
         shuffleEnabled: false,
-        queue: originalQueue,
+        queue: restoredQueue,
         queueSources: restoredSources,
         originalQueue: [],
-        queueIndex: newIndex < 0 ? 0 : newIndex,
+        queueIndex: newIndex,
       });
-      savePlayerQueue(originalQueue, newIndex < 0 ? 0 : newIndex, currentSong, restoredSources, currentPlaybackSource);
+      savePlayerQueue(restoredQueue, newIndex, currentSong, restoredSources, currentPlaybackSource);
     } else {
       // シャッフル有効化: 現在曲を先頭に置き残りをランダム化
       if (queue.length === 0) { set({ shuffleEnabled: true }); return; }

@@ -29,6 +29,7 @@ import { getPlaybackRecoveryCheckDelayMs, hasReachedPlaybackEnd } from '../../se
 import { getSafeWakePosition, PLAYBACK_WAKE_GAP_MS, shouldRecoverYouTubePause,
   type PlaybackWakeSignal } from '../../services/playbackWakeRecovery';
 import { useTranslateSourceText } from '../../i18n';
+import { isPlayablePV } from '../../utils/playablePV';
 import { isVolumeHeldByMute } from './playerMute';
 
 /**
@@ -488,6 +489,13 @@ function NicoEmbed({ pvId, playbackSequence, name, duration: songDuration, isPla
 }
 
 
+/**
+ * Seconds a new YouTube player gets to report onReady. Its page may take long on a slow connection,
+ * but once the iframe has loaded (an offline error page loads too) the player answers soon or never.
+ */
+const YOUTUBE_PAGE_LOAD_SECONDS = 90;
+const YOUTUBE_READY_SECONDS = 20;
+
 export default function PlayerEmbed() {
   const t = useTranslateSourceText();
   const { currentSong, currentPV, playbackSequence, isPlaying, volume, seekTarget, clearSeekTarget, setIsPlaying, setError, setVolume, tryNextPV, markPVHealthy } = usePlayerStore();
@@ -501,6 +509,8 @@ export default function PlayerEmbed() {
   const advancedPVRef = useRef<string | null>(null);
   const attemptControllerRef = useRef(createPlaybackAttemptController());
   const youtubeReadyRef = useRef(false);
+  /** Creates the YouTube player when it does not exist (its API or its page could not be loaded). */
+  const ensureYouTubePlayerRef = useRef<() => void>(() => undefined);
   const youtubeDesiredVideoRef = useRef<{
     pvId: string;
     songId: number | null;
@@ -797,8 +807,47 @@ export default function PlayerEmbed() {
     if (!playerContainer) return;
     let disposed = false;
     let player: YT.Player | null = null;
+    let initializing = false;
+    let readyTimer: number | undefined;
+
+    const failYouTubeSetup = () => {
+      const { currentSong: song, isPlaying: playbackRequested, pause } = usePlayerStore.getState();
+      // Without a playback request nothing happens: the next resume, song change or return online
+      // tries again.
+      if (disposed || !playbackRequested || !youtubeDesiredVideoRef.current) return;
+      const message = t('YouTube動画の準備に失敗しました');
+      // The next YouTube song would fail the same way, so a song without another service's video
+      // stops here (再試行 or 再生 tries again) instead of running through the queue.
+      if (song?.pvs?.some(pv => pv.service !== 'Youtube' && isPlayablePV(pv))) {
+        failCurrentYouTubeAttempt(message);
+      } else {
+        setError(message);
+        pause();
+      }
+    };
+
+    const waitForReady = (unready: YT.Player) => {
+      let secondsLeft = YOUTUBE_PAGE_LOAD_SECONDS;
+      // Counted in ticks, so time the page spent frozen or asleep does not use up the wait.
+      readyTimer = window.setInterval(() => {
+        secondsLeft -= 1;
+        if (secondsLeft > 0) return;
+        window.clearInterval(readyTimer);
+        player = null;
+        ytPlayerRef.current = null;
+        try {
+          unready.destroy();
+        } catch {
+          // It never finished its setup; initPlayer clears the container.
+        }
+        failYouTubeSetup();
+      }, 1_000);
+      unready.getIframe?.()?.addEventListener('load', () => { secondsLeft = YOUTUBE_READY_SECONDS; });
+    };
 
     const initPlayer = async () => {
+      if (initializing || player) return;
+      initializing = true;
       try {
         await loadYouTubeAPI();
         if (disposed || !containerRef.current) return;
@@ -819,6 +868,7 @@ export default function PlayerEmbed() {
           events: {
             onReady: (event: YT.PlayerEvent) => {
               if (disposed || ytPlayerRef.current !== event.target) return;
+              window.clearInterval(readyTimer);
               youtubeReadyRef.current = true;
               event.target.setVolume(volumeRef.current);
               startVolumeSync(event.target);
@@ -945,15 +995,22 @@ export default function PlayerEmbed() {
           },
         });
         ytPlayerRef.current = player;
+        waitForReady(player);
       } catch {
-        if (!disposed) failCurrentYouTubeAttempt(t('YouTube動画の準備に失敗しました'));
+        // A half-loaded API leaves a YT stub behind, and iframe_api loads nothing while it exists.
+        if (!window.YT?.Player) (window as { YT?: unknown }).YT = undefined;
+        failYouTubeSetup();
+      } finally {
+        initializing = false;
       }
     };
 
+    ensureYouTubePlayerRef.current = () => void initPlayer();
     void initPlayer();
     return () => {
       disposed = true;
       attemptController.cancel();
+      window.clearInterval(readyTimer);
       youtubeDesiredVideoRef.current = null;
       youtubeReadyRef.current = false;
       stopVolumeSync();
@@ -969,7 +1026,7 @@ export default function PlayerEmbed() {
       }
       if (playerContainer) playerContainer.innerHTML = '';
     };
-  }, [advanceOnce, clearEndRecoveryTimer, failCurrentYouTubeAttempt, isActiveYouTubePlayer, loadDesiredYouTubeVideo, markPVHealthy, scheduleEndRecovery, setDuration, setIsPlaying, startProgressTimer, stopProgressTimer, startVolumeSync, stopVolumeSync, t]);
+  }, [advanceOnce, clearEndRecoveryTimer, failCurrentYouTubeAttempt, isActiveYouTubePlayer, loadDesiredYouTubeVideo, markPVHealthy, scheduleEndRecovery, setDuration, setError, setIsPlaying, startProgressTimer, stopProgressTimer, startVolumeSync, stopVolumeSync, t]);
 
   // The persistent YouTube iframe remains mounted while another service is in
   // use, but its previous video must not keep playing underneath that service.
@@ -1007,7 +1064,8 @@ export default function PlayerEmbed() {
       started: false,
     };
     const player = ytPlayerRef.current;
-    if (player && youtubeReadyRef.current) loadDesiredYouTubeVideo(player);
+    if (!player) ensureYouTubePlayerRef.current();
+    else if (youtubeReadyRef.current) loadDesiredYouTubeVideo(player);
 
     return () => {
       const desired = youtubeDesiredVideoRef.current;
@@ -1046,6 +1104,7 @@ export default function PlayerEmbed() {
   const recoverYouTubePlayback = useCallback((signal: PlaybackWakeSignal) => {
     const player = ytPlayerRef.current;
     const state = usePlayerStore.getState();
+    if (!player) ensureYouTubePlayerRef.current();
     if (!player || !isActiveYouTubePlayer(player)) return;
     if (!state.isPlaying) return;
     if (ownershipRef.current?.getState() !== 'local') return;
@@ -1083,7 +1142,11 @@ export default function PlayerEmbed() {
 
   // 再生/一時停止の同期
   useEffect(() => {
-    if (!ytPlayerRef.current || !currentPV || currentPV.service !== 'Youtube') return;
+    if (!currentPV || currentPV.service !== 'Youtube') return;
+    if (!ytPlayerRef.current) {
+      if (isPlaying) ensureYouTubePlayerRef.current();
+      return;
+    }
     const desired = youtubeDesiredVideoRef.current;
     try {
       if (isPlaying) {

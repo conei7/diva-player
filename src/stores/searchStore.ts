@@ -19,7 +19,6 @@ import type { SearchType } from '../utils/routes';
 import {
   DEFAULT_ADVANCED_FILTERS,
   LOCAL_SORT_RULES,
-  applyLocalSort,
   getSearchErrorMessage,
   hasAdvancedFilters,
   hasExactSongTitleMatch,
@@ -157,6 +156,8 @@ const LITTLE_KNOWN_PRODUCER_SONGS = 10;
 let searchGeneration = 0;
 // P名・ボーカル名の解決は検索の前に走る。後から始まった検索を古い解決結果で上書きしないための世代番号。
 let modeGeneration = 0;
+// 自宅サーバーの代わりに VocaDB で1ページ目を出した検索の世代番号。
+let vocadbGeneration = 0;
 
 type SearchMeta = Partial<Pick<
   SearchState,
@@ -193,6 +194,25 @@ function toApiSort(sort: ExtendedSortRule): SongSortRule {
   return sort as SongSortRule;
 }
 
+/**
+ * VocaDB では代わりにならない検索か。VocaDB には並びの向きの指定がなく、曲名は昇順、ほかは降順で返る。
+ * 既定の再生数順は、サーバーに届かないとき VocaDB の人気順で代える。
+ */
+function needsBackend(
+  sort: ExtendedSortRule,
+  sortOrder: SortOrder,
+  advancedFilters: AdvancedSearchFilters,
+  globalFilters: GlobalFilterSettings,
+  artistRole?: string | null,
+): boolean {
+  return !!artistRole
+    || sortOrder === 'asc'
+    || sort === 'Name'
+    || (LOCAL_SORT_RULES.has(sort) && sort !== 'TotalViews')
+    || hasAdvancedFilters(advancedFilters)
+    || hasGlobalSongFilters(globalFilters);
+}
+
 async function searchSongsPreferBackend(params: {
   query?: string;
   artistIds?: number[];
@@ -204,34 +224,39 @@ async function searchSongsPreferBackend(params: {
   songTypes?: SongType[];
   getTotalCount: boolean;
 }): Promise<{ items: Song[]; totalCount: number }> {
-  try {
-    return await searchSongsBackend({
-      query: params.query,
-      artistIds: params.artistIds,
-      artistRole: params.artistRole,
-      sort: params.sort,
-      sortOrder: params.sortOrder,
-      start: params.start,
-      maxResults: params.maxResults,
-      songTypes: params.songTypes,
-    });
-  } catch (error) {
-    if (params.artistRole) throw error;
-    const fallback = await searchSongs({
-      query: params.query,
-      artistIds: params.artistIds,
-      sort: toApiSort(params.sort),
-      maxResults: params.maxResults,
-      start: params.start,
-      getTotalCount: params.getTotalCount,
-      onlyWithPVs: true,
-      songTypes: params.songTypes,
-    });
-    return {
-      ...fallback,
-      items: applyLocalSort(fallback.items, params.sort, params.sortOrder),
-    };
+  const generation = searchGeneration;
+  // 再生数順と人気順は並びが違う。続きのページは、1ページ目と同じ取得元だけから取る。
+  if (params.start === 0) vocadbGeneration = 0;
+  const keepsSource = params.start > 0 && LOCAL_SORT_RULES.has(params.sort);
+  if (!keepsSource || vocadbGeneration !== generation) {
+    try {
+      return await searchSongsBackend({
+        query: params.query,
+        artistIds: params.artistIds,
+        artistRole: params.artistRole,
+        sort: params.sort,
+        sortOrder: params.sortOrder,
+        start: params.start,
+        maxResults: params.maxResults,
+        songTypes: params.songTypes,
+      });
+    } catch (error) {
+      if (params.artistRole || keepsSource) throw error;
+    }
   }
+  const fallback = await searchSongs({
+    query: params.query,
+    artistIds: params.artistIds,
+    sort: toApiSort(params.sort),
+    maxResults: params.maxResults,
+    start: params.start,
+    getTotalCount: params.getTotalCount,
+    onlyWithPVs: true,
+    songTypes: params.songTypes,
+  });
+  // 遅れて届いた古い検索は、今の検索の取得元を書き換えない。
+  if (generation === searchGeneration) vocadbGeneration = generation;
+  return fallback;
 }
 
 /** ボーカリストIDを使った曲検索の共通ヘルパー */
@@ -242,13 +267,14 @@ async function fetchByArtistIds(
   sort: ExtendedSortRule,
   sortOrder: SortOrder,
   start: number,
-  existingIds?: Set<number>,
-  songTypes?: SongType[],
-  filters?: AdvancedSearchFilters,
-  globalFilters?: GlobalFilterSettings,
+  existingIds: Set<number> | undefined,
+  songTypes: SongType[] | undefined,
+  filters: AdvancedSearchFilters,
+  globalFilters: GlobalFilterSettings,
   artistRole?: string,
 ): Promise<{ items: Song[]; totalCount: number; nextApiStart?: number }> {
   const apiSort = toApiSort(sort);
+  const useBackend = LOCAL_SORT_RULES.has(sort) || needsBackend(sort, sortOrder, filters, globalFilters, artistRole);
   const producerIds = producerArtistId ? [producerArtistId] : [];
   const variantGroups = new Map<string, VocalistFilter[]>();
   const ungroupedFilters: VocalistFilter[] = [];
@@ -301,10 +327,7 @@ async function fetchByArtistIds(
       });
     }
     const allRequiredIds = [...producerIds, ...vocalistFilters.map(v => v.id)];
-    if (artistRole
-      || LOCAL_SORT_RULES.has(sort)
-      || (filters ? hasAdvancedFilters(filters) : false)
-      || (globalFilters ? hasGlobalSongFilters(globalFilters) : false)) {
+    if (useBackend) {
       return searchSongsBackend({
         artistIds: allRequiredIds.length > 0 ? allRequiredIds : undefined,
         artistRole,
@@ -347,9 +370,7 @@ async function fetchByArtistIds(
 
   // PAGE_SIZE 件見つかるまで、または API 結果が尽きるまでループ
   outer: while (matched.length < PAGE_SIZE) {
-    const batch = hasVariantGroups || !!artistRole || LOCAL_SORT_RULES.has(sort)
-      || (filters ? hasAdvancedFilters(filters) : false)
-      || (globalFilters ? hasGlobalSongFilters(globalFilters) : false)
+    const batch = hasVariantGroups || useBackend
       ? await searchSongsBackend({
           artistIds: hasVariantGroups ? (producerIds.length > 0 ? producerIds : undefined) : (allIds.length > 0 ? allIds : undefined),
           anyArtistIds: hasVariantGroups ? vocalistFilters.map(v => v.id) : undefined,
@@ -401,9 +422,8 @@ async function fetchByArtistIds(
   const exhausted = matched.length < PAGE_SIZE;
   return {
     items: matched,
-    // まだ続きがある可能性がある場合は totalCount を大きく見積もることで
-    // 「もっと読み込む」ボタンを表示し続ける
-    totalCount: exhausted ? matched.length : apiOffset + 1,
+    // 全体の曲数は最後まで調べないと分からない。続きがありそうな間は、表示済みの曲数より1つ多くしておく
+    totalCount: (existingIds?.size ?? 0) + matched.length + (exhausted ? 0 : 1),
     nextApiStart: apiOffset,
   };
 }
@@ -458,9 +478,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
       exactApiOffset: 0,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const useBackend = LOCAL_SORT_RULES.has(sort)
-      || hasAdvancedFilters(advancedFilters)
-      || hasGlobalSongFilters(globalFilters);
+    const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters);
     try {
       const result = useBackend
         ? await searchSongsBackend({ query: trimmed, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
@@ -514,10 +532,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
       exactApiOffset: 0,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const useBackend = !!artistRole
-      || LOCAL_SORT_RULES.has(sort)
-      || hasAdvancedFilters(advancedFilters)
-      || hasGlobalSongFilters(globalFilters);
+    const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
     try {
       if (useBackend) {
         const result = await searchSongsBackend({
@@ -569,12 +584,8 @@ export const useSearchStore = create<SearchState>((set, get) => {
       resolvedArtistId,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const requiresBackend = !!artistRole
-      || LOCAL_SORT_RULES.has(sort)
-      || hasAdvancedFilters(advancedFilters)
-      || hasGlobalSongFilters(globalFilters);
+    const isLocal = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
     try {
-      const isLocal = requiresBackend;
       if (resolvedArtistId && vocalistFilters.length === 0) {
         const result = isLocal
           ? await searchSongsBackend({
@@ -603,7 +614,13 @@ export const useSearchStore = create<SearchState>((set, get) => {
       }
 
       const [artist, titleResult] = await Promise.all([
-        findArtistByName(query),
+        // Optional for a title search: its songs are shown even when VocaDB is down. With vocalist
+        // filters the artist is the only part of the query that is used, so the failure stays.
+        // An artist that is already chosen needs no lookup.
+        resolvedArtistId ? null : findArtistByName(query).catch(error => {
+          if (vocalistFilters.length > 0) throw error;
+          return null;
+        }),
         isLocal
           ? searchSongsBackend({ query, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
           : searchSongsPreferBackend({
@@ -616,6 +633,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
               songTypes,
             }),
       ]);
+      if (generation !== searchGeneration) return;
 
       // Keep an ID selected from a direct P/singer navigation when advanced
       // vocalist filters are added; name resolution is producer-only and can
@@ -642,7 +660,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         );
         if (generation !== searchGeneration) return;
         set({
-          results: isLocal ? items : applyLocalSort(items, sort, sortOrder),
+          results: items,
           totalCount,
           resolvedArtistId: producerArtistId ?? null,
           resolvedArtist: producerArtist,
@@ -665,6 +683,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         if (artist && !resolvedArtistId && artistResult.totalCount < LITTLE_KNOWN_PRODUCER_SONGS) {
           // Optional: the exact match stays when the lookup fails.
           const namesake = await findBetterKnownNamesake(query, artist).catch(() => null);
+          if (generation !== searchGeneration) return;
           if (namesake) {
             artistResult = await songsBy(namesake.id);
             producerArtistId = namesake.id;
@@ -930,14 +949,21 @@ export const useSearchStore = create<SearchState>((set, get) => {
       const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
       // A retry of a failed page clears its error (and the notice) as it starts.
       set({ isLoading: true, error: null });
+      const existingIds = new Set(results.map(s => s.id));
+      // 同じ値の曲が多い並びではページの境目で曲が重なる。並べ直さず、表示済みの曲だけ除いて足す。
+      // 除いた分は総数に届かないので、最後のページで総数を実際の曲数に合わせる。
+      const append = (items: Song[]) => {
+        const merged = [...results, ...items.filter(song => !existingIds.has(song.id))];
+        const isLast = items.length === 0 || (nextPage + 1) * PAGE_SIZE >= totalCount;
+        return { results: merged, totalCount: isLast ? merged.length : totalCount, currentPage: nextPage, isLoading: false };
+      };
 
       try {
         if (vocalistFilters.length > 0) {
-          const existingIds = new Set(results.map(s => s.id));
           const apiStart = vocalistMatchMode === 'Exact'
             ? exactApiOffset
             : nextPage * PAGE_SIZE;
-          const { items, nextApiStart } = await fetchByArtistIds(
+          const page = await fetchByArtistIds(
             resolvedArtistId ?? undefined,
             vocalistFilters,
             vocalistMatchMode,
@@ -952,16 +978,11 @@ export const useSearchStore = create<SearchState>((set, get) => {
           );
           if (generation !== searchGeneration) return;
           set({
-            results: LOCAL_SORT_RULES.has(sort) ? [...results, ...items] : applyLocalSort([...results, ...items], sort, sortOrder),
-            currentPage: nextPage,
-            exactApiOffset: nextApiStart ?? exactApiOffset,
-            isLoading: false,
+            ...append(page.items),
+            ...(vocalistMatchMode === 'Exact' && { totalCount: page.totalCount, exactApiOffset: page.nextApiStart }),
           });
         } else {
-          const useBackend = LOCAL_SORT_RULES.has(sort)
-            || !!artistRole
-            || hasAdvancedFilters(advancedFilters)
-            || hasGlobalSongFilters(globalFilters);
+          const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
           const result = useBackend
             ? await searchSongsBackend({
                 query: resolvedArtistId ? undefined : query,
@@ -980,11 +1001,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
                 songTypes,
               });
           if (generation !== searchGeneration) return;
-          set({
-            results: [...results, ...result.items],
-            currentPage: nextPage,
-            isLoading: false
-          });
+          set(append(result.items));
         }
       } catch (error) {
         if (generation !== searchGeneration) return;

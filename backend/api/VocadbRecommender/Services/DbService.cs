@@ -256,6 +256,10 @@ public partial class DbService
             return Volatile.Read(ref _publicationGeneration);
         }
 
+        // Take the connection before the lock. The publication guard waits for this lock
+        // too, so waiting here for a permit that a long ranking query holds would
+        // stop every recommendation request.
+        await using var conn = await OpenAsync(cancellationToken);
         await _publicationGenerationLock.WaitAsync(cancellationToken);
         try
         {
@@ -265,9 +269,7 @@ public partial class DbService
                 return Volatile.Read(ref _publicationGeneration);
             }
 
-            var generation =
-                await ReadRecommendationPublicationGenerationUncachedAsync(
-                    cancellationToken);
+            var generation = await ReadPublicationGenerationAsync(conn, cancellationToken);
             Volatile.Write(ref _publicationGeneration, generation);
             Volatile.Write(
                 ref _publicationGenerationExpiresUtcTicks,
@@ -290,6 +292,13 @@ public partial class DbService
     {
         cancellationToken.ThrowIfCancellationRequested();
         await using var conn = await OpenAsync(cancellationToken);
+        return await ReadPublicationGenerationAsync(conn, cancellationToken);
+    }
+
+    private static async Task<string> ReadPublicationGenerationAsync(
+        NpgsqlConnection conn,
+        CancellationToken cancellationToken)
+    {
         await using var cmd = new NpgsqlCommand(@"
             SELECT COALESCE(
                 (

@@ -76,6 +76,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
     searchOrigin,
     query,
     artistRole,
+    isExactMatch,
   } = useSearchStore(useShallow(state => ({
     results: state.results,
     isLoading: state.isLoading,
@@ -88,6 +89,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
     searchOrigin: state.searchOrigin,
     query: state.query,
     artistRole: state.artistRole,
+    isExactMatch: state.vocalistMatchMode === 'Exact' && state.vocalistFilters.length > 0,
   })));
   const globalFilterSettings = useGlobalFilterStore(useShallow(state => ({
     enabled: state.enabled,
@@ -171,6 +173,8 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
   );
 
   const showError = Boolean(error) && !pending;
+  // このボーカルだけ: the real number is not known before the last page (the store only says "one more").
+  const songCount = isExactMatch && results.length < totalCount ? null : totalCount;
 
   return (
     <div className="w-full px-3 pb-6 sm:px-4 lg:px-6">
@@ -187,7 +191,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
           navigate(searchPath(toolbarQuery, type));
         }}
         // The producer header already says how many songs there are.
-        totalCount={loading || showError || showProducerHeader ? null : totalCount}
+        totalCount={loading || showError || showProducerHeader ? null : songCount}
         appliedCount={appliedItems.length}
       />
       <AppliedFilterChips items={appliedItems} />
@@ -195,7 +199,7 @@ export default function SearchResults({ urlQuery, urlType, urlArtist, pending, o
         <ProducerHeader
           artist={headerArtist}
           role={urlArtist?.role ?? artistRole}
-          songCount={totalCount}
+          songCount={songCount}
           loading={loading}
           songs={results}
         />

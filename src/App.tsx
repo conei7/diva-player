@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-route
 import Layout from './components/layout/Layout';
 import KeyboardShortcuts from './components/player/KeyboardShortcuts';
 import GlobalPlayer from './components/player/GlobalPlayer';
-import { usePlayerStore } from './stores/playerStore';
+import { getRewoundProgress, usePlayerStore } from './stores/playerStore';
 import { useHistoryStore } from './stores/historyStore';
 import { useProgressStore } from './stores/progressStore';
 import { useImplicitFeedbackStore } from './stores/implicitFeedbackStore';
@@ -117,16 +117,18 @@ export function PlayerTracker() {
   const finalizePreviousPlayback = (previous: NonNullable<typeof prevSongRef.current>) => {
     if (finalizedPlaybackSequenceRef.current === previous.playbackSequence) return;
     finalizedPlaybackSequenceRef.current = previous.playbackSequence;
-    finalizeHistoryEntry(previous.id, previous.progress, previous.duration, previous.playbackSequence);
+    // 前の曲 restarts the song within the same playback: what was heard before it still counts.
+    const heard = Math.max(previous.progress, getRewoundProgress(previous.playbackSequence));
+    finalizeHistoryEntry(previous.id, heard, previous.duration, previous.playbackSequence);
     useImplicitFeedbackStore.getState().recordPlayback(
       previous.id,
-      previous.progress,
+      heard,
       previous.duration,
       previous.source,
     );
-    if (previous.source === 'auto' && previous.duration > 0 && previous.progress >= 8) {
-      const completionRate = Math.max(0, Math.min(1, previous.progress / previous.duration));
-      const outcome = previous.progress < 30 || completionRate < 0.2
+    if (previous.source === 'auto' && previous.duration > 0 && heard >= 8) {
+      const completionRate = Math.max(0, Math.min(1, heard / previous.duration));
+      const outcome = heard < 30 || completionRate < 0.2
         ? 'skip'
         : completionRate >= 0.7 ? 'complete' : 'neutral';
       // The close of a play still waiting for its 元に戻す ended that play's session: a session

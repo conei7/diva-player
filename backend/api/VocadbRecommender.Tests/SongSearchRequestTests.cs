@@ -22,6 +22,21 @@ public sealed class SongSearchRequestTests
     }
 
     [Fact]
+    public void EverySearchPage_BreaksTiesById()
+    {
+        var search = DbServiceSource.Member(
+            DbServiceSource.Read(), "private async Task<SongSearchExecution> ExecuteSongSearchAsync(");
+
+        // The leading column keeps the form of the search sort indexes (migration 0007).
+        Assert.Contains(
+            "string orderByClause = $\"ORDER BY {orderBy} {orderDir} NULLS LAST, id DESC\";",
+            search, StringComparison.Ordinal);
+        Assert.Equal(2, search.Split("OFFSET $").Length - 1);
+        Assert.Matches(@"FROM songs \{whereClause\} \{orderByClause\} OFFSET \$", search);
+        Assert.Matches(@"FROM songs\n\s+\{whereClause\}\n\s+\{orderByClause\}\n\s+OFFSET \$", search);
+    }
+
+    [Fact]
     public void Create_CanonicalizesOnlyOrderInsensitiveInputs()
     {
         var first = Create(

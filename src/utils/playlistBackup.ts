@@ -146,24 +146,33 @@ function parseImportedSong(value: unknown): Song | null {
   };
 }
 
-function parseSmartRule(value: unknown): Playlist['smartRule'] | undefined {
+/** Shared with the full backup. */
+export function parseSmartRule(value: unknown): SmartPlaylistRule | undefined {
   if (!isRecord(value)) return undefined;
-  const minYoutubeViews = value.minYoutubeViews;
-  const minNicoViews = value.minNicoViews;
-  if (typeof minYoutubeViews !== 'number' || !Number.isInteger(minYoutubeViews) || minYoutubeViews < 0) return undefined;
-  if (typeof minNicoViews !== 'number' || !Number.isInteger(minNicoViews) || minNicoViews < 0) return undefined;
-  const validTypes = ['Original', 'Remaster', 'Remix', 'Cover', 'Arrangement', 'Instrumental', 'Mashup', 'MusicPV', 'DramaPV', 'Other', 'Unspecified'] as const;
   const excludedSongTypes = Array.isArray(value.excludedSongTypes)
-    ? value.excludedSongTypes.filter((item): item is typeof validTypes[number] => typeof item === 'string' && validTypes.includes(item as typeof validTypes[number]))
+    ? value.excludedSongTypes.filter((item): item is SmartPlaylistRule['excludedSongTypes'][number] => typeof item === 'string' && [
+      'Original', 'Remaster', 'Remix', 'Cover', 'Arrangement', 'Instrumental', 'Mashup', 'MusicPV', 'DramaPV', 'Other', 'Unspecified',
+    ].includes(item))
     : [];
+  if (typeof value.minYoutubeViews !== 'number' || !Number.isInteger(value.minYoutubeViews) || value.minYoutubeViews < 0) return undefined;
+  if (typeof value.minNicoViews !== 'number' || !Number.isInteger(value.minNicoViews) || value.minNicoViews < 0) return undefined;
+  const producerId = typeof value.producerId === 'number' && Number.isInteger(value.producerId) && value.producerId > 0
+    ? value.producerId
+    : undefined;
   return normalizeSmartPlaylistRule({
-    minYoutubeViews,
-    minNicoViews,
+    minYoutubeViews: value.minYoutubeViews,
+    minNicoViews: value.minNicoViews,
     excludedSongTypes,
     maxSongs: value.maxSongs as SmartPlaylistRule['maxSongs'],
     sortBy: value.sortBy as SmartPlaylistRule['sortBy'],
-    producerId: typeof value.producerId === 'number' && Number.isInteger(value.producerId) && value.producerId > 0 ? value.producerId : undefined,
+    producerId,
     producerName: typeof value.producerName === 'string' ? value.producerName : undefined,
+    publishYearFrom: typeof value.publishYearFrom === 'string' ? value.publishYearFrom : undefined,
+    publishYearTo: typeof value.publishYearTo === 'string' ? value.publishYearTo : undefined,
+    lengthMinSeconds: typeof value.lengthMinSeconds === 'string' ? value.lengthMinSeconds : undefined,
+    lengthMaxSeconds: typeof value.lengthMaxSeconds === 'string' ? value.lengthMaxSeconds : undefined,
+    pvService: value.pvService as SmartPlaylistRule['pvService'],
+    audioComputed: value.audioComputed as SmartPlaylistRule['audioComputed'],
   });
 }
 

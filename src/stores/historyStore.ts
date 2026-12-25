@@ -73,7 +73,7 @@ interface HistoryState {
 }
 
 let initializePromise: Promise<void> | null = null;
-let oldestLoadedEventId: number | undefined;
+let oldestLoadedEvent: ListeningPlayEvent | undefined;
 let historyPageHasMore = false;
 const pendingFinalizations = new Map<number, { progressSeconds: number; durationSeconds: number }>();
 
@@ -160,11 +160,14 @@ async function readAllPlayEvents(): Promise<ListeningPlayEvent[]> {
   return requestToPromise(tx.objectStore(PLAY_STORE).getAll());
 }
 
+/** By play time: imported older plays have higher ids than the plays already here. */
+const newestFirst = (a: ListeningPlayEvent, b: ListeningPlayEvent) => b.t - a.t || (b.id ?? 0) - (a.id ?? 0);
+
 /** Search the complete raw event log, not only the 300 entries shown initially. */
 export async function searchHistoryEntries(query: string): Promise<HistoryEntry[]> {
   if (!query.trim() || typeof indexedDB === 'undefined') return [];
   const events = await readAllPlayEvents();
-  events.sort((a, b) => (b.id ?? 0) - (a.id ?? 0) || b.t - a.t);
+  events.sort(newestFirst);
   const entries = await loadEntriesFromEvents(events);
   return filterHistoryEntries(entries, query);
 }
@@ -175,11 +178,11 @@ async function loadHistorySnapshot(allEvents?: ListeningPlayEvent[]): Promise<Hi
   // Raw events are compact. Restore cooldowns from all of them while keeping
   // the expensive metadata lookup limited to the latest 300 display entries.
   allEvents ??= await readAllPlayEvents();
-  const events = allEvents.slice(-RECENT_ENTRY_LIMIT).reverse();
+  const events = [...allEvents].sort(newestFirst).slice(0, RECENT_ENTRY_LIMIT);
   const entries = await loadEntriesFromEvents(events);
   const totalPlays = allEvents.length;
-  oldestLoadedEventId = events.at(-1)?.id;
-  historyPageHasMore = events.length >= RECENT_ENTRY_LIMIT && oldestLoadedEventId !== undefined;
+  oldestLoadedEvent = events.at(-1);
+  historyPageHasMore = events.length >= RECENT_ENTRY_LIMIT;
   return {
     entries,
     lastPlayedAtBySongId: latestPlayedAtBySongId(allEvents),
@@ -189,14 +192,13 @@ async function loadHistorySnapshot(allEvents?: ListeningPlayEvent[]): Promise<Hi
   };
 }
 
-async function readRecentPlayEvents(limit: number, beforeId?: number): Promise<ListeningPlayEvent[]> {
+async function readPlayEventsBefore(before: ListeningPlayEvent, limit: number): Promise<ListeningPlayEvent[]> {
   const db = await openHistoryDb();
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(PLAY_STORE, 'readonly');
-    const store = tx.objectStore(PLAY_STORE);
-    const range = beforeId === undefined ? undefined : IDBKeyRange.upperBound(beforeId, true);
-    const request = store.openCursor(range ?? null, 'prev');
+    // Walks back by play time, then by id.
+    const request = tx.objectStore(PLAY_STORE).index('playedAt').openCursor(IDBKeyRange.upperBound(before.t), 'prev');
     const events: ListeningPlayEvent[] = [];
 
     request.onsuccess = () => {
@@ -206,7 +208,8 @@ async function readRecentPlayEvents(limit: number, beforeId?: number): Promise<L
         return;
       }
 
-      events.push(cursor.value as ListeningPlayEvent);
+      const event = cursor.value as ListeningPlayEvent;
+      if (newestFirst(before, event) < 0) events.push(event);
       cursor.continue();
     };
 
@@ -364,13 +367,13 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
 
   loadMoreHistory: async () => {
     const { hasMoreEntries, isLoadingMore } = get();
-    if (!hasMoreEntries || isLoadingMore || oldestLoadedEventId === undefined) return;
+    if (!hasMoreEntries || isLoadingMore || !oldestLoadedEvent) return;
     set({ isLoadingMore: true });
     try {
-      const events = await readRecentPlayEvents(RECENT_ENTRY_LIMIT, oldestLoadedEventId);
+      const events = await readPlayEventsBefore(oldestLoadedEvent, RECENT_ENTRY_LIMIT);
       const olderEntries = await loadEntriesFromEvents(events);
-      oldestLoadedEventId = events.at(-1)?.id;
-      historyPageHasMore = events.length >= RECENT_ENTRY_LIMIT && oldestLoadedEventId !== undefined;
+      oldestLoadedEvent = events.at(-1);
+      historyPageHasMore = events.length >= RECENT_ENTRY_LIMIT;
       const latestEntries = get().entries;
       set({
         entries: [...latestEntries, ...olderEntries],
@@ -457,7 +460,7 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
   clearHistory: async () => {
     await clearPlayEvents();
     pendingFinalizations.clear();
-    oldestLoadedEventId = undefined;
+    oldestLoadedEvent = undefined;
     historyPageHasMore = false;
     set({
       entries: [],

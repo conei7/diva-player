@@ -18,7 +18,7 @@ interface SearchResultsToolbarProps {
   query: string;
   type: SearchType;
   onTypeChange: (type: SearchType) => void;
-  /** null while loading (no count is shown). */
+  /** null while loading or not known (no count is shown). */
   totalCount: number | null;
   /** Number of applied conditions (badge on 詳細検索). */
   appliedCount: number;

@@ -327,6 +327,26 @@ describe('legacy generated playlist migration', () => {
     usePlaylistStore.setState({ playlists: [], folders: [] });
   });
 
+  it('folds extra 後で聴く lists left by earlier restores into the real one', async () => {
+    const localStorage = createLocalStorage();
+    localStorage.setItem('diva_playlists', JSON.stringify([
+      { id: 'watch-later', name: '後で聴く', songs: [song(1)], isPinned: true, createdAt: 1, updatedAt: 1 },
+      { id: 'user-playlist', name: '後で聴く', songs: [song(8)], createdAt: 2, updatedAt: 2 },
+      { id: 'copy-1', name: '後で聴く', songs: [song(1), song(2)], isPinned: true, createdAt: 1, updatedAt: 1 },
+      { id: 'copy-2', name: '後で聴く', songs: [song(2), song(3)], isPinned: true, createdAt: 1, updatedAt: 1 },
+    ]));
+    vi.stubGlobal('localStorage', localStorage);
+    vi.stubGlobal('crypto', undefined);
+    await usePlaylistStore.getState().loadPlaylists();
+
+    const saved = JSON.parse(localStorage.getItem('diva_playlists') ?? '[]') as Array<{ id: string; songs: Song[] }>;
+    expect(saved.map(item => [item.id, item.songs.map(entry => entry.id)])).toEqual([
+      ['watch-later', [1, 2, 3]],
+      ['user-playlist', [8]],
+    ]);
+    expect(usePlaylistStore.getState().playlists.map(item => item.id)).toEqual(['watch-later', 'user-playlist']);
+  });
+
   it('removes the old ephemeral Dig playlist while preserving user playlists', async () => {
     const localStorage = createLocalStorage();
     localStorage.setItem('diva_playlists', JSON.stringify([

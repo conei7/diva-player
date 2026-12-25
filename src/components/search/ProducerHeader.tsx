@@ -28,7 +28,8 @@ interface ProducerHeaderProps {
   artist: ResolvedSearchArtist;
   /** Credit role from `?artistRole=` (shown as a removable chip). */
   role?: string | null;
-  songCount: number;
+  /** null while the number is not known (no count is shown). */
+  songCount: number | null;
   loading: boolean;
   songs: readonly Song[];
 }
@@ -49,7 +50,7 @@ export default function ProducerHeader({ artist, role, songCount, loading, songs
   const canFavorite = artistType ? FAVORITE_TYPES.has(artistType) : !role;
   const meta = [
     artistType ? artistTypeLabel(artistType, language) : null,
-    loading ? null : formatCount(songCount, 'song', language),
+    loading || songCount === null ? null : formatCount(songCount, 'song', language),
   ].filter(Boolean).join(' · ');
 
   // The same pill as on the song page and the フォロー中 page (フォロー / フォロー中).

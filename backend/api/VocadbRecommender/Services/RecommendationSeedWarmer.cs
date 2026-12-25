@@ -33,27 +33,7 @@ public sealed class RecommendationSeedWarmer(
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
                 if (!warmup.Completed) continue;
-                string generation;
-                try
-                {
-                    generation = await db.GetRecommendationPublicationGenerationAsync(stoppingToken);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger.LogWarning(exception, "recommendation_seed_warm_generation_failed");
-                    continue;
-                }
-
-                // The first generation seen is the one listeners are already filling.
-                if (warmedGeneration is null)
-                {
-                    warmedGeneration = generation;
-                    continue;
-                }
-                if (generation == warmedGeneration) continue;
-
-                if (await WarmAsync(generation, stoppingToken))
-                    warmedGeneration = generation;
+                warmedGeneration = await CheckAsync(warmedGeneration, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -61,6 +41,32 @@ public sealed class RecommendationSeedWarmer(
             // Normal host shutdown interrupts the periodic wait.
         }
     }
+
+    /// <summary>
+    /// Handles one tick. A failure is logged and retried on the next tick: an
+    /// exception that left this background service would stop the whole API host.
+    /// </summary>
+    /// <returns>The generation that needs no more warming.</returns>
+    internal async Task<string?> CheckAsync(string? warmedGeneration, CancellationToken stoppingToken)
+    {
+        try
+        {
+            var generation = await db.GetRecommendationPublicationGenerationAsync(stoppingToken);
+            // The first generation seen is the one listeners are already filling.
+            if (warmedGeneration is null || generation == warmedGeneration)
+                return generation;
+            return await WarmAsync(generation, stoppingToken) ? generation : warmedGeneration;
+        }
+        catch (Exception exception) when (!IsShutdown(exception, stoppingToken))
+        {
+            logger.LogWarning(exception, "recommendation_seed_warm_check_failed");
+            return warmedGeneration;
+        }
+    }
+
+    // A cancellation can also come from a timeout or another caller's request.
+    private static bool IsShutdown(Exception exception, CancellationToken stoppingToken) =>
+        exception is OperationCanceledException && stoppingToken.IsCancellationRequested;
 
     /// <returns>True when every seed was handled; false to retry on the next tick.</returns>
     private async Task<bool> WarmAsync(string generation, CancellationToken cancellationToken)
@@ -100,7 +106,7 @@ public sealed class RecommendationSeedWarmer(
                 await results.GetSongCardJsonAsync(db, cardIds, cancellationToken);
                 warmed++;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (!IsShutdown(exception, cancellationToken))
             {
                 failed++;
                 logger.LogWarning(exception, "recommendation_seed_warm_failed seed={Seed}", seed);

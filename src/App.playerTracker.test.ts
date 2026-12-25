@@ -184,6 +184,58 @@ async function closeWithUndo(): Promise<() => void> {
 
 const skips = () => stores.feedback.getState().getFeedback(closed.id)?.skipCount ?? 0;
 
+describe('PlayerTracker and 前の曲', () => {
+  const hearUntil = (seconds: number) => {
+    stores.progress.getState().setProgress(seconds);
+    render();
+  };
+
+  it('keeps a song heard almost to its end complete after a rewind', () => {
+    const sequence = playClosedSongFor20Seconds();
+    hearUntil(185);
+    stores.player.getState().previous();
+    render();
+    hearUntil(15);
+    stores.player.getState().next();
+    render();
+    expect(finalizeHistoryEntry.mock.calls).toEqual([[closed.id, 185, 200, sequence]]);
+    expect(stores.feedback.getState().getFeedback(closed.id)).toMatchObject({ skipCount: 0, completeCount: 1 });
+    expect(recordBanditOutcome.mock.calls).toEqual([['balanced', 'complete']]);
+
+    // The rewind belongs to that play alone.
+    hearUntil(10);
+    stores.player.getState().closePlayer();
+    render();
+    expect(finalizeHistoryEntry).toHaveBeenLastCalledWith(following.id, 10, 200, sequence + 1);
+  });
+
+  it('keeps the furthest position over several rewinds', () => {
+    const sequence = playClosedSongFor20Seconds();
+    const later = Date.now() + 60_000;
+    hearUntil(185);
+    stores.player.getState().previous();
+    render();
+    hearUntil(40);
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    stores.player.getState().previous();
+    render();
+    hearUntil(5);
+    stores.player.getState().next();
+    render();
+    expect(finalizeHistoryEntry.mock.calls).toEqual([[closed.id, 185, 200, sequence]]);
+  });
+
+  it('still counts a song rewound and left early as a skip', () => {
+    const sequence = playClosedSongFor20Seconds();
+    stores.player.getState().previous();
+    render();
+    stores.player.getState().next();
+    render();
+    expect(finalizeHistoryEntry.mock.calls).toEqual([[closed.id, 20, 200, sequence]]);
+    expect(skips()).toBe(1);
+  });
+});
+
 describe('PlayerTracker and プレイヤーを閉じる with 元に戻す', () => {
   it('holds back the closed play while 元に戻す is offered', async () => {
     const sequence = playClosedSongFor20Seconds();
