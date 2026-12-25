@@ -224,3 +224,17 @@ export async function searchSongsBackend(
   });
   return value.data;
 }
+
+/** Longer texts are sentences, not a misspelled title or name. */
+const MAX_SPELLING_LENGTH = 60;
+
+/** The title, the name, or the title and the name closest to a text that found no song. */
+export async function findCloseSpelling(text: string): Promise<string[]> {
+  if (text.length > MAX_SPELLING_LENGTH) return [];
+  const response = await scheduleFetch(
+    `${RECOMMENDER_API}/api/songs/search/close-spelling?query=${encodeURIComponent(text)}`, undefined, 'foreground',
+  );
+  if (!response.ok) return [];
+  const data: { words?: string[] } = await response.json();
+  return data.words ?? [];
+}

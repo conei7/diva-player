@@ -1187,7 +1187,7 @@ for (const route of [
     `${route} must pass RequestAborted to its service call`,
   );
 }
-for (const endpointName of ['GetSongsByIdsAsync', 'GetExternalViewsAsync', 'GetViewHistoryAsync']) {
+for (const endpointName of ['GetSongsByIdsAsync', 'GetCloseSpellingAsync', 'GetExternalViewsAsync', 'GetViewHistoryAsync']) {
   const marker = `private static async Task<IResult> ${endpointName}`;
   const start = songReadEndpoints.indexOf(marker);
   assert.notEqual(start, -1, `${endpointName} was not found`);
