@@ -70,8 +70,8 @@ internal static class SongReadEndpoints
         CancellationToken cancellationToken)
     {
         var text = query?.Trim() ?? string.Empty;
-        if (text.Length is < 1 or > CloseSpelling.MaxLength)
-            return Results.BadRequest(new { error = $"query length must be between 1 and {CloseSpelling.MaxLength}" });
+        if (text.Length is < 1 or > CloseSpelling.MaxLength || text.Contains('\0'))
+            return Results.BadRequest(new { error = $"query must be 1 to {CloseSpelling.MaxLength} characters of text" });
 
         var timing = System.Diagnostics.Stopwatch.StartNew();
         var words = await db.FindCloseSpellingAsync(text, cancellationToken);

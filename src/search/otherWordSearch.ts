@@ -76,12 +76,17 @@ async function searchTitleAndNames(words: string[], sources: OtherWordSources): 
   if (words.length < 2 || words.length > MAX_WORDS) return null;
 
   const splits = splitTitleAndNames(words);
-  const readings = await Promise.all(splits.map(async ({ title, names }) => {
-    const [titled, artist] = await Promise.all([sources.searchTitle(title), sources.findArtist(names.join(' '))]);
-    // The artist also finds songs that show another name: メルト by supercell is listed under ryo.
-    const byArtist = artist && titled.length > 0 ? await sources.searchTitleByArtist(title, artist.id) : [];
-    return { title, names, byArtist, byName: titled.filter(song => matchesWords(song, names)) };
-  }));
+  return mergeReadings(await Promise.all(splits.map(({ title, names }) => readTitleAndNames(title, names, sources))));
+}
+
+async function readTitleAndNames(title: string, names: string[], sources: OtherWordSources) {
+  const [titled, artist] = await Promise.all([sources.searchTitle(title), sources.findArtist(names.join(' '))]);
+  // The artist also finds songs that show another name: メルト by supercell is listed under ryo.
+  const byArtist = artist && titled.length > 0 ? await sources.searchTitleByArtist(title, artist.id) : [];
+  return { title, names, byArtist, byName: titled.filter(song => matchesWords(song, names)) };
+}
+
+function mergeReadings(readings: Awaited<ReturnType<typeof readTitleAndNames>>[]): OtherWordResult | null {
   const items = new Map<number, Song>();
   for (const song of [...readings.flatMap(reading => reading.byArtist), ...readings.flatMap(reading => reading.byName)]) {
     if (!items.has(song.id)) items.set(song.id, song);
@@ -94,7 +99,7 @@ async function searchTitleAndNames(words: string[], sources: OtherWordSources): 
 async function searchCloseSpelling(text: string, sources: OtherWordSources): Promise<OtherWordResult | null> {
   const [title, name] = await sources.findCloseSpelling(text);
   if (!title) return null;
-  const found = await sources.searchTitle(title);
-  const items = name ? found.filter(song => matchesWords(song, [name])) : found;
-  return items.length > 0 ? { items, words: name ? [title, name] : [title] } : null;
+  if (name) return mergeReadings([await readTitleAndNames(title, [name], sources)]);
+  const items = await sources.searchTitle(title);
+  return items.length > 0 ? { items, words: [title] } : null;
 }

@@ -6,7 +6,9 @@ namespace VocadbRecommender.Services;
 public partial class DbService
 {
     private static readonly TimeSpan CloseSpellingLifetime = TimeSpan.FromMinutes(30);
-    private const int CloseSpellingTimeoutSeconds = 3;
+    private static readonly TimeSpan UnfinishedCloseSpellingLifetime = TimeSpan.FromMinutes(1);
+    /// <summary>For the whole lookup. It usually takes 0.1 to 0.3 s on the SBC.</summary>
+    private static readonly TimeSpan CloseSpellingDeadline = TimeSpan.FromSeconds(2);
 
     /// <summary>People and groups whose songs a listener looks for by name; not illustrators or labels.</summary>
     private static string NamedArtistTypesSql =>
@@ -24,35 +26,57 @@ public partial class DbService
         if (_objectCache.TryGetValue(cacheKey, out CachedCloseSpelling? cached) && cached is not null)
             return cached.Words;
 
-        var words = CloseSpelling.Fold(text).Length < 2
-            ? []
-            : await LoadCloseSpellingAsync(text, cancellationToken);
+        var (words, complete) = CloseSpelling.IsLongEnough(text)
+            ? await LoadCloseSpellingAsync(text, cancellationToken)
+            : ([], true);
         _objectCache.Set(
             cacheKey,
             new CachedCloseSpelling(words),
-            CloseSpellingLifetime,
+            complete ? CloseSpellingLifetime : UnfinishedCloseSpellingLifetime,
             words.Sum(word => word.Length * sizeof(char)));
         return words;
     }
 
-    private async Task<string[]> LoadCloseSpellingAsync(string text, CancellationToken cancellationToken)
+    /// <summary>What was found by the deadline. A slow database costs the correction, not the page.</summary>
+    private async Task<(string[] Words, bool Complete)> LoadCloseSpellingAsync(
+        string text, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(CloseSpellingDeadline);
+        var found = new List<string[]>();
+        try
+        {
+            await ReadCloseSpellingAsync(text, found, deadline.Token);
+            return (found.LastOrDefault() ?? [], true);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return (found.LastOrDefault() ?? [], false);
+        }
+    }
+
+    /// <summary>Adds each better reading to <paramref name="found"/>; the last one is the answer.</summary>
+    private async Task ReadCloseSpellingAsync(string text, List<string[]> found, CancellationToken cancellationToken)
     {
         await using var conn = await OpenAsync(cancellationToken);
         // The threshold below lasts for this transaction, so the pooled connection keeps its own.
         await using var transaction = await conn.BeginTransactionAsync(cancellationToken);
 
         var title = CloseSpelling.Closest(text, await ReadCloseTitlesAsync(conn, text, cancellationToken));
-        if (title is not null && CloseSpelling.Fold(title.Text) == CloseSpelling.Fold(text))
-            return [title.Text.Trim()];
+        if (title is not null)
+        {
+            found.Add([title.Text.Trim()]);
+            if (CloseSpelling.EditsBetween(text, title.Text) == 0) return;
+        }
 
         var name = CloseSpelling.Closest(text, await ReadCloseNamesAsync(conn, text, cancellationToken));
-        var whole = new[] { title, name }.OfType<SpellingCandidate>().ToArray();
-        string[] single = CloseSpelling.Closest(text, whole) is { } meant ? [meant.Text.Trim()] : [];
-        if (single.Length > 0 && CloseSpelling.EditsBetween(text, single[0]) <= 1)
-            return single;
+        if (CloseSpelling.Closest(text, new[] { title, name }.OfType<SpellingCandidate>()) is { } meant)
+        {
+            found.Add([meant.Text.Trim()]);
+            if (CloseSpelling.EditsBetween(text, meant.Text) <= 1) return;
+        }
 
         // 「ハチ マトリョーシカ」 is two edits from a title of its own, and exact as a name next to a title.
-        string[] best = [];
         var bestPopularity = double.NegativeInfinity;
         foreach (var (titleText, nameText) in CloseSpelling.TitleAndName(text))
         {
@@ -60,14 +84,13 @@ public partial class DbService
                          .GroupBy(song => song.Artist))
             {
                 if (CloseSpelling.ClosestCredit(nameText, artist.Key) is not { } credit
-                    || CloseSpelling.Closest(titleText, artist.Select(song => song.Title)) is not { } found
-                    || found.Popularity <= bestPopularity)
+                    || CloseSpelling.Closest(titleText, artist.Select(song => song.Title)) is not { } close
+                    || close.Popularity <= bestPopularity)
                     continue;
-                best = [found.Text.Trim(), credit];
-                bestPopularity = found.Popularity;
+                found.Add([close.Text.Trim(), credit]);
+                bestPopularity = close.Popularity;
             }
         }
-        return best.Length > 0 ? best : single;
     }
 
     private static async Task UseTrigramThresholdAsync(
@@ -89,7 +112,7 @@ public partial class DbService
             WHERE name % $1
             GROUP BY name
             ORDER BY similarity(name, $1) DESC, plays DESC
-            LIMIT 200", conn) { CommandTimeout = CloseSpellingTimeoutSeconds };
+            LIMIT 200", conn);
         command.Parameters.AddWithValue(text);
         var titles = new List<SpellingCandidate>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -119,7 +142,7 @@ public partial class DbService
                 WHERE similarity(candidate.name, $1) >= 0.2
                 ORDER BY similarity(candidate.name, $1) DESC, candidate.id
                 LIMIT 40
-            ) close", conn) { CommandTimeout = CloseSpellingTimeoutSeconds };
+            ) close", conn);
         command.Parameters.AddWithValue(text);
         var names = new List<SpellingCandidate>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -143,7 +166,7 @@ public partial class DbService
               AND (strpos(lower(artist_string), lower($2)) > 0 OR word_similarity($2, artist_string) >= 0.4)
             GROUP BY artist_string, name
             ORDER BY similarity(name, $1) DESC, plays DESC
-            LIMIT 200", conn) { CommandTimeout = CloseSpellingTimeoutSeconds };
+            LIMIT 200", conn);
         command.Parameters.AddWithValue(title);
         command.Parameters.AddWithValue(name);
         var songs = new List<(string, SpellingCandidate)>();

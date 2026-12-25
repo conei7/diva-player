@@ -54,15 +54,26 @@ public sealed class CloseSpellingTests
         const string credits = "ハチ feat. 初音ミク, グミ";
         Assert.Equal("ハチ", CloseSpelling.ClosestCredit("ハチ", credits));
         Assert.Equal("初音ミク", CloseSpelling.ClosestCredit("初音ミグ", credits));
-        Assert.Equal("ミク", CloseSpelling.ClosestCredit("ミク", credits));
+        Assert.Equal("初音ミク", CloseSpelling.ClosestCredit("ミク", credits));
+        Assert.Equal("DECO*27 Official", CloseSpelling.ClosestCredit("deco27", "DECO*27 Official feat. 初音ミク"));
         Assert.Null(CloseSpelling.ClosestCredit("wowaka", credits));
     }
 
     [Fact]
     public void TitleAndName_TriesBothOrders_ForUpToFourWords()
     {
-        Assert.Equal([("a", "b c"), ("b c", "a"), ("a b", "c"), ("c", "a b")], CloseSpelling.TitleAndName("a b  c"));
-        Assert.Empty(CloseSpelling.TitleAndName("a"));
-        Assert.Empty(CloseSpelling.TitleAndName("a b c d e"));
+        Assert.Equal(
+            [("aa", "bb cc"), ("bb cc", "aa"), ("aa bb", "cc"), ("cc", "aa bb")],
+            CloseSpelling.TitleAndName("aa bb  cc"));
+        Assert.Empty(CloseSpelling.TitleAndName("aa"));
+        Assert.Empty(CloseSpelling.TitleAndName("aa bb cc dd ee"));
+    }
+
+    [Fact]
+    public void TitleAndName_SkipsLoneLettersAndSymbols()
+    {
+        Assert.Equal([("ハチ", "zz ♪"), ("zz ♪", "ハチ")], CloseSpelling.TitleAndName("ハチ zz ♪"));
+        Assert.Empty(CloseSpelling.TitleAndName("♪ ハチ"));
+        Assert.Empty(CloseSpelling.TitleAndName("a b"));
     }
 }

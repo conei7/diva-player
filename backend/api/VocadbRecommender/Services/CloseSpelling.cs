@@ -12,6 +12,7 @@ public static class CloseSpelling
     /// <summary>Longer texts are sentences; shorter ones are one letter away from everything.</summary>
     public const int MaxLength = 60;
     private const int MaxWords = 4;
+    private const int MinFoldedLength = 2;
     private const double PopularityPerEdit = 1.5;
     /// <summary>One song by an artist weighs as much as this many plays of a title.</summary>
     private const double PlaysPerSong = 3000;
@@ -36,6 +37,8 @@ public static class CloseSpelling
         return folded.ToString();
     }
 
+    public static bool IsLongEnough(string text) => Fold(text).Length >= MinFoldedLength;
+
     /// <summary>Edits that still count as the same word: none for two letters, one up to seven.</summary>
     public static int AllowedEdits(string folded) => folded.Length switch
     {
@@ -57,7 +60,7 @@ public static class CloseSpelling
     public static SpellingCandidate? Closest(string text, IEnumerable<SpellingCandidate> candidates)
     {
         var typed = Fold(text);
-        if (typed.Length < 2) return null;
+        if (typed.Length < MinFoldedLength) return null;
         var allowed = AllowedEdits(typed);
         SpellingCandidate? best = null;
         var bestRank = (Same: false, Score: double.NegativeInfinity);
@@ -84,9 +87,9 @@ public static class CloseSpelling
             .ToArray();
         if (Closest(name, credits) is { } close) return close.Text;
         var typed = Fold(name);
-        return typed.Length >= 2 && credits.Any(credit => Fold(credit.Text).Contains(typed, StringComparison.Ordinal))
-            ? name
-            : null;
+        return typed.Length < MinFoldedLength
+            ? null
+            : credits.FirstOrDefault(credit => Fold(credit.Text).Contains(typed, StringComparison.Ordinal))?.Text;
     }
 
     /// <summary>Each way to read the words as one title next to one name, in both orders.</summary>
@@ -99,6 +102,8 @@ public static class CloseSpelling
         {
             var left = string.Join(' ', words[..split]);
             var right = string.Join(' ', words[split..]);
+            // A lone letter or symbol matches nothing and would read most of the catalogue to say so.
+            if (!IsLongEnough(left) || !IsLongEnough(right)) continue;
             readings.Add((left, right));
             readings.Add((right, left));
         }
