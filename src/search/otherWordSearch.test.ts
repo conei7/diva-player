@@ -62,11 +62,31 @@ describe('searching again when a text finds no title', () => {
     expect(await searchOtherWords('メルド kaitoo', all)).toEqual({ items: [cover], words: ['メルト', 'KAITO'] });
   });
 
-  it('does not look for another spelling when the words found songs', async () => {
-    const all = sources({ 'メルト': [ryo] });
-    expect(ids(await searchOtherWords('メルト ryo', all))).toEqual([1]);
-    expect(ids(await searchOtherWords('めると', all))).toEqual([1]);
-    expect(all.findCloseSpelling).not.toHaveBeenCalled();
+  it('prefers the words themselves and does not wait for the closest spelling', async () => {
+    const titles = { 'メルト': [ryo], 'ローリンガール': [rolling] };
+    for (const findCloseSpelling of [
+      async () => ['ローリンガール'],
+      () => new Promise<string[]>(() => undefined),
+      async () => { throw new Error('offline'); },
+    ]) {
+      const all = sources(titles, { findCloseSpelling });
+      expect(ids(await searchOtherWords('メルト ryo', all))).toEqual([1]);
+      expect(ids(await searchOtherWords('めると', all))).toEqual([1]);
+    }
+  });
+
+  it('asks for the closest spelling before the other searches answer', async () => {
+    let answer: (songs: Song[]) => void = () => undefined;
+    const all = sources({}, {
+      searchTitle: vi.fn((title: string) => (title === 'ローリンガール'
+        ? Promise.resolve([rolling])
+        : new Promise<Song[]>(resolve => { answer = resolve; }))),
+      findCloseSpelling: vi.fn(async () => ['ローリンガール']),
+    });
+    const result = searchOtherWords('ろーりんがる', all);
+    await vi.waitFor(() => expect(all.searchTitle).toHaveBeenCalledWith('ローリンガール'));
+    answer([]);
+    expect(ids(await result)).toEqual([3]);
   });
 
   it('does not split long sentences', async () => {

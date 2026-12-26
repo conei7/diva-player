@@ -54,7 +54,7 @@ export function splitTitleAndNames(words: string[]): Array<{ title: string; name
 /**
  * A search looks for the whole text in the title, so 「メルト supercell」 finds nothing. When that
  * happens this reads the text again: another kana, without words such as 歌詞, and as a title next to
- * the name of a producer or singer. Only when all of that finds nothing does it ask for the closest
+ * the name of a producer or singer. Only when all of that finds nothing does it use the closest
  * spelling in the catalogue: 「ローリンガル」 → ローリンガール.
  */
 export async function searchOtherWords(query: string, sources: OtherWordSources): Promise<OtherWordResult | null> {
@@ -65,11 +65,16 @@ export async function searchOtherWords(query: string, sources: OtherWordSources)
   const words = kept.length > 0 ? kept : allWords;
   const plain = words.join(' ');
 
+  // Asked at the start: from the public site every request waits about half a second for its answer.
+  const closeSpelling = searchCloseSpelling(plain, sources);
+  // A failed lookup must not count as unhandled when the words themselves find songs.
+  closeSpelling.catch(() => undefined);
+
   const spellings = [...new Set([plain, toKatakana(plain), toHiragana(plain)])].filter(text => text && text !== original);
   const spelled = await Promise.all(spellings.map(sources.searchTitle));
   const spelledIndex = spelled.findIndex(items => items.length > 0);
   if (spelledIndex >= 0) return { items: spelled[spelledIndex], words: [spellings[spelledIndex]] };
-  return await searchTitleAndNames(words, sources) ?? searchCloseSpelling(plain, sources);
+  return await searchTitleAndNames(words, sources) ?? closeSpelling;
 }
 
 async function searchTitleAndNames(words: string[], sources: OtherWordSources): Promise<OtherWordResult | null> {

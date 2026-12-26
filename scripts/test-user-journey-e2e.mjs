@@ -481,8 +481,9 @@ try {
       clickText(page, '[data-testid="toast-host"]', '再読み込み'),
     ]);
     await page.waitForSelector('[data-testid="watch-action-bar"]');
+    // The dialog listens for Escape from the moment it takes the focus, shortly after it is drawn.
     const shortcutDialog = () => page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"]')]
-      .some(dialog => dialog.textContent.includes('キーボード ショートカット')), { timeout: 10000 });
+      .some(dialog => dialog.textContent.includes('キーボード ショートカット') && dialog.contains(document.activeElement)), { timeout: 10000 });
     await pressQuestionMark(page);
     await shortcutDialog();
     await page.keyboard.press('Escape');
