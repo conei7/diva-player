@@ -693,14 +693,10 @@ jobs:
           set -euo pipefail
           # Every scripts/test-*.py runs in CI. The steps in this job name some of
           # them; this step runs the rest, so a new test file cannot be left out.
-          # The ranking projection compares SQL against the live production
-          # database container and stays a manual tool.
-          manual=' scripts/test-ranking-history-projection.py '
           found=0
           ran=0
           for test in scripts/test-*.py; do
             found=$((found + 1))
-            case "$manual" in *" $test "*) continue ;; esac
             if grep -q -F -- "python -B $test" .github/workflows/deploy.yml || grep -q -F -- "python3 -B $test" .github/workflows/deploy.yml; then
               continue
             fi
