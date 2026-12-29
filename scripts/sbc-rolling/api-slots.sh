@@ -57,14 +57,6 @@ wait_slot_up() {
     return 1
 }
 
-old_image_for_slot() {
-    case "$1" in
-        api_a) printf '%s\n' "$OLD_API_A_IMAGE" ;;
-        api_b) printf '%s\n' "$OLD_API_B_IMAGE" ;;
-        *) return 1 ;;
-    esac
-}
-
 peer_for_slot() {
     case "$1" in
         api_a) printf '%s\n' "api_b" ;;

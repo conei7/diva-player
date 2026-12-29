@@ -199,7 +199,6 @@ finally:
 }
 
 mark_secret_cleanup_unresolved() {
-    SECRET_CLEANUP_UNRESOLVED=true
     record_state "backend_env.private_cleanup" \
         "failed-exact-inode-unlink-deploy-lock-retained" || true
     record_state "deployment.interlock" \

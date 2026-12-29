@@ -79,7 +79,6 @@ rollback_web() {
             return 1
         fi
         WEB_REPLACEMENT_STARTED=false
-        WEB_UPDATED=false
         record_state "web.rollback" "removed-new-container"
         return 0
     fi
@@ -151,7 +150,6 @@ rollback_web() {
     fi
     WEB_PREVIOUS_PRESERVED=false
     WEB_REPLACEMENT_STARTED=false
-    WEB_UPDATED=false
     record_state "web.rollback" "completed"
 }
 
@@ -238,7 +236,6 @@ replace_web() {
         fail "Published Web proxy image/config changed after readiness"
         return 1
     fi
-    WEB_UPDATED=true
     record_state "web.new_container_id" "$current_id"
     record_state "web.update" "completed"
 }
