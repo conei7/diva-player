@@ -15,7 +15,6 @@ import {
   hasConfiguredSongFilters,
   isDiscoveryFilterActive,
   isGlobalSongFilterActive,
-  isSongType,
   matchesGlobalSongFilter,
   requiresExternalViewCounts,
 } from './globalFilters';
@@ -159,12 +158,6 @@ describe('global filters', () => {
       enabled: true,
       minYoutubeViews: 1,
     })).toBe(true);
-  });
-
-  it('accepts only known VocaDB song types', () => {
-    expect(isSongType('Cover')).toBe(true);
-    expect(isSongType('Original')).toBe(true);
-    expect(isSongType('UnknownType')).toBe(false);
   });
 
   it('applies rating and cooldown only to discovery candidates', () => {

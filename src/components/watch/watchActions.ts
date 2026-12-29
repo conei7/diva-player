@@ -55,11 +55,6 @@ export function shareSong(song: Pick<Song, 'id'>, t: SourceTextTranslator): void
   });
 }
 
-export function isInWatchLater(songId: number): boolean {
-  return usePlaylistStore.getState().playlists
-    .find(playlist => playlist.id === WATCH_LATER_ID)?.songs.some(song => song.id === songId) ?? false;
-}
-
 /** 後で聴く: save (toast with 変更 = the save dialog) or remove (toast with 元に戻す). True when the list was changed. */
 export async function toggleWatchLater(song: Song, t: SourceTextTranslator): Promise<boolean> {
   try {

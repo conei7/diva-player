@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Song } from '../../types/vocadb';
-import { usePlayerStore } from '../../stores/playerStore';
+import { useFallbackImage } from '../../hooks/useFallbackImage';
 import { getSquareSongThumbnailCandidates } from '../../utils/songThumbnail';
 import { MusicNoteIcon } from '../ui/icons';
 import { cx } from '../ui/overlay';
@@ -35,15 +35,11 @@ export default function SquareArt({
   loading = 'lazy',
   children,
 }: SquareArtProps) {
-  const hiddenMode = usePlayerStore(state => state.hiddenMode);
   const candidates = useMemo(
     () => (song ? getSquareSongThumbnailCandidates(song) : [...(givenCandidates ?? [])]),
     [givenCandidates, song],
   );
-  const signature = candidates.join('\u0000');
-  const [failure, setFailure] = useState({ signature, index: 0 });
-  const imageIndex = failure.signature === signature ? failure.index : 0;
-  const imageUrl = hiddenMode ? undefined : candidates[imageIndex];
+  const { imageUrl, onError } = useFallbackImage(candidates);
 
   return (
     <div className={cx('relative isolate aspect-square shrink-0 overflow-hidden bg-yt-tonal-solid', RADIUS_CLASS[radius], className)}>
@@ -56,10 +52,7 @@ export default function SquareArt({
           decoding="async"
           draggable={false}
           className="absolute inset-0 h-full w-full object-cover"
-          onError={() => setFailure(previous => ({
-            signature,
-            index: (previous.signature === signature ? previous.index : 0) + 1,
-          }))}
+          onError={onError}
         />
       ) : (
         <div aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-yt-text-disabled">

@@ -25,10 +25,9 @@ public sealed class DbServiceCancellationTests
     [InlineData(nameof(DbService.GetKnowledgeMapSongsAsync))]
     [InlineData(nameof(DbService.GetYouTubePlaylistCacheAsync))]
     [InlineData(nameof(DbService.UpsertYouTubePlaylistCacheAsync))]
-    [InlineData(nameof(DbService.GetSongsByYouTubeVideoIdsAsync))]
+    [InlineData(nameof(DbService.GetSongsByVideoIdsAsync))]
     [InlineData(nameof(DbService.GetNicoPlaylistCacheAsync))]
     [InlineData(nameof(DbService.UpsertNicoPlaylistCacheAsync))]
-    [InlineData(nameof(DbService.GetSongsByNicoVideoIdsAsync))]
     [InlineData(nameof(DbService.SearchSongsAsync))]
     [InlineData(nameof(DbService.SearchTagsAsync))]
     [InlineData(nameof(DbService.GetSongsJsonByIdsAsync))]
@@ -86,17 +85,11 @@ public sealed class DbServiceCancellationTests
         Func<Task>[] operations =
         [
             () => service.SearchSongsAsync(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                "AdditionDate",
-                "desc",
-                0,
-                24,
-                cancellationToken: cancellation.Token),
+                SongSearchRequest.Create(
+                    null, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 24),
+                forceRefresh: false,
+                cancellation.Token),
             () => service.GetTrendingSongsJsonAsync(
                 30,
                 0,

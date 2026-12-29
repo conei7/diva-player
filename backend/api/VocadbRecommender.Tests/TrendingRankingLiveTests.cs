@@ -1,8 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -42,9 +38,9 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task Weekly_MeasuresObservedMonotonicGrowthFromTheSevenToTenDayBaseline()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
 
-        var json = await CreateService(connectionString).GetTrendingSongsJsonAsync(
+        var json = await LivePostgres.CreateService(connectionString).GetTrendingSongsJsonAsync(
             days: 7,
             start: 0,
             maxResults: 100,
@@ -73,9 +69,9 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task Surge_KeepsASongWhosePriorWindowDoesNotExistYet()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
 
-        var json = await CreateService(connectionString).GetTrendingSongsJsonAsync(
+        var json = await LivePostgres.CreateService(connectionString).GetTrendingSongsJsonAsync(
             days: 7,
             start: 0,
             maxResults: 100,
@@ -100,9 +96,9 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task Surge_ComparesEachServiceWithItsOwnPreviousWeek()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql + ServiceFixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql + ServiceFixtureSql, _timeout.Token);
 
-        var json = await CreateService(connectionString).GetTrendingSongsJsonAsync(
+        var json = await LivePostgres.CreateService(connectionString).GetTrendingSongsJsonAsync(
             days: 7,
             start: 0,
             maxResults: 100,
@@ -133,9 +129,9 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task Weekly_LeavesOutTheLifetimeCountOfANewlyLinkedVideo()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql + ServiceFixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql + ServiceFixtureSql, _timeout.Token);
 
-        var json = await CreateService(connectionString).GetTrendingSongsJsonAsync(
+        var json = await LivePostgres.CreateService(connectionString).GetTrendingSongsJsonAsync(
             days: 7,
             start: 0,
             maxResults: 100,
@@ -155,8 +151,8 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task PagesCutFromTheRankedList_MatchTheFullQuery()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
-        var db = CreateService(connectionString);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
+        var db = LivePostgres.CreateService(connectionString);
 
         foreach (var (mode, debug) in new[]
         {
@@ -190,10 +186,10 @@ public sealed class TrendingRankingLiveTests : IDisposable
     public async Task FilteredPagesCutFromTheUnfilteredList_MatchTheFilteredQuery()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql + @"
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql + @"
             UPDATE songs SET song_type = 'Cover' WHERE id IN (900700002, 900700004);
-            UPDATE songs SET raw_json = '{""songType"": ""Remix""}'::jsonb WHERE id = 900700005;");
-        var db = CreateService(connectionString);
+            UPDATE songs SET raw_json = '{""songType"": ""Remix""}'::jsonb WHERE id = 900700005;", _timeout.Token);
+        var db = LivePostgres.CreateService(connectionString);
         var filters = new (long? MinYoutube, long? MinNico, string[]? Excluded)[]
         {
             (null, null, ["Cover"]),
@@ -303,31 +299,6 @@ public sealed class TrendingRankingLiveTests : IDisposable
             Numbers.TryGetValue(name, out var value)
                 ? value
                 : throw new InvalidOperationException($"Song {Id} has no number {name}.");
-    }
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 
     // Every song has a Vocaloid vocalist, an enabled PV and an eligible quality

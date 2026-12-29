@@ -65,13 +65,13 @@ public sealed class YouTubePlaylistService
         var refreshIsTooSoon = cached is not null
             && DateTimeOffset.UtcNow - cached.FetchedAt < MinimumForcedRefreshAge;
         if (cached is not null && forceRefresh && refreshIsTooSoon)
-            return await ResolveAsync(cached, stale: false, truncated: cached.Truncated, cancellationToken);
+            return await ResolveAsync(cached, stale: false, cancellationToken);
         if (cached is not null && !forceRefresh && cacheIsFresh)
-            return await ResolveAsync(cached, stale: false, truncated: cached.Truncated, cancellationToken);
+            return await ResolveAsync(cached, stale: false, cancellationToken);
 
         if (string.IsNullOrWhiteSpace(_apiKey))
         {
-            if (cached is not null) return await ResolveAsync(cached, stale: true, truncated: cached.Truncated, cancellationToken);
+            if (cached is not null) return await ResolveAsync(cached, stale: true, cancellationToken);
             throw new YouTubePlaylistException("YouTube API key is not configured", StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -79,7 +79,7 @@ public sealed class YouTubePlaylistService
         {
             var fetched = await FetchFromYouTubeAsync(playlistId, cancellationToken);
             await _db.UpsertYouTubePlaylistCacheAsync(fetched, cancellationToken);
-            return await ResolveAsync(fetched, stale: false, truncated: fetched.Truncated, cancellationToken);
+            return await ResolveAsync(fetched, stale: false, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -88,7 +88,7 @@ public sealed class YouTubePlaylistService
         catch (YouTubePlaylistException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (cached is not null) return await ResolveAsync(cached, stale: true, truncated: cached.Truncated, cancellationToken);
+            if (cached is not null) return await ResolveAsync(cached, stale: true, cancellationToken);
             throw;
         }
         catch (Exception exception) when (
@@ -99,7 +99,7 @@ public sealed class YouTubePlaylistService
                 "youtube_playlist_request_failed type={Type} detail={Detail}",
                 exception.GetType().Name,
                 WithoutKey(exception.Message));
-            if (cached is not null) return await ResolveAsync(cached, stale: true, truncated: cached.Truncated, cancellationToken);
+            if (cached is not null) return await ResolveAsync(cached, stale: true, cancellationToken);
             throw new YouTubePlaylistException("YouTube playlist request failed");
         }
     }
@@ -173,33 +173,19 @@ public sealed class YouTubePlaylistService
     private async Task<YouTubePlaylistResponse> ResolveAsync(
         YouTubePlaylistCache cache,
         bool stale,
-        bool truncated,
         CancellationToken cancellationToken)
     {
-        var songsByVideo = await _db.GetSongsByYouTubeVideoIdsAsync(cache.VideoIds, cancellationToken);
-        var songs = new List<string>();
-        var seenSongIds = new HashSet<int>();
-        var unmatched = new List<string>();
-        foreach (var videoId in cache.VideoIds)
-        {
-            if (!songsByVideo.TryGetValue(videoId, out var songJson))
-            {
-                unmatched.Add(videoId);
-                continue;
-            }
-            using var document = JsonDocument.Parse(songJson);
-            if (!document.RootElement.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out var songId)) continue;
-            if (seenSongIds.Add(songId)) songs.Add(songJson);
-        }
+        var (songs, unmatched) = await PlaylistSongs.MatchAsync(
+            _db, PlaylistVideoService.YouTube, cache.VideoIds, cancellationToken);
         return new YouTubePlaylistResponse(
             cache.PlaylistId,
             cache.Title,
             cache.VideoIds.Length,
-            songs.Count,
-            [.. unmatched],
-            [.. songs],
+            songs.Length,
+            unmatched,
+            songs,
             cache.FetchedAt,
             stale,
-            truncated);
+            cache.Truncated);
     }
 }

@@ -45,8 +45,3 @@ export function resolveConfirm(id: number, confirmed: boolean): void {
   useConfirmStore.setState(state => ({ requests: state.requests.filter(request => request.id !== id) }));
   resolve(confirmed);
 }
-
-/** `const confirm = useConfirm(); if (await confirm({ … })) …` */
-export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
-  return confirmDialog;
-}

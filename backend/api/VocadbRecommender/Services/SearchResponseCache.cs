@@ -28,12 +28,21 @@ public sealed class SearchResponseCache : IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SearchResponseCache> _logger;
     private readonly Func<Task>? _beforeColdLoadRegistration;
-    private readonly ConcurrentDictionary<string, LoadFlight<SongSearchExecution>> _loads = new();
-    private readonly ConcurrentDictionary<string, LoadFlight<string>> _rankingLoads = new();
+    // A stored search says what a cache hit reports: no database time.
+    private readonly ResponseKind<SongSearchExecution> _searches = new(
+        StaleLifetime,
+        "song_search_cache_refresh_failed",
+        "song_search_cache_entry_skipped estimatedBytes={EstimatedBytes} maxBytes={MaxBytes}",
+        static execution => execution.ItemsJson,
+        static execution => new SongSearchExecution(execution.ItemsJson, execution.TotalCount, 0, 0, 0, 0, true));
+    private readonly ResponseKind<string> _rankings = new(
+        RankingStaleLifetime,
+        "trending_cache_refresh_failed",
+        "trending_cache_entry_skipped estimatedBytes={EstimatedBytes} maxBytes={MaxBytes}",
+        static itemsJson => itemsJson,
+        static itemsJson => itemsJson);
     private readonly object _trackingGate = new();
     private readonly ConcurrentDictionary<string, TrackedEntry> _trackedEntries = new();
-    private long _lastOversizeWarningUtcTicks;
-    private long _lastRankingOversizeWarningUtcTicks;
     private long _nextEntryId;
     private long _estimatedChargeBytes;
     private long _hits;
@@ -198,17 +207,23 @@ public sealed class SearchResponseCache : IDisposable
         }
     }
 
-    private sealed record CachedSearchResponse(
-        string ItemsJson,
-        int TotalCount,
-        DateTimeOffset FreshUntil,
-        DateTimeOffset StaleUntil)
+    /// <summary>
+    /// What differs between song searches and rankings. Each kind has its own
+    /// loads in flight and its own clock for the oversize warning.
+    /// </summary>
+    private sealed record ResponseKind<T>(
+        TimeSpan StaleLifetime,
+        string RefreshFailedMessage,
+        string EntrySkippedMessage,
+        Func<T, string> ItemsJson,
+        Func<T, T> AsCacheHit)
     {
-        public long RefreshRetryAfterUtcTicks;
+        public readonly ConcurrentDictionary<string, LoadFlight<T>> Loads = new();
+        public long LastOversizeWarningUtcTicks;
     }
 
-    private sealed record CachedRankingResponse(
-        string ItemsJson,
+    private sealed record CachedResponse<T>(
+        T Value,
         DateTimeOffset FreshUntil,
         DateTimeOffset StaleUntil)
     {
@@ -275,7 +290,7 @@ public sealed class SearchResponseCache : IDisposable
                 Interlocked.Read(ref _followers),
                 Interlocked.Read(ref _evictions),
                 Interlocked.Read(ref _oversizeSkips),
-                _loads.Count + _rankingLoads.Count,
+                _searches.Loads.Count + _rankings.Loads.Count,
                 currentEntries,
                 estimatedChargeBytes,
                 SizeLimitBytes);
@@ -307,31 +322,10 @@ public sealed class SearchResponseCache : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         var stopwatch = Stopwatch.StartNew();
-        if (!forceRefresh && TryGetCached(key, out var cached))
-        {
-            Interlocked.Increment(ref _hits);
-            if (cached.FreshUntil <= _timeProvider.GetUtcNow())
-            {
-                Interlocked.Increment(ref _staleHits);
-                StartBackgroundRefresh(key, cached, loader);
-            }
+        if (!forceRefresh && TryServeCached(_searches, key, loader, FreshLifetime, out var cached))
+            return cached with { TotalMs = stopwatch.ElapsedMilliseconds };
 
-            stopwatch.Stop();
-            return new SongSearchExecution(
-                cached.ItemsJson,
-                cached.TotalCount,
-                0,
-                0,
-                0,
-                stopwatch.ElapsedMilliseconds,
-                true);
-        }
-
-        Interlocked.Increment(ref _misses);
-
-        if (!forceRefresh && _beforeColdLoadRegistration is not null)
-            await _beforeColdLoadRegistration().WaitAsync(cancellationToken);
-        return await LoadSingleFlightAsync(key, loader, forceRefresh, cancellationToken);
+        return await LoadMissAsync(_searches, key, loader, forceRefresh, FreshLifetime, cancellationToken);
     }
 
     public Task<string> GetOrCreateRankingAsync(
@@ -359,23 +353,11 @@ public sealed class SearchResponseCache : IDisposable
         ArgumentNullException.ThrowIfNull(loader);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!forceRefresh && TryGetCachedRanking(key, out var cached))
-        {
-            Interlocked.Increment(ref _hits);
-            if (cached.FreshUntil <= _timeProvider.GetUtcNow())
-            {
-                Interlocked.Increment(ref _staleHits);
-                StartRankingBackgroundRefresh(key, cached, loader, freshLifetime ?? RankingFreshLifetime);
-            }
-            return cached.ItemsJson;
-        }
+        var freshFor = freshLifetime ?? RankingFreshLifetime;
+        if (!forceRefresh && TryServeCached(_rankings, key, loader, freshFor, out var cached))
+            return cached;
 
-        Interlocked.Increment(ref _misses);
-
-        if (!forceRefresh && _beforeColdLoadRegistration is not null)
-            await _beforeColdLoadRegistration().WaitAsync(cancellationToken);
-        return await LoadRankingSingleFlightAsync(
-            key, loader, forceRefresh, freshLifetime ?? RankingFreshLifetime, cancellationToken);
+        return await LoadMissAsync(_rankings, key, loader, forceRefresh, freshFor, cancellationToken);
     }
 
     internal static long EstimateEntryChargeBytes(string key, string itemsJson)
@@ -387,27 +369,61 @@ public sealed class SearchResponseCache : IDisposable
     }
 
     internal bool HasInFlightLoad(string key) =>
-        _loads.ContainsKey(key) || _rankingLoads.ContainsKey(key);
+        _searches.Loads.ContainsKey(key) || _rankings.Loads.ContainsKey(key);
 
-    private async Task<SongSearchExecution> LoadSingleFlightAsync(
+    /// <summary>A stored response that may still be served. A stale one starts its replacement.</summary>
+    private bool TryServeCached<T>(
+        ResponseKind<T> kind,
         string key,
-        Func<CancellationToken, Task<SongSearchExecution>> loader,
+        Func<CancellationToken, Task<T>> loader,
+        TimeSpan freshLifetime,
+        out T value)
+    {
+        if (!TryGetCached<T>(key, out var cached))
+        {
+            value = default!;
+            return false;
+        }
+
+        Interlocked.Increment(ref _hits);
+        if (cached.FreshUntil <= _timeProvider.GetUtcNow())
+        {
+            Interlocked.Increment(ref _staleHits);
+            StartBackgroundRefresh(kind, key, cached, loader, freshLifetime);
+        }
+
+        value = cached.Value;
+        return true;
+    }
+
+    private async Task<T> LoadMissAsync<T>(
+        ResponseKind<T> kind,
+        string key,
+        Func<CancellationToken, Task<T>> loader,
         bool forceRefresh,
+        TimeSpan freshLifetime,
         CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _misses);
+
+        if (!forceRefresh && _beforeColdLoadRegistration is not null)
+            await _beforeColdLoadRegistration().WaitAsync(cancellationToken);
+
         var (flight, lease, ownsFlight) = AcquireFlight(
-            _loads,
+            kind.Loads,
             key,
-            () => new LoadFlight<SongSearchExecution>(
+            () => new LoadFlight<T>(
                 (owner, loadCancellationToken) => LoadAfterCacheRecheckAsync(
+                    kind,
                     key,
                     loader,
                     forceRefresh,
+                    freshLifetime,
                     owner,
                     loadCancellationToken),
                 cancelWhenOrphaned: true,
                 LogLoaderCancellationFailure));
-        Task<SongSearchExecution> sharedTask;
+        Task<T> sharedTask;
         try
         {
             sharedTask = flight.Start();
@@ -415,7 +431,7 @@ public sealed class SearchResponseCache : IDisposable
         catch
         {
             lease.Dispose();
-            CompleteFlight(_loads, key, flight);
+            CompleteFlight(kind.Loads, key, flight);
             throw;
         }
 
@@ -424,7 +440,7 @@ public sealed class SearchResponseCache : IDisposable
         else if (forceRefresh)
             Interlocked.Increment(ref _refreshes);
         if (ownsFlight)
-            _ = ObserveColdLoadCompletionAsync(key, flight, sharedTask);
+            _ = ObserveColdLoadCompletionAsync(kind, key, flight, sharedTask);
 
         try
         {
@@ -436,10 +452,11 @@ public sealed class SearchResponseCache : IDisposable
         }
     }
 
-    private async Task ObserveColdLoadCompletionAsync(
+    private async Task ObserveColdLoadCompletionAsync<T>(
+        ResponseKind<T> kind,
         string key,
-        LoadFlight<SongSearchExecution> flight,
-        Task<SongSearchExecution> sharedTask)
+        LoadFlight<T> flight,
+        Task<T> sharedTask)
     {
         try
         {
@@ -452,55 +469,60 @@ public sealed class SearchResponseCache : IDisposable
         }
         finally
         {
-            CompleteFlight(_loads, key, flight);
+            CompleteFlight(kind.Loads, key, flight);
         }
     }
 
-    private void StartBackgroundRefresh(
+    private void StartBackgroundRefresh<T>(
+        ResponseKind<T> kind,
         string key,
-        CachedSearchResponse stale,
-        Func<CancellationToken, Task<SongSearchExecution>> loader)
+        CachedResponse<T> stale,
+        Func<CancellationToken, Task<T>> loader,
+        TimeSpan freshLifetime)
     {
         if (Volatile.Read(ref stale.RefreshRetryAfterUtcTicks) > _timeProvider.GetUtcNow().UtcTicks)
             return;
 
-        var flight = new LoadFlight<SongSearchExecution>(
+        var flight = new LoadFlight<T>(
             (owner, loadCancellationToken) => Task.Run(
                 () => LoadAfterCacheRecheckAsync(
+                    kind,
                     key,
                     loader,
                     forceRefresh: false,
+                    freshLifetime,
                     owner,
                     loadCancellationToken)),
             cancelWhenOrphaned: false,
             LogLoaderCancellationFailure);
-        if (!_loads.TryAdd(key, flight))
+        if (!kind.Loads.TryAdd(key, flight))
         {
             flight.Dispose();
             return;
         }
 
         Interlocked.Increment(ref _refreshes);
-        Task<SongSearchExecution> sharedTask;
+        Task<T> sharedTask;
         try
         {
             sharedTask = flight.Start();
         }
         catch (Exception exception)
         {
-            CompleteFlight(_loads, key, flight);
-            RecordSearchRefreshFailure(stale, exception);
+            CompleteFlight(kind.Loads, key, flight);
+            RecordRefreshFailure(kind, stale, exception);
             return;
         }
 
-        _ = ObserveBackgroundRefreshAsync(key, stale, flight, sharedTask);
+        _ = ObserveBackgroundRefreshAsync(kind, key, stale, flight, sharedTask);
     }
 
-    private async Task ObserveBackgroundRefreshAsync(
+    private async Task ObserveBackgroundRefreshAsync<T>(
+        ResponseKind<T> kind,
         string key,
-        CachedSearchResponse stale,
-        LoadFlight<SongSearchExecution> flight,
-        Task<SongSearchExecution> sharedTask)
+        CachedResponse<T> stale,
+        LoadFlight<T> flight,
+        Task<T> sharedTask)
     {
         try
         {
@@ -508,278 +530,83 @@ public sealed class SearchResponseCache : IDisposable
         }
         catch (Exception exception)
         {
-            RecordSearchRefreshFailure(stale, exception);
+            RecordRefreshFailure(kind, stale, exception);
         }
         finally
         {
-            CompleteFlight(_loads, key, flight);
+            CompleteFlight(kind.Loads, key, flight);
         }
     }
 
-    private void RecordSearchRefreshFailure(
-        CachedSearchResponse stale,
+    private void RecordRefreshFailure<T>(
+        ResponseKind<T> kind,
+        CachedResponse<T> stale,
         Exception exception)
     {
         Volatile.Write(
             ref stale.RefreshRetryAfterUtcTicks,
             _timeProvider.GetUtcNow().Add(RefreshFailureBackoff).UtcTicks);
-        _logger.LogWarning(exception, "song_search_cache_refresh_failed");
+        _logger.LogWarning(exception, kind.RefreshFailedMessage);
     }
 
-    private async Task<SongSearchExecution> LoadAndStoreAsync(
+    private async Task<T> LoadAndStoreAsync<T>(
+        ResponseKind<T> kind,
         string key,
-        Func<CancellationToken, Task<SongSearchExecution>> loader,
-        LoadFlight<SongSearchExecution> flight,
+        Func<CancellationToken, Task<T>> loader,
+        TimeSpan freshLifetime,
+        LoadFlight<T> flight,
         CancellationToken loadCancellationToken)
     {
-        var execution = await loader(loadCancellationToken);
+        var response = await loader(loadCancellationToken);
         loadCancellationToken.ThrowIfCancellationRequested();
-        var chargeBytes = EstimateEntryChargeBytes(key, execution.ItemsJson);
+        var chargeBytes = EstimateEntryChargeBytes(key, kind.ItemsJson(response));
         if (chargeBytes > _maxEntryBytes)
         {
             flight.TryPublish(() =>
             {
                 _cache.Remove(key);
                 Interlocked.Increment(ref _oversizeSkips);
-                LogOversizeSkip(chargeBytes);
+                LogOversizeSkip(kind, chargeBytes);
             });
-            return execution;
+            return response;
         }
 
         var now = _timeProvider.GetUtcNow();
         flight.TryPublish(() =>
             StoreTracked(
                 key,
-                new CachedSearchResponse(
-                    execution.ItemsJson,
-                    execution.TotalCount,
-                    now.Add(FreshLifetime),
-                    now.Add(StaleLifetime)),
-                chargeBytes));
-        return execution;
+                new CachedResponse<T>(
+                    kind.AsCacheHit(response),
+                    now.Add(freshLifetime),
+                    now.Add(kind.StaleLifetime)),
+                chargeBytes,
+                kind.StaleLifetime));
+        return response;
     }
 
-    private Task<SongSearchExecution> LoadAfterCacheRecheckAsync(
+    private Task<T> LoadAfterCacheRecheckAsync<T>(
+        ResponseKind<T> kind,
         string key,
-        Func<CancellationToken, Task<SongSearchExecution>> loader,
+        Func<CancellationToken, Task<T>> loader,
         bool forceRefresh,
-        LoadFlight<SongSearchExecution> flight,
+        TimeSpan freshLifetime,
+        LoadFlight<T> flight,
         CancellationToken loadCancellationToken)
     {
         // A leader may have populated and removed its in-flight entry after
         // this caller's initial miss but before GetOrAdd. Recheck inside the
         // new leader factory so that race cannot start a duplicate DB query.
         if (!forceRefresh
-            && TryGetCached(key, out var cached)
+            && TryGetCached<T>(key, out var cached)
             && cached.FreshUntil > _timeProvider.GetUtcNow())
-        {
-            return Task.FromResult(new SongSearchExecution(
-                cached.ItemsJson,
-                cached.TotalCount,
-                0,
-                0,
-                0,
-                0,
-                true));
-        }
+            return Task.FromResult(cached.Value);
 
-        return LoadAndStoreAsync(key, loader, flight, loadCancellationToken);
+        return LoadAndStoreAsync(kind, key, loader, freshLifetime, flight, loadCancellationToken);
     }
 
-    private async Task<string> LoadRankingSingleFlightAsync(
-        string key,
-        Func<CancellationToken, Task<string>> loader,
-        bool forceRefresh,
-        TimeSpan freshLifetime,
-        CancellationToken cancellationToken)
+    private bool TryGetCached<T>(string key, out CachedResponse<T> cached)
     {
-        var (flight, lease, ownsFlight) = AcquireFlight(
-            _rankingLoads,
-            key,
-            () => new LoadFlight<string>(
-                (owner, loadCancellationToken) => LoadRankingAfterCacheRecheckAsync(
-                    key,
-                    loader,
-                    forceRefresh,
-                    freshLifetime,
-                    owner,
-                    loadCancellationToken),
-                cancelWhenOrphaned: true,
-                LogLoaderCancellationFailure));
-        Task<string> sharedTask;
-        try
-        {
-            sharedTask = flight.Start();
-        }
-        catch
-        {
-            lease.Dispose();
-            CompleteFlight(_rankingLoads, key, flight);
-            throw;
-        }
-
-        if (!ownsFlight)
-            Interlocked.Increment(ref _followers);
-        else if (forceRefresh)
-            Interlocked.Increment(ref _refreshes);
-        if (ownsFlight)
-            _ = ObserveRankingColdLoadCompletionAsync(key, flight, sharedTask);
-
-        try
-        {
-            return await sharedTask.WaitAsync(cancellationToken);
-        }
-        finally
-        {
-            lease.Dispose();
-        }
-    }
-
-    private async Task ObserveRankingColdLoadCompletionAsync(
-        string key,
-        LoadFlight<string> flight,
-        Task<string> sharedTask)
-    {
-        try
-        {
-            await sharedTask;
-        }
-        catch
-        {
-            // See ObserveColdLoadCompletionAsync. A request cancellation never
-            // owns cleanup of work that remains useful to another lease.
-        }
-        finally
-        {
-            CompleteFlight(_rankingLoads, key, flight);
-        }
-    }
-
-    private void StartRankingBackgroundRefresh(
-        string key,
-        CachedRankingResponse stale,
-        Func<CancellationToken, Task<string>> loader,
-        TimeSpan freshLifetime)
-    {
-        if (Volatile.Read(ref stale.RefreshRetryAfterUtcTicks) > _timeProvider.GetUtcNow().UtcTicks)
-            return;
-
-        var flight = new LoadFlight<string>(
-            (owner, loadCancellationToken) => Task.Run(
-                () => LoadRankingAfterCacheRecheckAsync(
-                    key,
-                    loader,
-                    forceRefresh: false,
-                    freshLifetime,
-                    owner,
-                    loadCancellationToken)),
-            cancelWhenOrphaned: false,
-            LogLoaderCancellationFailure);
-        if (!_rankingLoads.TryAdd(key, flight))
-        {
-            flight.Dispose();
-            return;
-        }
-
-        Interlocked.Increment(ref _refreshes);
-        Task<string> sharedTask;
-        try
-        {
-            sharedTask = flight.Start();
-        }
-        catch (Exception exception)
-        {
-            CompleteFlight(_rankingLoads, key, flight);
-            RecordRankingRefreshFailure(stale, exception);
-            return;
-        }
-
-        _ = ObserveRankingBackgroundRefreshAsync(key, stale, flight, sharedTask);
-    }
-
-    private async Task ObserveRankingBackgroundRefreshAsync(
-        string key,
-        CachedRankingResponse stale,
-        LoadFlight<string> flight,
-        Task<string> sharedTask)
-    {
-        try
-        {
-            await sharedTask;
-        }
-        catch (Exception exception)
-        {
-            RecordRankingRefreshFailure(stale, exception);
-        }
-        finally
-        {
-            CompleteFlight(_rankingLoads, key, flight);
-        }
-    }
-
-    private void RecordRankingRefreshFailure(
-        CachedRankingResponse stale,
-        Exception exception)
-    {
-        Volatile.Write(
-            ref stale.RefreshRetryAfterUtcTicks,
-            _timeProvider.GetUtcNow().Add(RefreshFailureBackoff).UtcTicks);
-        _logger.LogWarning(exception, "trending_cache_refresh_failed");
-    }
-
-    private async Task<string> LoadAndStoreRankingAsync(
-        string key,
-        Func<CancellationToken, Task<string>> loader,
-        TimeSpan freshLifetime,
-        LoadFlight<string> flight,
-        CancellationToken loadCancellationToken)
-    {
-        var itemsJson = await loader(loadCancellationToken);
-        loadCancellationToken.ThrowIfCancellationRequested();
-        var chargeBytes = EstimateEntryChargeBytes(key, itemsJson);
-        if (chargeBytes > _maxEntryBytes)
-        {
-            flight.TryPublish(() =>
-            {
-                _cache.Remove(key);
-                Interlocked.Increment(ref _oversizeSkips);
-                LogRankingOversizeSkip(chargeBytes);
-            });
-            return itemsJson;
-        }
-
-        var now = _timeProvider.GetUtcNow();
-        flight.TryPublish(() =>
-            StoreTracked(
-                key,
-                new CachedRankingResponse(
-                    itemsJson,
-                    now.Add(freshLifetime),
-                    now.Add(RankingStaleLifetime)),
-                chargeBytes,
-                RankingStaleLifetime));
-        return itemsJson;
-    }
-
-    private Task<string> LoadRankingAfterCacheRecheckAsync(
-        string key,
-        Func<CancellationToken, Task<string>> loader,
-        bool forceRefresh,
-        TimeSpan freshLifetime,
-        LoadFlight<string> flight,
-        CancellationToken loadCancellationToken)
-    {
-        if (!forceRefresh
-            && TryGetCachedRanking(key, out var cached)
-            && cached.FreshUntil > _timeProvider.GetUtcNow())
-            return Task.FromResult(cached.ItemsJson);
-
-        return LoadAndStoreRankingAsync(key, loader, freshLifetime, flight, loadCancellationToken);
-    }
-
-    private bool TryGetCachedRanking(string key, out CachedRankingResponse cached)
-    {
-        if (!_cache.TryGetValue(key, out CachedRankingResponse? candidate) || candidate is null)
+        if (!_cache.TryGetValue(key, out CachedResponse<T>? candidate) || candidate is null)
         {
             cached = null!;
             return false;
@@ -796,51 +623,17 @@ public sealed class SearchResponseCache : IDisposable
         return true;
     }
 
-    private bool TryGetCached(string key, out CachedSearchResponse cached)
-    {
-        if (!_cache.TryGetValue(key, out CachedSearchResponse? candidate) || candidate is null)
-        {
-            cached = null!;
-            return false;
-        }
-
-        if (candidate.StaleUntil <= _timeProvider.GetUtcNow())
-        {
-            _cache.Remove(key);
-            cached = null!;
-            return false;
-        }
-
-        cached = candidate;
-        return true;
-    }
-
-    private void LogOversizeSkip(long chargeBytes)
+    private void LogOversizeSkip<T>(ResponseKind<T> kind, long chargeBytes)
     {
         var nowTicks = _timeProvider.GetUtcNow().UtcTicks;
-        var lastTicks = Volatile.Read(ref _lastOversizeWarningUtcTicks);
+        var lastTicks = Volatile.Read(ref kind.LastOversizeWarningUtcTicks);
         if (lastTicks != 0 && nowTicks - lastTicks < TimeSpan.FromMinutes(1).Ticks)
             return;
-        if (Interlocked.CompareExchange(ref _lastOversizeWarningUtcTicks, nowTicks, lastTicks) != lastTicks)
+        if (Interlocked.CompareExchange(ref kind.LastOversizeWarningUtcTicks, nowTicks, lastTicks) != lastTicks)
             return;
 
         _logger.LogWarning(
-            "song_search_cache_entry_skipped estimatedBytes={EstimatedBytes} maxBytes={MaxBytes}",
-            chargeBytes,
-            _maxEntryBytes);
-    }
-
-    private void LogRankingOversizeSkip(long chargeBytes)
-    {
-        var nowTicks = _timeProvider.GetUtcNow().UtcTicks;
-        var lastTicks = Volatile.Read(ref _lastRankingOversizeWarningUtcTicks);
-        if (lastTicks != 0 && nowTicks - lastTicks < TimeSpan.FromMinutes(1).Ticks)
-            return;
-        if (Interlocked.CompareExchange(ref _lastRankingOversizeWarningUtcTicks, nowTicks, lastTicks) != lastTicks)
-            return;
-
-        _logger.LogWarning(
-            "trending_cache_entry_skipped estimatedBytes={EstimatedBytes} maxBytes={MaxBytes}",
+            kind.EntrySkippedMessage,
             chargeBytes,
             _maxEntryBytes);
     }
@@ -849,7 +642,7 @@ public sealed class SearchResponseCache : IDisposable
         string key,
         T value,
         long chargeBytes,
-        TimeSpan? absoluteLifetime = null)
+        TimeSpan absoluteLifetime)
         where T : class
     {
         var tracked = new TrackedEntry(Interlocked.Increment(ref _nextEntryId), chargeBytes);
@@ -868,7 +661,7 @@ public sealed class SearchResponseCache : IDisposable
                     value,
                     new MemoryCacheEntryOptions
                     {
-                        AbsoluteExpirationRelativeToNow = absoluteLifetime ?? StaleLifetime,
+                        AbsoluteExpirationRelativeToNow = absoluteLifetime,
                         Size = chargeBytes,
                     }.RegisterPostEvictionCallback(
                         static (_, _, _, state) =>

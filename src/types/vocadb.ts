@@ -163,8 +163,8 @@ export interface Artist {
 export type ArtistSearchResult = PartialFindResult<Artist>;
 
 // ─── プレイリスト ───
-export interface YouTubePlaylistSync {
-  playlistId: string;
+/** What a linked playlist keeps about its sync, whichever service it comes from. */
+export interface PlaylistSyncState {
   sourceUrl: string;
   enabled: boolean;
   intervalHours: number;
@@ -178,20 +178,13 @@ export interface YouTubePlaylistSync {
   lastError?: string;
 }
 
-export interface NicoPlaylistSync {
+export interface YouTubePlaylistSync extends PlaylistSyncState {
+  playlistId: string;
+}
+
+export interface NicoPlaylistSync extends PlaylistSyncState {
   sourceKind: 'mylist' | 'series';
   sourceId: string;
-  sourceUrl: string;
-  enabled: boolean;
-  intervalHours: number;
-  lastAttemptAt?: number;
-  lastSuccessfulAt?: number;
-  nextSyncAt?: number;
-  lastStatus?: 'never' | 'success' | 'partial' | 'error';
-  lastVideoCount?: number;
-  lastMatchedCount?: number;
-  lastUnmatchedCount?: number;
-  lastError?: string;
 }
 
 export interface Playlist {
@@ -244,10 +237,4 @@ export interface PlaylistFolder {
   parentId?: string;       // null / undefined = ルート直下
   createdAt: number;
   updatedAt: number;
-}
-
-// ─── プレイヤー状態で使う再生可能PV情報 ───
-export interface PlayablePV {
-  song: Song;
-  pv: PV;
 }

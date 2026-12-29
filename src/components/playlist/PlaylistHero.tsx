@@ -2,7 +2,6 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Playlist } from '../../types/vocadb';
 import { useTranslateSourceText } from '../../i18n';
-import { usePlayerStore } from '../../stores/playerStore';
 import { getSongsRefreshedAt, usePlaylistStore } from '../../stores/playlistStore';
 import { displayPlaylistName } from '../../utils/displayNames';
 import { canEditPlaylistDetails } from '../../utils/playlistPermissions';
@@ -33,6 +32,7 @@ import {
 } from '../ui/icons';
 import { cx } from '../ui/overlay';
 import { useIsMusicLayout } from '../../hooks/useMusicLayout';
+import { useFallbackImage } from '../../hooks/useFallbackImage';
 import { useNow } from '../../hooks/useNow';
 import PlaylistThumbnail from './PlaylistThumbnail';
 import { formatSmartRuleItem, getPlaylistCoverCandidates, getPlaylistSyncInfo } from './playlistDisplay';
@@ -76,12 +76,9 @@ interface PlaylistHeroProps {
  * image (empty list, hidden mode, every image failed) a grey surface keeps the hero a panel.
  */
 function HeroBackdrop({ playlist }: { playlist: Playlist }) {
-  const hiddenMode = usePlayerStore(state => state.hiddenMode);
   const { coverArtUrl, songs } = playlist;
   const candidates = useMemo(() => getPlaylistCoverCandidates({ coverArtUrl, songs }), [coverArtUrl, songs]);
-  const signature = candidates.join('\u0000');
-  const [failure, setFailure] = useState({ signature, index: 0 });
-  const imageUrl = hiddenMode ? undefined : candidates[failure.signature === signature ? failure.index : 0];
+  const { imageUrl, onError } = useFallbackImage(candidates);
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       {imageUrl ? (
@@ -92,10 +89,7 @@ function HeroBackdrop({ playlist }: { playlist: Playlist }) {
             alt=""
             decoding="async"
             className="absolute inset-0 h-full w-full scale-[1.2] object-cover opacity-50 blur-[48px]"
-            onError={() => setFailure(previous => ({
-              signature,
-              index: (previous.signature === signature ? previous.index : 0) + 1,
-            }))}
+            onError={onError}
           />
           <div className="absolute inset-0 bg-[image:var(--hero-gradient)]" />
         </>

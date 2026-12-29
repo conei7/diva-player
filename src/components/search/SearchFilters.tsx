@@ -11,7 +11,7 @@ import { getAdvancedRangeErrors } from '../../search/searchModel';
 import type { Artist, SongType, VocalistMatchMode } from '../../types/vocadb';
 import { searchCreditArtistsByName, searchVocalistsByName, selectVocalistVariants } from '../../api/vocadb';
 import { searchTagFacets, type SearchTagFacet } from '../../api/searchFacets';
-import { VOICE_SYNTH_ARTIST_TYPES, VOICE_SYNTH_TYPE_LABELS, type VoiceSynthArtistType } from '../../config/voiceSynthTypes';
+import { VOICE_SYNTH_TYPE_LABELS, type VoiceSynthArtistType } from '../../config/voiceSynthTypes';
 import { AUDIO_INSTRUMENT_LABELS, AUDIO_INSTRUMENT_OPTIONS } from '../../config/audioInstruments';
 import { useTranslate, useTranslateSourceText } from '../../i18n';
 import { useLanguageStore } from '../../stores/languageStore';
@@ -35,7 +35,6 @@ import {
 } from './SearchFilterFields';
 import {
   CREDIT_ROLES,
-  POPULAR_COUNT,
   POPULAR_VOCALIST_IDS,
   SONG_TYPE_OPTIONS,
   TAG_PRESETS,
@@ -44,16 +43,7 @@ import {
   rangeSeparatorFor,
   type PresetVocalist,
   type SectionId,
-  type VocalistCategory,
 } from './searchFilterPresets';
-
-// hall_of_fame_singers.json の型定義
-interface HallOfFameSinger { id: number; name: string; artist_type: string; }
-interface HallOfFameData {
-  exported_at: string;
-  by_type: Record<string, HallOfFameSinger[]>;
-  all: HallOfFameSinger[];
-}
 
 interface SearchDraft {
   vocalistFilters: VocalistFilter[];
@@ -126,32 +116,6 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
   const [creditQuery, setCreditQuery] = useState('');
   const [creditSuggestions, setCreditSuggestions] = useState<Artist[]>([]);
   const [showAllInstruments, setShowAllInstruments] = useState(false);
-  const [dynamicData, setDynamicData] = useState<{ categories: VocalistCategory[]; popular: PresetVocalist[] } | null>(null);
-
-  // hall_of_fame_singers.json を非同期で取得 (失敗時はハードコードにフォールバック)
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/data/hall_of_fame_singers.json', { signal: controller.signal })
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<HallOfFameData>;
-      })
-      .then(data => {
-        const categories = VOICE_SYNTH_ARTIST_TYPES
-          .filter(type => (data.by_type[type]?.length ?? 0) > 0)
-          .map(type => ({
-            label: VOICE_SYNTH_TYPE_LABELS[type],
-            vocalists: data.by_type[type].map(singer => ({ id: singer.id, name: singer.name })),
-          }));
-        if (categories.length === 0) return;
-        const popular = (data.all ?? []).slice(0, POPULAR_COUNT).map(singer => ({ id: singer.id, name: singer.name }));
-        setDynamicData({ categories, popular });
-      })
-      .catch(() => {
-        // ファイル未生成 or ネットワークエラー → ハードコードを使用
-      });
-    return () => controller.abort();
-  }, []);
 
   if (!vocalistQuery.trim() && vocalistSuggestions.length > 0) setVocalistSuggestions([]);
   useEffect(() => {
@@ -222,11 +186,8 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
   const hasErrors = Object.keys(rangeErrors).length > 0;
 
   /* ---------- ボーカル ---------- */
-  const categories = dynamicData?.categories ?? VOCALIST_CATEGORIES;
-  const allPresets = categories.flatMap(category => category.vocalists);
-  const popularVocalists = dynamicData?.popular.length
-    ? dynamicData.popular
-    : POPULAR_VOCALIST_IDS.flatMap(id => allPresets.find(vocalist => vocalist.id === id) ?? []);
+  const allPresets = VOCALIST_CATEGORIES.flatMap(category => category.vocalists);
+  const popularVocalists = POPULAR_VOCALIST_IDS.flatMap(id => allPresets.find(vocalist => vocalist.id === id) ?? []);
   const selectedVocalistIds = new Set(draft.vocalistFilters.map(filter => filter.id));
   const visibleVocalists = logicalVocalists(draft.vocalistFilters);
   const presetIds = new Set((showAllVocalists ? allPresets : popularVocalists).map(vocalist => vocalist.id));
@@ -511,7 +472,7 @@ export default function SearchFilters({ advancedEntryState = 'divaAdvancedSearch
         )}
         {showAllVocalists ? (
           <div className="mt-3 flex flex-col gap-3">
-            {categories.map(category => (
+            {VOCALIST_CATEGORIES.map(category => (
               <div key={category.label}>
                 <p className="m-0 mb-1.5 text-xs leading-4 font-medium text-yt-text-secondary">{t(category.label)}</p>
                 <div className="flex flex-wrap gap-2">

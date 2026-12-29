@@ -2,8 +2,6 @@ using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -32,7 +30,7 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var handler = new StallingHandler();
         var service = new YouTubePlaylistService(
             Client(handler, "https://www.googleapis.com/youtube/v3/", Timeout.InfiniteTimeSpan),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             YouTubeConfiguration(),
             NullLogger<YouTubePlaylistService>.Instance);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(_timeout.Token);
@@ -50,7 +48,7 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var connectionString = await ResetAsync();
         var service = new YouTubePlaylistService(
             Client(new StallingHandler(), "https://www.googleapis.com/youtube/v3/", TimeSpan.FromMilliseconds(200)),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             YouTubeConfiguration(),
             NullLogger<YouTubePlaylistService>.Instance);
 
@@ -67,7 +65,7 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var connectionString = await ResetAsync();
         var service = new YouTubePlaylistService(
             Client(new FailingHandler(HttpStatusCode.ServiceUnavailable), "https://www.googleapis.com/youtube/v3/", TimeSpan.FromSeconds(5)),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             YouTubeConfiguration(),
             NullLogger<YouTubePlaylistService>.Instance);
 
@@ -82,13 +80,13 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
     public async Task YouTube_UpstreamTimeout_ServesTheStaleCache()
     {
         var connectionString = await ResetAsync();
-        await ExecuteAsync(connectionString, $"""
+        await LivePostgres.ExecuteAsync(connectionString, $"""
             INSERT INTO youtube_playlist_cache (playlist_id, title, video_ids, fetched_at)
             VALUES ('{YouTubePlaylistId}', 'cached title', '["vid-a","vid-b"]'::jsonb, now() - interval '2 days');
-            """);
+            """, _timeout.Token);
         var service = new YouTubePlaylistService(
             Client(new StallingHandler(), "https://www.googleapis.com/youtube/v3/", TimeSpan.FromMilliseconds(200)),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             YouTubeConfiguration(),
             NullLogger<YouTubePlaylistService>.Instance);
 
@@ -106,7 +104,7 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var handler = new StallingHandler();
         var service = new NicoPlaylistService(
             Client(handler, "https://nvapi.nicovideo.jp/", Timeout.InfiniteTimeSpan),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             new ConfigurationBuilder().Build(),
             NullLogger<NicoPlaylistService>.Instance);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(_timeout.Token);
@@ -124,7 +122,7 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var connectionString = await ResetAsync();
         var service = new NicoPlaylistService(
             Client(new StallingHandler(), "https://nvapi.nicovideo.jp/", TimeSpan.FromMilliseconds(200)),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             new ConfigurationBuilder().Build(),
             NullLogger<NicoPlaylistService>.Instance);
 
@@ -139,13 +137,13 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
     public async Task Nico_UpstreamError_ServesTheStaleCache()
     {
         var connectionString = await ResetAsync();
-        await ExecuteAsync(connectionString, $"""
+        await LivePostgres.ExecuteAsync(connectionString, $"""
             INSERT INTO nico_playlist_cache (source_kind, source_id, title, video_ids, fetched_at)
             VALUES ('mylist', '{NicoMylistId}', 'cached mylist', '["sm1","sm2","sm3"]'::jsonb, now() - interval '2 days');
-            """);
+            """, _timeout.Token);
         var service = new NicoPlaylistService(
             Client(new FailingHandler(HttpStatusCode.ServiceUnavailable), "https://nvapi.nicovideo.jp/", TimeSpan.FromSeconds(5)),
-            CreateDb(connectionString),
+            LivePostgres.CreateService(connectionString),
             new ConfigurationBuilder().Build(),
             NullLogger<NicoPlaylistService>.Instance);
 
@@ -161,22 +159,14 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         // A freshly migrated database opens the YouTube quota only from the
         // next Los Angeles day (migration 0026). This copy opens it now.
-        await ExecuteAsync(connectionString, """
+        await LivePostgres.ExecuteAsync(connectionString, """
             DELETE FROM youtube_playlist_cache WHERE playlist_id LIKE 'diva-test-%';
             DELETE FROM nico_playlist_cache WHERE source_id LIKE 'diva-test-%';
             UPDATE sync_state
             SET value = jsonb_set(value::jsonb, '{activeAfter}', '"2000-01-01T00:00:00Z"')::text
             WHERE key = 'youtube_quota_policy_v2';
-            """);
+            """, _timeout.Token);
         return connectionString;
-    }
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
     }
 
     private static IConfiguration YouTubeConfiguration() =>
@@ -189,23 +179,6 @@ public sealed class PlaylistUpstreamFailureLiveTests : IDisposable
 
     private static HttpClient Client(HttpMessageHandler handler, string baseAddress, TimeSpan timeout) =>
         new(handler) { BaseAddress = new Uri(baseAddress), Timeout = timeout };
-
-    private static DbService CreateDb(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
-    }
 
     /// <summary>Accepts the request and never answers until it is canceled.</summary>
     private sealed class StallingHandler : HttpMessageHandler

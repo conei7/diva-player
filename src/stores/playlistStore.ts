@@ -225,6 +225,38 @@ export const usePlaylistStore = create<AsyncPlaylistState>((set, readState) => {
   };
 
   const commit = (playlists: Playlist[], folders: PlaylistFolder[]) => { pending = { playlists, folders }; };
+
+  // ─── YouTube・ニコニコのリンク済みプレイリスト ──────────────────────────────
+  type PlaylistLink = Pick<Playlist, 'youtubeSync'> | Pick<Playlist, 'nicoSync'>;
+  const createLinked = (name: string, songs: Song[], link: PlaylistLink, folderId?: string): Playlist => {
+    const now = Date.now();
+    const playlist: Playlist = {
+      id: createStableId('playlist'),
+      name,
+      songs,
+      folderId,
+      coverArtUrl: songs[0]?.thumbUrl,
+      ...link,
+      createdAt: now,
+      updatedAt: now,
+    };
+    commit([...get().playlists, playlist], get().folders);
+    return playlist;
+  };
+  const applyLinkedSongs = (playlistId: string, songs: Song[], link: PlaylistLink): true => {
+    const updated = get().playlists.map(playlist => playlist.id === playlistId
+      ? {
+          ...playlist,
+          songs,
+          ...link,
+          coverArtUrl: playlist.coverArtUrl ?? songs[0]?.thumbUrl,
+          songsRefreshedAt: Date.now(),
+        }
+      : playlist);
+    commit(updated, get().folders);
+    return true;
+  };
+
   const actions: PlaylistState = {
   hasHydrated: false,
   playlists: [],
@@ -545,37 +577,12 @@ export const usePlaylistStore = create<AsyncPlaylistState>((set, readState) => {
     return playlist;
   },
 
-  createYouTubeLinkedPlaylist: (name, songs, sync, folderId) => {
-    const now = Date.now();
-    const playlist: Playlist = {
-      id: createStableId('playlist'),
-      name,
-      songs,
-      folderId,
-      coverArtUrl: songs[0]?.thumbUrl,
-      youtubeSync: sync,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const updated = [...get().playlists, playlist];
-    commit(updated, get().folders);
-    return playlist;
-  },
+  createYouTubeLinkedPlaylist: (name, songs, sync, folderId) => createLinked(name, songs, { youtubeSync: sync }, folderId),
 
   applyYouTubeSync: (playlistId, songs, sync) => {
     const target = get().playlists.find(playlist => playlist.id === playlistId);
     if (!target?.youtubeSync?.enabled || target.youtubeSync.playlistId !== sync.playlistId) return false;
-    const updated = get().playlists.map(playlist => playlist.id === playlistId
-      ? {
-          ...playlist,
-          songs,
-          youtubeSync: sync,
-          coverArtUrl: playlist.coverArtUrl ?? songs[0]?.thumbUrl,
-          songsRefreshedAt: Date.now(),
-        }
-      : playlist);
-    commit(updated, get().folders);
-    return true;
+    return applyLinkedSongs(playlistId, songs, { youtubeSync: sync });
   },
 
   unlinkYouTubeSync: (playlistId) => {
@@ -588,39 +595,14 @@ export const usePlaylistStore = create<AsyncPlaylistState>((set, readState) => {
     return true;
   },
 
-  createNicoLinkedPlaylist: (name, songs, sync, folderId) => {
-    const now = Date.now();
-    const playlist: Playlist = {
-      id: createStableId('playlist'),
-      name,
-      songs,
-      folderId,
-      coverArtUrl: songs[0]?.thumbUrl,
-      nicoSync: sync,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const updated = [...get().playlists, playlist];
-    commit(updated, get().folders);
-    return playlist;
-  },
+  createNicoLinkedPlaylist: (name, songs, sync, folderId) => createLinked(name, songs, { nicoSync: sync }, folderId),
 
   applyNicoSync: (playlistId, songs, sync) => {
     const target = get().playlists.find(playlist => playlist.id === playlistId);
     if (!target?.nicoSync?.enabled
       || target.nicoSync.sourceKind !== sync.sourceKind
       || target.nicoSync.sourceId !== sync.sourceId) return false;
-    const updated = get().playlists.map(playlist => playlist.id === playlistId
-      ? {
-          ...playlist,
-          songs,
-          nicoSync: sync,
-          coverArtUrl: playlist.coverArtUrl ?? songs[0]?.thumbUrl,
-          songsRefreshedAt: Date.now(),
-        }
-      : playlist);
-    commit(updated, get().folders);
-    return true;
+    return applyLinkedSongs(playlistId, songs, { nicoSync: sync });
   },
 
   unlinkNicoSync: (playlistId) => {

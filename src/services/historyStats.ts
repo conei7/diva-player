@@ -5,6 +5,7 @@ import { HISTORY_STORES, openHistoryDb } from './historyDatabase';
 import { getSongsByIds } from '../api/vocadb';
 import { serializeCsv } from '../utils/csv';
 import { dateTimeFormatter } from '../utils/dateTimeFormatter';
+import { requestToPromise, transactionToPromise } from '../utils/idbPromise';
 
 /** Raising it rebuilds the totals once from the play log (3: overlapping reads had counted plays twice). */
 const STATS_VERSION = 3;
@@ -86,21 +87,6 @@ export interface HistoryReport extends HistoryOverview {
 export interface HistorySongCsvMeta {
   songName: string;
   artistString: string;
-}
-
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function transactionToPromise(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error);
-  });
 }
 
 export function emptyHistorySongStats(songId: number): HistorySongStats {
@@ -276,13 +262,8 @@ async function readSongStats(db: IDBDatabase): Promise<HistorySongStats[]> {
   return requestToPromise(tx.objectStore(HISTORY_STORES.songStats).getAll()) as Promise<HistorySongStats[]>;
 }
 
-export async function getHistoryOverview(
-  year?: number,
-  timeZone = DEFAULT_TIME_ZONE,
-): Promise<HistoryOverview> {
-  const db = await ensureStats(timeZone);
-  const allStats = await readSongStats(db);
-  const stats = year === undefined ? allStats : await readYearStats(db, year);
+/** The totals shown for a set of songs: the history page and the reports count them the same way. */
+function overviewOf(stats: HistorySongStats[]): HistoryOverview {
   return {
     totalStarts: stats.reduce((sum, item) => sum + item.startCount, 0),
     manualPlayCount: stats.reduce((sum, item) => sum + item.manualPlayCount, 0),
@@ -303,31 +284,19 @@ export async function getHistoryOverview(
   };
 }
 
-export async function readYearStats(
-  db: IDBDatabase,
-  year: number,
-): Promise<HistorySongStats[]> {
-  const tx = db.transaction(HISTORY_STORES.yearStats, 'readonly');
-  const all = await requestToPromise(tx.objectStore(HISTORY_STORES.yearStats).getAll()) as YearSongStats[];
-  return all
-    .filter(item => item.year === year)
-    .map(item => ({
-      songId: item.songId,
-      startCount: item.startCount,
-      qualifiedPlayCount: item.qualifiedPlayCount,
-      completeCount: item.completeCount,
-      manualPlayCount: item.manualPlayCount,
-      autoPlayCount: item.autoPlayCount,
-      listenedSeconds: item.listenedSeconds,
-      firstPlayedAt: item.firstPlayedAt,
-      lastPlayedAt: item.lastPlayedAt,
-    }));
+export async function getHistoryOverview(
+  year?: number,
+  timeZone = DEFAULT_TIME_ZONE,
+): Promise<HistoryOverview> {
+  const db = await ensureStats(timeZone);
+  const allStats = await readSongStats(db);
+  const stats = year === undefined ? allStats : await readYearStats(db, year);
+  return overviewOf(stats);
 }
 
-export async function readMonthStats(db: IDBDatabase, month: string): Promise<HistorySongStats[]> {
-  const tx = db.transaction(HISTORY_STORES.monthStats, 'readonly');
-  const all = await requestToPromise(tx.objectStore(HISTORY_STORES.monthStats).getAll()) as MonthSongStats[];
-  return all.filter(item => item.month === month).map(item => ({
+/** A yearly or monthly row without the fields that only file it. */
+function songStatsOnly(item: HistorySongStats): HistorySongStats {
+  return {
     songId: item.songId,
     startCount: item.startCount,
     qualifiedPlayCount: item.qualifiedPlayCount,
@@ -337,7 +306,22 @@ export async function readMonthStats(db: IDBDatabase, month: string): Promise<Hi
     listenedSeconds: item.listenedSeconds,
     firstPlayedAt: item.firstPlayedAt,
     lastPlayedAt: item.lastPlayedAt,
-  }));
+  };
+}
+
+export async function readYearStats(
+  db: IDBDatabase,
+  year: number,
+): Promise<HistorySongStats[]> {
+  const tx = db.transaction(HISTORY_STORES.yearStats, 'readonly');
+  const all = await requestToPromise(tx.objectStore(HISTORY_STORES.yearStats).getAll()) as YearSongStats[];
+  return all.filter(item => item.year === year).map(songStatsOnly);
+}
+
+export async function readMonthStats(db: IDBDatabase, month: string): Promise<HistorySongStats[]> {
+  const tx = db.transaction(HISTORY_STORES.monthStats, 'readonly');
+  const all = await requestToPromise(tx.objectStore(HISTORY_STORES.monthStats).getAll()) as MonthSongStats[];
+  return all.filter(item => item.month === month).map(songStatsOnly);
 }
 
 export function emptyReportBucket(key: string): ReportBucket {
@@ -520,18 +504,7 @@ export async function getHistoryReport(
     : period === 'year'
       ? await readYearStats(db, Number(key))
       : await readMonthStats(db, normalizedKey);
-  const overview: HistoryOverview = {
-    totalStarts: stats.reduce((sum, item) => sum + item.startCount, 0),
-    manualPlayCount: stats.reduce((sum, item) => sum + item.manualPlayCount, 0),
-    autoPlayCount: stats.reduce((sum, item) => sum + item.autoPlayCount, 0),
-    uniqueSongCount: stats.length,
-    totalQualifiedPlays: stats.reduce((sum, item) => sum + item.qualifiedPlayCount, 0),
-    totalCompletes: stats.reduce((sum, item) => sum + item.completeCount, 0),
-    totalListenedSeconds: stats.reduce((sum, item) => sum + item.listenedSeconds, 0),
-    firstPlayedAt: stats.reduce<number | null>((value, item) => item.firstPlayedAt === null ? value : value === null ? item.firstPlayedAt : Math.min(value, item.firstPlayedAt), null),
-    lastPlayedAt: stats.reduce<number | null>((value, item) => item.lastPlayedAt === null ? value : value === null ? item.lastPlayedAt : Math.max(value, item.lastPlayedAt), null),
-    topSongs: [...stats].sort(compareHistoryStats).slice(0, 20),
-  };
+  const overview = overviewOf(stats);
   const events = await readAllEvents(db);
   const counts: HistoryReport = {
     ...overview,

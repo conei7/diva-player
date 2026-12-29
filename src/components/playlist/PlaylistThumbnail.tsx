@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Playlist } from '../../types/vocadb';
 import { useLanguageStore } from '../../stores/languageStore';
-import { usePlayerStore } from '../../stores/playerStore';
+import { useFallbackImage } from '../../hooks/useFallbackImage';
 import { WATCH_LATER_ID } from '../../stores/playlistStore';
 import { formatCount } from '../../utils/songMeta';
 import { ClockIcon, PlaylistIcon } from '../ui/icons';
@@ -37,14 +37,10 @@ export default function PlaylistThumbnail({
   loading = 'lazy',
   children,
 }: PlaylistThumbnailProps) {
-  const hiddenMode = usePlayerStore(state => state.hiddenMode);
   const language = useLanguageStore(state => state.language);
   const { coverArtUrl, songs } = playlist;
   const candidates = useMemo(() => getPlaylistCoverCandidates({ coverArtUrl, songs }), [coverArtUrl, songs]);
-  const signature = candidates.join('\u0000');
-  const [failure, setFailure] = useState({ signature, index: 0 });
-  const imageIndex = failure.signature === signature ? failure.index : 0;
-  const imageUrl = hiddenMode ? undefined : candidates[imageIndex];
+  const { imageUrl, onError } = useFallbackImage(candidates);
   const FallbackIcon = playlist.id === WATCH_LATER_ID ? ClockIcon : PlaylistIcon;
 
   return (
@@ -66,10 +62,7 @@ export default function PlaylistThumbnail({
               decoding="async"
               draggable={false}
               className="absolute inset-0 h-full w-full object-cover"
-              onError={() => setFailure(previous => ({
-                signature,
-                index: (previous.signature === signature ? previous.index : 0) + 1,
-              }))}
+              onError={onError}
             />
           ) : (
             <div aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-yt-text-secondary">

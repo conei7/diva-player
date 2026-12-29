@@ -72,31 +72,14 @@ public class QdrantService
         CancellationToken cancellationToken,
         string? vectorName = null)
     {
-        var (points, _) = await QueryCompatibleWithPathAsync(
-            collectionName,
-            vector,
-            limit,
-            cancellationToken,
-            vectorName);
-        return points;
-    }
-
-    private async Task<(IReadOnlyList<ScoredPoint> Points, string Path)> QueryCompatibleWithPathAsync(
-        string collectionName,
-        float[] vector,
-        ulong limit,
-        CancellationToken cancellationToken,
-        string? vectorName = null)
-    {
         try
         {
-            var points = await _client.QueryAsync(
+            return await _client.QueryAsync(
                 collectionName: collectionName,
                 query: vector,
                 usingVector: vectorName,
                 limit: limit,
                 cancellationToken: cancellationToken);
-            return (points, "query");
         }
         catch (RpcException exception) when (IsLegacyQueryApiUnavailable(exception))
         {
@@ -105,15 +88,49 @@ public class QdrantService
             // current API first, then migrate Qdrant through every minor. Do
             // not hide transport, authorization, cancellation, or data errors.
 #pragma warning disable CS0618 // Deliberate, bounded compatibility with Qdrant 1.9 rollback.
-            var points = await _client.SearchAsync(
+            return await _client.SearchAsync(
                 collectionName: collectionName,
                 vector: vector,
                 vectorName: vectorName,
                 limit: limit,
                 cancellationToken: cancellationToken);
 #pragma warning restore CS0618
-            return (points, "legacy-search-fallback");
         }
+    }
+
+    /// <summary>The stored vectors of one song, or null when the collection has no such song.</summary>
+    private async Task<VectorsOutput?> ReadSongVectorsAsync(
+        string collectionName,
+        int songId,
+        CancellationToken cancellationToken)
+    {
+        var points = await _client.RetrieveAsync(
+            collectionName: collectionName,
+            ids: new[] { new PointId { Num = (ulong)songId } },
+            withPayload: false,
+            withVectors: true,
+            cancellationToken: cancellationToken);
+        return points.FirstOrDefault()?.Vectors;
+    }
+
+    /// <summary>The nearest songs to a vector, closest first, without the excluded ones.</summary>
+    private async Task<List<(int SongId, double Score)>> SearchNeighboursAsync(
+        string collectionName,
+        float[] vector,
+        int topK,
+        HashSet<int> excludeSet,
+        CancellationToken cancellationToken)
+    {
+        var points = await QueryCompatibleAsync(
+            collectionName,
+            vector,
+            (ulong)(topK + excludeSet.Count + 10),
+            cancellationToken);
+        return points
+            .Where(point => !excludeSet.Contains((int)point.Id.Num))
+            .Take(topK)
+            .Select(point => ((int)point.Id.Num, (double)point.Score))
+            .ToList();
     }
 
     public async Task<DependencyHealth> CheckHealthAsync(CancellationToken cancellationToken)
@@ -315,34 +332,26 @@ public class QdrantService
         int seedSongId,
         int topK,
         CancellationToken cancellationToken,
-        IEnumerable<int>? excludeIds = null,
-        int offset = 0)
+        IEnumerable<int>? excludeIds = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var excludeSet = excludeIds?.ToHashSet() ?? [];
         excludeSet.Add(seedSongId);
 
         // シード曲の Named Vectors を取得
-        var retrieveResult = await _client.RetrieveAsync(
-            collectionName: _opts.CollectionNamed,
-            ids: new[] { new PointId { Num = (ulong)seedSongId } },
-            withPayload: false,
-            withVectors: true,
-            cancellationToken: cancellationToken);
-
-        var seedPoint = retrieveResult.FirstOrDefault();
-        if (seedPoint is null || seedPoint.Vectors is null)
+        var seedVectors = await ReadSongVectorsAsync(_opts.CollectionNamed, seedSongId, cancellationToken);
+        if (seedVectors is null)
             return [];
 
         float[]? audioVec = null;
         float[]? metaVec  = null;
 
-        if (seedPoint.Vectors.Vectors?.Vectors.TryGetValue("audio", out var av) == true)
+        if (seedVectors.Vectors?.Vectors.TryGetValue("audio", out var av) == true)
             audioVec = ReadDenseVector(av);
-        if (seedPoint.Vectors.Vectors?.Vectors.TryGetValue("meta", out var mv) == true)
+        if (seedVectors.Vectors?.Vectors.TryGetValue("meta", out var mv) == true)
             metaVec = ReadDenseVector(mv);
 
-        var fetch = (int)(offset + topK + excludeSet.Count + 10);
+        var fetch = topK + excludeSet.Count + 10;
 
         // The two named-vector searches are independent. Keep their result
         // dictionaries separate so the existing deterministic merge is unchanged.
@@ -377,7 +386,6 @@ public class QdrantService
             excludeSet,
             _opts.AudioWeight,
             _opts.MetaWeight,
-            offset,
             topK);
     }
 
@@ -394,7 +402,6 @@ public class QdrantService
         IReadOnlySet<int> excludeIds,
         double audioWeight,
         double metaWeight,
-        int offset,
         int topK)
     {
         double? audioFloor = audioResults.Count > 0 ? audioResults.Values.Min() : null;
@@ -420,7 +427,6 @@ public class QdrantService
             })
             .OrderByDescending(x => x.Score)
             .ThenBy(x => x.SongId)
-            .Skip(offset)
             .Take(topK)
             .ToList();
     }
@@ -434,8 +440,7 @@ public class QdrantService
         int seedSongId,
         int topK,
         CancellationToken cancellationToken,
-        IEnumerable<int>? excludeIds = null,
-        int offset = 0)
+        IEnumerable<int>? excludeIds = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Named Vectors コレクションが利用可能な場合はそちらを優先
@@ -445,8 +450,7 @@ public class QdrantService
                 seedSongId,
                 topK,
                 cancellationToken,
-                excludeIds,
-                offset);
+                excludeIds);
             if (namedResult.Count > 0)
                 return namedResult;
         }
@@ -456,31 +460,16 @@ public class QdrantService
         excludeSet.Add(seedSongId);
 
         // フォールバック: ハイブリッドコレクション
-        var retrieveResult = await _client.RetrieveAsync(
-            collectionName: _opts.CollectionHybrid,
-            ids: new[] { new PointId { Num = (ulong)seedSongId } },
-            withPayload: false,
-            withVectors: true,
-            cancellationToken: cancellationToken);
-
-        var getResult = retrieveResult.FirstOrDefault();
-        if (getResult is null || getResult.Vectors is null)
+        var seedVectors = await ReadSongVectorsAsync(_opts.CollectionHybrid, seedSongId, cancellationToken);
+        if (seedVectors is null)
             return [];
 
-        var seedVector = ReadDenseVector(getResult.Vectors.Vector);
-
-        var searchResult = await QueryCompatibleAsync(
+        return await SearchNeighboursAsync(
             _opts.CollectionHybrid,
-            seedVector,
-            (ulong)(offset + topK + excludeSet.Count + 10),
+            ReadDenseVector(seedVectors.Vector),
+            topK,
+            excludeSet,
             cancellationToken);
-
-        return searchResult
-            .Where(r => !excludeSet.Contains((int)r.Id.Num))
-            .Skip(offset)
-            .Take(topK)
-            .Select(r => ((int)r.Id.Num, (double)r.Score))
-            .ToList();
     }
 
     /// <summary>
@@ -490,8 +479,7 @@ public class QdrantService
         int seedSongId,
         int topK,
         CancellationToken cancellationToken,
-        IEnumerable<int>? excludeIds = null,
-        int offset = 0)
+        IEnumerable<int>? excludeIds = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var excludeSet = excludeIds?.ToHashSet() ?? [];
@@ -501,34 +489,16 @@ public class QdrantService
         // before the generation-scoped named collection is incrementally
         // refreshed. Querying the canonical source avoids returning an empty
         // result for newly analyzed songs during that safe publication gap.
-        var retrieveResult = await _client.RetrieveAsync(
-            collectionName: _opts.CollectionAudio,
-            ids: new[] { new PointId { Num = (ulong)seedSongId } },
-            withPayload: false,
-            withVectors: true,
-            cancellationToken: cancellationToken);
-
-        var seedPoint = retrieveResult.FirstOrDefault();
-        if (seedPoint is null || seedPoint.Vectors is null)
+        var seedVectors = await ReadSongVectorsAsync(_opts.CollectionAudio, seedSongId, cancellationToken);
+        if (seedVectors is null)
             return [];
 
-        var audioVec = ReadDenseVector(seedPoint.Vectors.Vector);
+        var audioVec = ReadDenseVector(seedVectors.Vector);
         if (!audioVec.Any(x => x != 0f))
             return []; // 音響特徴なし
 
-        var fetch = (int)(offset + topK + excludeSet.Count + 10);
-        var res = await QueryCompatibleAsync(
-            _opts.CollectionAudio,
-            audioVec,
-            (ulong)fetch,
-            cancellationToken);
-
-        return res
-            .Where(r => !excludeSet.Contains((int)r.Id.Num))
-            .Skip(offset)
-            .Take(topK)
-            .Select(r => ((int)r.Id.Num, (double)r.Score))
-            .ToList();
+        return await SearchNeighboursAsync(
+            _opts.CollectionAudio, audioVec, topK, excludeSet, cancellationToken);
     }
 
     public async Task<Dictionary<int, (double X, double Y)>> GetAudioFeatureAxesAsync(
@@ -617,15 +587,8 @@ public class QdrantService
     public async Task<bool> HasAudioVectorAsync(int songId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var points = await _client.RetrieveAsync(
-            collectionName: _opts.CollectionAudio,
-            ids: new[] { new PointId { Num = (ulong)songId } },
-            withPayload: false,
-            withVectors: true,
-            cancellationToken: cancellationToken);
-        var point = points.FirstOrDefault();
-        if (point is null || point.Vectors is null) return false;
-        return ReadDenseVector(point.Vectors.Vector).Any(value => value != 0f);
+        var vectors = await ReadSongVectorsAsync(_opts.CollectionAudio, songId, cancellationToken);
+        return ReadDenseVector(vectors?.Vector).Any(value => value != 0f);
     }
 
     /// <summary>
@@ -635,37 +598,21 @@ public class QdrantService
         int seedSongId,
         int topK,
         CancellationToken cancellationToken,
-        IEnumerable<int>? excludeIds = null,
-        int offset = 0)
+        IEnumerable<int>? excludeIds = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var excludeSet = excludeIds?.ToHashSet() ?? [];
         excludeSet.Add(seedSongId);
 
-        var retrieveResult = await _client.RetrieveAsync(
-            collectionName: _opts.CollectionMetadata,
-            ids: new[] { new PointId { Num = (ulong)seedSongId } },
-            withPayload: false,
-            withVectors: true,
-            cancellationToken: cancellationToken);
-
-        var getResult = retrieveResult.FirstOrDefault();
-        if (getResult is null || getResult.Vectors is null)
+        var seedVectors = await ReadSongVectorsAsync(_opts.CollectionMetadata, seedSongId, cancellationToken);
+        if (seedVectors is null)
             return [];
 
-        var seedVector = ReadDenseVector(getResult.Vectors.Vector);
-
-        var searchResult = await QueryCompatibleAsync(
+        return await SearchNeighboursAsync(
             _opts.CollectionMetadata,
-            seedVector,
-            (ulong)(offset + topK + excludeSet.Count + 10),
+            ReadDenseVector(seedVectors.Vector),
+            topK,
+            excludeSet,
             cancellationToken);
-
-        return searchResult
-            .Where(r => !excludeSet.Contains((int)r.Id.Num))
-            .Skip(offset)
-            .Take(topK)
-            .Select(r => ((int)r.Id.Num, (double)r.Score))
-            .ToList();
     }
 }

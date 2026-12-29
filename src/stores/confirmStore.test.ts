@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { confirmDialog, resolveConfirm, useConfirm, useConfirmStore } from './confirmStore';
+import { confirmDialog, resolveConfirm, useConfirmStore } from './confirmStore';
 
 const requests = () => useConfirmStore.getState().requests;
 
@@ -42,9 +42,5 @@ describe('confirmStore', () => {
     resolveConfirm(9999, true);
     await expect(answer).resolves.toBe(true);
     expect(requests()).toHaveLength(0);
-  });
-
-  it('useConfirm returns the same function as confirmDialog', () => {
-    expect(useConfirm()).toBe(confirmDialog);
   });
 });

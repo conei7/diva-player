@@ -3,15 +3,13 @@ import { useLanguageStore } from '../../stores/languageStore';
 import { useUiStore } from '../../stores/uiStore';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { formatCount } from '../../utils/songMeta';
-import type { SearchType } from '../../utils/routes';
+import { SEARCH_TYPES, type SearchType } from '../../utils/routes';
 import Button from '../ui/Button';
 import IconButton from '../ui/IconButton';
 import { Chip, ChipBar } from '../ui/Chip';
 import { TuneIcon } from '../ui/icons';
 import { cx } from '../ui/overlay';
 import SearchSortControls from './SearchSortControls';
-
-const SEARCH_TYPES: readonly SearchType[] = ['all', 'song', 'producer', 'vocalist'];
 
 interface SearchResultsToolbarProps {
   /** The text query; without one the type chips are not shown (advanced-only and artist searches). */

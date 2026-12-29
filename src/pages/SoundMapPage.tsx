@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { fetchSoundMap, SoundMapRequestError, type SoundMapPoint, type SoundMapResponse } from '../api/soundMap';
 import { getDemoSoundMap } from '../api/soundMapDemo';
-import { fetchSoundMapPilot } from '../api/soundMapPilot';
 import { getSongsByIds } from '../api/vocadb';
 import { MOBILE_MEDIA_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { translateSourceText, useTranslateSourceText } from '../i18n';
@@ -57,14 +56,12 @@ const NEARBY_INITIAL_COUNT = 20;
 /** How many starting songs the page tries by itself before it says that the song is not on the map. */
 const AUTO_SEED_TRIES = 5;
 
-type SoundMapErrorKind = 'unavailable' | 'not_mapped' | 'features_unavailable' | 'dependency' | 'pilot' | 'generic';
+type SoundMapErrorKind = 'unavailable' | 'not_mapped' | 'features_unavailable' | 'dependency' | 'generic';
 
 type LoadedSoundMap = SoundMapResponse & Partial<Pick<YearPlaysSoundMap, 'yearPlays'>>;
 
 interface SoundMapError {
   kind: SoundMapErrorKind;
-  /** Developer-only message of the local pilot file. */
-  message?: string;
 }
 
 function readSoundMapGuideDismissed(): boolean {
@@ -96,16 +93,12 @@ function classifyError(error: unknown): SoundMapError {
     if (error.code === 'seed_not_mapped') return { kind: 'not_mapped' };
     if (error.code === 'sound_map_features_unavailable') return { kind: 'features_unavailable' };
     if (error.code === 'sound_map_dependency_unavailable') return { kind: 'dependency' };
-    if (error.code === 'sound_map_pilot_missing' || error.code === 'sound_map_pilot_invalid') {
-      return { kind: 'pilot', message: error.message };
-    }
   }
   return { kind: 'generic' };
 }
 
 interface RequestKeyParts {
   demo: boolean;
-  pilot: boolean;
   seedId: number;
   mapVersion: string | undefined;
   layout: SoundMapLayout;
@@ -118,7 +111,6 @@ interface RequestKeyParts {
 function requestKey(parts: RequestKeyParts): string {
   return JSON.stringify([
     parts.demo,
-    parts.pilot,
     parts.seedId,
     parts.mapVersion ?? null,
     parts.layout,
@@ -215,11 +207,9 @@ function SingleSoundMapPage() {
   }, [location.state, searchParams, setSearchParams]);
 
   const demoMode = import.meta.env.DEV && searchParams.get('demo') === '1';
-  const pilotMode = import.meta.env.DEV && searchParams.get('pilot') === '1';
-  const localPreviewMode = demoMode || pilotMode;
   const seedId = readId(searchParams.get('seedSongId'));
   const mapVersion = searchParams.get('mapVersion') || undefined;
-  const layout: SoundMapLayout = localPreviewMode ? 'pca' : readSoundMapLayout(searchParams);
+  const layout: SoundMapLayout = demoMode ? 'pca' : readSoundMapLayout(searchParams);
   const featureMode = layout === 'features';
   const [axisX, axisY] = readSoundMapAxes(searchParams);
   const trail = readSoundMapTrail(location.state);
@@ -287,7 +277,7 @@ function SingleSoundMapPage() {
 
   useEffect(() => {
     if (!seedId) return undefined;
-    const keyParts: RequestKeyParts = { demo: demoMode, pilot: pilotMode, seedId, mapVersion, layout, axisX, axisY, retryKey };
+    const keyParts: RequestKeyParts = { demo: demoMode, seedId, mapVersion, layout, axisX, axisY, retryKey };
     // The map version (and axes) written to the URL after a response describe the map on screen.
     if (requestKey(keyParts) === loadedKeyRef.current) return undefined;
     const revision = ++requestRevision.current;
@@ -295,10 +285,8 @@ function SingleSoundMapPage() {
     setLoading(true);
     const request: Promise<LoadedSoundMap> = demoMode
       ? Promise.resolve(getDemoSoundMap(seedId, mapVersion ?? 'demo-v1'))
-      : pilotMode
-        ? fetchSoundMapPilot(seedId, controller.signal)
-        : fetchSoundMap(seedId, { mapVersion, limit: 120, ...(featureMode ? { axisX, axisY } : {}), signal: controller.signal })
-          .then(next => (layout === 'years' ? withYearAndPlays(next) : next));
+      : fetchSoundMap(seedId, { mapVersion, limit: 120, ...(featureMode ? { axisX, axisY } : {}), signal: controller.signal })
+        .then(next => (layout === 'years' ? withYearAndPlays(next) : next));
     request
       .then(next => {
         if (revision !== requestRevision.current) return;
@@ -319,9 +307,8 @@ function SingleSoundMapPage() {
         if (!currentParams.has('centerX') && !currentParams.has('centerY')) {
           setFittedViewport(fitLoadedMap(next));
         }
-        const writtenSeedId = pilotMode ? next.origin.songId : seedId;
-        loadedKeyRef.current = requestKey({ ...keyParts, seedId: writtenSeedId, mapVersion: next.mapVersion });
-        if (!mapVersion || mapVersion !== next.mapVersion || writtenSeedId !== seedId) {
+        loadedKeyRef.current = requestKey({ ...keyParts, mapVersion: next.mapVersion });
+        if (!mapVersion || mapVersion !== next.mapVersion) {
           const params = new URLSearchParams(currentParams);
           params.set('mapVersion', next.mapVersion);
           if (layout === 'years') params.set('layout', layout);
@@ -330,7 +317,7 @@ function SingleSoundMapPage() {
             params.set('axisX', String(axisX));
             params.set('axisY', String(axisY));
           }
-          params.set('seedSongId', String(writtenSeedId));
+          params.set('seedSongId', String(seedId));
           replaceParams(params);
         }
       })
@@ -380,7 +367,7 @@ function SingleSoundMapPage() {
         if (revision === requestRevision.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [applyAxes, axisX, axisY, demoMode, featureMode, layout, mapVersion, pilotMode, replaceParams, retry, retryKey, seedId]);
+  }, [applyAxes, axisX, axisY, demoMode, featureMode, layout, mapVersion, replaceParams, retry, retryKey, seedId]);
 
   const items = useMemo(() => (result ? visibleSoundMapItems(result.items, hiddenIds) : []), [hiddenIds, result]);
   /** Songs without a release date or play count have no place on the year × plays map. */
@@ -450,14 +437,14 @@ function SingleSoundMapPage() {
 
   const originSong = result ? songsById.get(result.origin.songId) ?? placeholderSong(result.origin) : null;
   const selectedSong = selected ? songsById.get(selected.songId) ?? placeholderSong(selected) : null;
-  const playingSongId = !localPreviewMode && currentSong && result && currentSong.id !== result.origin.songId ? currentSong.id : null;
+  const playingSongId = !demoMode && currentSong && result && currentSong.id !== result.origin.songId ? currentSong.id : null;
   const selectionProps = selected && selectedSong && result ? {
     point: selected,
     song: selectedSong,
     isOrigin: selected.songId === result.origin.songId,
-    playing: !localPreviewMode && currentSong?.id === selected.songId,
+    playing: !demoMode && currentSong?.id === selected.songId,
     known: displayKnownIds.has(selected.songId),
-    actionsDisabled: localPreviewMode,
+    actionsDisabled: demoMode,
     onPlay: () => void withSelectedSong(song => playSong(song, true)),
     onExplore: () => setOrigin(selected.songId),
     onSave: () => void withSelectedSong(song => openSaveToPlaylist(song)),
@@ -478,9 +465,7 @@ function SingleSoundMapPage() {
           ? t('この曲では特徴軸を使えません')
           : failure.kind === 'dependency'
             ? t('接続できませんでした')
-            : failure.kind === 'pilot' && failure.message
-              ? failure.message
-              : t('曲調マップを読み込めませんでした');
+            : t('曲調マップを読み込めませんでした');
     const action: EmptyStateAction = failure.kind === 'features_unavailable'
       ? { label: t('おまかせに切り替え'), onClick: () => applyAxes(null) }
       : failure.kind === 'not_mapped'
@@ -518,12 +503,12 @@ function SingleSoundMapPage() {
                   </p>
                 )}
               </InfoTip>
-              {localPreviewMode && (
+              {demoMode && (
                 <span
                   data-testid="sound-map-preview-chip"
                   className="inline-flex h-6 items-center rounded-chip bg-yt-tonal px-2 text-xs font-medium leading-4 text-yt-text"
                 >
-                  {demoMode ? t('デモ') : t('パイロット')}
+                  {t('デモ')}
                 </span>
               )}
             </span>
@@ -532,7 +517,7 @@ function SingleSoundMapPage() {
             <>
               <SoundMapOriginMenu
                 song={originSong}
-                playing={!localPreviewMode && currentSong?.id === result.origin.songId}
+                playing={!demoMode && currentSong?.id === result.origin.songId}
                 playingSongId={playingSongId}
                 canGoBack={trail.length > 0}
                 onUsePlaying={() => {
@@ -574,7 +559,7 @@ function SingleSoundMapPage() {
           )
         ) : (
           <>
-            {!localPreviewMode && (
+            {!demoMode && (
               <div data-testid="sound-map-axes" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
                 <div role="group" aria-label={t('配置')} data-testid="sound-map-layout" className="flex flex-wrap gap-2 sm:gap-3">
                   <Chip selected={layout === 'years'} data-layout="years" onClick={() => { if (layout !== 'years') applyAxes(null, 'years'); }}>
@@ -640,7 +625,7 @@ function SingleSoundMapPage() {
                         points={neighbors}
                         selectedId={selected?.songId ?? null}
                         songsById={songsById}
-                        actionsDisabled={localPreviewMode}
+                        actionsDisabled={demoMode}
                         initialCount={NEARBY_INITIAL_COUNT}
                         expanded={nearbyExpanded}
                         onExpandedChange={setNearbyExpanded}

@@ -9,6 +9,7 @@ const loadSongCardCache = () => import('../services/songCardCache');
 const loadVocaDbApi = () => import('../api/vocadb');
 import { filterHistoryEntries } from '../utils/historySearch';
 import { latestPlayedAtBySongId } from '../utils/listeningCooldown';
+import { requestToPromise } from '../utils/idbPromise';
 
 const PLAY_STORE = HISTORY_STORES.plays;
 const LEGACY_HISTORY_KEY = 'diva-history';
@@ -75,13 +76,6 @@ let initializePromise: Promise<void> | null = null;
 let oldestLoadedEvent: ListeningPlayEvent | undefined;
 let historyPageHasMore = false;
 const pendingFinalizations = new Map<number, { progressSeconds: number; durationSeconds: number }>();
-
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
 
 async function appendPlayEvent(event: ListeningPlayEvent): Promise<number | undefined> {
   const db = await openHistoryDb();

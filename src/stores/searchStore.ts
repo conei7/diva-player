@@ -216,7 +216,6 @@ function searchResultPage(params: BackendSearchParams): Promise<{ items: Song[];
 async function searchSongsPreferBackend(params: {
   query?: string;
   artistIds?: number[];
-  artistRole?: string;
   sort: ExtendedSortRule;
   sortOrder: SortOrder;
   start: number;
@@ -233,7 +232,6 @@ async function searchSongsPreferBackend(params: {
       return await searchResultPage({
         query: params.query,
         artistIds: params.artistIds,
-        artistRole: params.artistRole,
         sort: params.sort,
         sortOrder: params.sortOrder,
         start: params.start,
@@ -241,7 +239,7 @@ async function searchSongsPreferBackend(params: {
         songTypes: params.songTypes,
       });
     } catch (error) {
-      if (params.artistRole || keepsSource || error instanceof ApiQuotaError) throw error;
+      if (keepsSource || error instanceof ApiQuotaError) throw error;
     }
   }
   const fallback = await searchSongs({
@@ -257,6 +255,45 @@ async function searchSongsPreferBackend(params: {
   // 遅れて届いた古い検索は、今の検索の取得元を書き換えない。
   if (generation === searchGeneration) vocadbGeneration = generation;
   return fallback;
+}
+
+interface SearchConditions {
+  /** Decided once per search with needsBackend, also for its parts that do not send the credit role. */
+  useBackend: boolean;
+  sort: ExtendedSortRule;
+  sortOrder: SortOrder;
+  songTypes: SongType[] | undefined;
+  filters: AdvancedSearchFilters;
+  globalFilters: GlobalFilterSettings;
+}
+
+/** One page of a search by title or artist: from our server alone, or from VocaDB when it cannot answer. */
+function searchPage(
+  { artistRole, getTotalCount, ...page }: {
+    query?: string;
+    artistIds?: number[];
+    artistRole?: string;
+    start: number;
+    getTotalCount: boolean;
+  },
+  { useBackend, filters, globalFilters, ...order }: SearchConditions,
+): Promise<{ items: Song[]; totalCount: number }> {
+  return useBackend
+    ? searchResultPage({ ...page, ...order, artistRole, maxResults: PAGE_SIZE, filters, globalFilters })
+    : searchSongsPreferBackend({ ...page, ...order, maxResults: PAGE_SIZE, getTotalCount });
+}
+
+/** The state every new search starts from. */
+function searchStart() {
+  return {
+    isLoading: true,
+    error: null,
+    results: [],
+    totalCount: 0,
+    searchedAs: null,
+    currentPage: 0,
+    hasSearched: true,
+  };
 }
 
 /** ボーカリストIDを使った曲検索の共通ヘルパー */
@@ -465,13 +502,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
     set({
       ...meta,
       query: trimmed,
-      isLoading: true,
-      error: null,
-      results: [],
-      totalCount: 0,
-      searchedAs: null,
-      currentPage: 0,
-      hasSearched: true,
+      ...searchStart(),
       resolvedArtistId: null,
       artistRole: null,
       resolvedArtist: null,
@@ -479,19 +510,12 @@ export const useSearchStore = create<SearchState>((set, get) => {
       exactApiOffset: 0,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters);
+    const conditions: SearchConditions = {
+      useBackend: needsBackend(sort, sortOrder, advancedFilters, globalFilters),
+      sort, sortOrder, songTypes, filters: advancedFilters, globalFilters,
+    };
     try {
-      const result = useBackend
-        ? await searchResultPage({ query: trimmed, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
-        : await searchSongsPreferBackend({
-            query: trimmed,
-            sort,
-            sortOrder,
-            maxResults: PAGE_SIZE,
-            start: 0,
-            getTotalCount: true,
-            songTypes,
-          });
+      const result = await searchPage({ query: trimmed, start: 0, getTotalCount: true }, conditions);
 
       if (generation !== searchGeneration) return;
       const again = result.totalCount === 0 && trimmed ? await searchAgain(trimmed, songTypes, globalFilters) : null;
@@ -519,13 +543,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
     set({
       resolvedArtist: { id: artistId, name: artistName },
       ...meta,
-      isLoading: true,
-      error: null,
-      results: [],
-      totalCount: 0,
-      searchedAs: null,
-      currentPage: 0,
-      hasSearched: true,
+      ...searchStart(),
       resolvedArtistId: artistId,
       artistRole: artistRole || null,
       query: artistName,
@@ -533,28 +551,12 @@ export const useSearchStore = create<SearchState>((set, get) => {
       exactApiOffset: 0,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
+    const conditions: SearchConditions = {
+      useBackend: needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole),
+      sort, sortOrder, songTypes, filters: advancedFilters, globalFilters,
+    };
     try {
-      if (useBackend) {
-        const result = await searchResultPage({
-          artistIds: [artistId],
-          artistRole,
-          sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters
-        });
-        if (generation !== searchGeneration) return;
-        set({ results: result.items, totalCount: result.totalCount, isLoading: false });
-        return;
-      }
-
-      const result = await searchSongsPreferBackend({
-        artistIds: [artistId],
-        sort,
-        sortOrder,
-        maxResults: PAGE_SIZE,
-        start: 0,
-        getTotalCount: true,
-        songTypes,
-      });
+      const result = await searchPage({ artistIds: [artistId], artistRole, start: 0, getTotalCount: true }, conditions);
       if (generation !== searchGeneration) return;
       set({ results: result.items, totalCount: result.totalCount, isLoading: false });
     } catch (error) {
@@ -575,40 +577,21 @@ export const useSearchStore = create<SearchState>((set, get) => {
     const { sort, sortOrder, artistRole, vocalistMatchMode, songTypeFilter, advancedFilters, resolvedArtist } = get();
     const globalFilters = getGlobalFilterSettings();
     set({
-      isLoading: true,
-      error: null,
-      results: [],
-      totalCount: 0,
-      searchedAs: null,
-      currentPage: 0,
-      hasSearched: true,
+      ...searchStart(),
       resolvedArtistId,
     });
     const songTypes = requestedSongTypes(songTypeFilter, advancedFilters);
-    const isLocal = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
+    const conditions: SearchConditions = {
+      useBackend: needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole),
+      sort, sortOrder, songTypes, filters: advancedFilters, globalFilters,
+    };
+    const songsBy = (artistId: number) => searchPage(
+      { artistIds: [artistId], artistRole: artistRole || undefined, start: 0, getTotalCount: true },
+      conditions,
+    );
     try {
       if (resolvedArtistId && vocalistFilters.length === 0) {
-        const result = isLocal
-          ? await searchResultPage({
-              artistIds: [resolvedArtistId],
-              artistRole: artistRole || undefined,
-              sort,
-              sortOrder,
-              start: 0,
-              maxResults: PAGE_SIZE,
-              songTypes,
-              filters: advancedFilters,
-              globalFilters,
-            })
-          : await searchSongsPreferBackend({
-              artistIds: [resolvedArtistId],
-              sort,
-              sortOrder,
-              maxResults: PAGE_SIZE,
-              start: 0,
-              getTotalCount: true,
-              songTypes,
-            });
+        const result = await songsBy(resolvedArtistId);
         if (generation !== searchGeneration) return;
         set({ results: result.items, totalCount: result.totalCount, isLoading: false });
         return;
@@ -621,17 +604,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         if (vocalistFilters.length > 0) throw error;
         return null;
       });
-      const titlePromise = isLocal
-        ? searchResultPage({ query, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
-        : searchSongsPreferBackend({
-            query,
-            sort,
-            sortOrder,
-            maxResults: PAGE_SIZE,
-            start: 0,
-            getTotalCount: true,
-            songTypes,
-          });
+      const titlePromise = searchPage({ query, start: 0, getTotalCount: true }, conditions);
       // An exact title wins over any artist below, so its songs do not wait for VocaDB.
       const titleWins = !resolvedArtistId && vocalistFilters.length === 0
         && hasExactSongTitleMatch((await titlePromise).items, query);
@@ -671,17 +644,6 @@ export const useSearchStore = create<SearchState>((set, get) => {
           isLoading: false,
         });
       } else if (producerArtistId && !titleHasExactMatch) {
-        const songsBy = (artistId: number) => (isLocal
-          ? searchResultPage({ artistIds: [artistId], artistRole: artistRole || undefined, sort, sortOrder, start: 0, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters })
-          : searchSongsPreferBackend({
-              artistIds: [artistId],
-              sort,
-              sortOrder,
-              maxResults: PAGE_SIZE,
-              start: 0,
-              getTotalCount: true,
-              songTypes,
-            }));
         let artistResult = await songsBy(producerArtistId);
         if (artist && !resolvedArtistId && artistResult.totalCount < LITTLE_KNOWN_PRODUCER_SONGS) {
           // Optional: the exact match stays when the lookup fails.
@@ -826,13 +788,7 @@ export const useSearchStore = create<SearchState>((set, get) => {
         set({
           ...meta,
           query: trimmed,
-          isLoading: true,
-          error: null,
-          results: [],
-          totalCount: 0,
-          searchedAs: null,
-          currentPage: 0,
-          hasSearched: true,
+          ...searchStart(),
           resolvedArtistId: null,
           artistRole: null,
           resolvedArtist: null,
@@ -961,24 +917,16 @@ export const useSearchStore = create<SearchState>((set, get) => {
             ...(vocalistMatchMode === 'Exact' && { totalCount: page.totalCount, exactApiOffset: page.nextApiStart }),
           });
         } else {
-          const useBackend = needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole);
-          const result = useBackend
-            ? await searchResultPage({
-                query: resolvedArtistId ? undefined : query,
-                artistIds: resolvedArtistId ? [resolvedArtistId] : undefined,
-                artistRole: resolvedArtistId ? (artistRole || undefined) : undefined,
-                sort, sortOrder, start: nextPage * PAGE_SIZE, maxResults: PAGE_SIZE, songTypes, filters: advancedFilters, globalFilters
-              })
-            : await searchSongsPreferBackend({
-                query: resolvedArtistId ? undefined : query,
-                artistIds: resolvedArtistId ? [resolvedArtistId] : undefined,
-                sort,
-                sortOrder,
-                maxResults: PAGE_SIZE,
-                start: nextPage * PAGE_SIZE,
-                getTotalCount: false,
-                songTypes,
-              });
+          const result = await searchPage({
+            query: resolvedArtistId ? undefined : query,
+            artistIds: resolvedArtistId ? [resolvedArtistId] : undefined,
+            artistRole: resolvedArtistId ? (artistRole || undefined) : undefined,
+            start: nextPage * PAGE_SIZE,
+            getTotalCount: false,
+          }, {
+            useBackend: needsBackend(sort, sortOrder, advancedFilters, globalFilters, artistRole),
+            sort, sortOrder, songTypes, filters: advancedFilters, globalFilters,
+          });
           if (generation !== searchGeneration) return;
           set(append(result.items));
         }

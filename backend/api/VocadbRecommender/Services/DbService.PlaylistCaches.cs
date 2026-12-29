@@ -64,13 +64,22 @@ public partial class DbService
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<Dictionary<string, string>> GetSongsByYouTubeVideoIdsAsync(
+    /// <summary>The song of each video ID. Looking up a Niconico ID in the result ignores letter case.</summary>
+    public async Task<Dictionary<string, string>> GetSongsByVideoIdsAsync(
+        PlaylistVideoService service,
         IReadOnlyCollection<string> videoIds,
         CancellationToken cancellationToken)
     {
         if (videoIds.Count == 0) return [];
+        // A literal in the SQL, not a parameter: the lookup index can then be used.
+        var (serviceName, idComparer) = service switch
+        {
+            PlaylistVideoService.YouTube => ("Youtube", StringComparer.Ordinal),
+            PlaylistVideoService.Niconico => ("NicoNicoDouga", StringComparer.OrdinalIgnoreCase),
+            _ => throw new ArgumentOutOfRangeException(nameof(service)),
+        };
         await using var conn = await OpenAsync(cancellationToken);
-        await using var cmd = new NpgsqlCommand(@"
+        await using var cmd = new NpgsqlCommand($@"
             SELECT p.pv_id, ((s.raw_json - 'lyrics') || jsonb_strip_nulls(jsonb_build_object(
                 'youtubeViews', s.youtube_views,
                 'nicoViews', s.nico_views,
@@ -84,12 +93,12 @@ public partial class DbService
             JOIN songs s ON s.id = p.song_id
             -- The lookup index is in the C collation. A video may belong to
             -- several songs; the lowest song ID is used.
-            WHERE p.service COLLATE ""C"" = 'Youtube'
+            WHERE p.service COLLATE ""C"" = '{serviceName}'
               AND p.disabled = FALSE
               AND p.pv_id COLLATE ""C"" = ANY($1)
             ORDER BY s.id", conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = videoIds.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var result = new Dictionary<string, string>(idComparer);
         await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
             result.TryAdd(reader.GetString(0), reader.GetString(1));
@@ -140,37 +149,5 @@ public partial class DbService
         cmd.Parameters.AddWithValue(cache.Truncated);
         cmd.Parameters.AddWithValue(cache.FetchedAt);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    public async Task<Dictionary<string, string>> GetSongsByNicoVideoIdsAsync(
-        IReadOnlyCollection<string> videoIds,
-        CancellationToken cancellationToken)
-    {
-        if (videoIds.Count == 0) return [];
-        await using var conn = await OpenAsync(cancellationToken);
-        await using var cmd = new NpgsqlCommand(@"
-            SELECT p.pv_id, ((s.raw_json - 'lyrics') || jsonb_strip_nulls(jsonb_build_object(
-                'youtubeViews', s.youtube_views,
-                'nicoViews', s.nico_views,
-                'isSelfCover', s.is_self_cover,
-                'chorusStartSeconds', (SELECT aa.chorus_start_seconds FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                'chorusEndSeconds', (SELECT aa.chorus_end_seconds FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                'chorusConfidence', (SELECT aa.chorus_confidence FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                'thumbUrl', COALESCE(s.raw_json->>'thumbUrl', s.raw_json->'pvs'->0->>'thumbUrl')
-            )))::text
-            FROM pvs p
-            JOIN songs s ON s.id = p.song_id
-            -- The lookup index is in the C collation. A video may belong to
-            -- several songs; the lowest song ID is used.
-            WHERE p.service COLLATE ""C"" = 'NicoNicoDouga'
-              AND p.disabled = FALSE
-              AND p.pv_id COLLATE ""C"" = ANY($1)
-            ORDER BY s.id", conn);
-        cmd.Parameters.Add(new NpgsqlParameter { Value = videoIds.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-            result.TryAdd(reader.GetString(0), reader.GetString(1));
-        return result;
     }
 }

@@ -906,7 +906,6 @@ export const englishSourceText: Record<string, string> = {
   '近い点ほど音が似ています。軸はジャンルではありません。': "Closer dots sound more alike. The axes aren't genres.",
   '{count}曲 · 更新 {date}': '{count} songs · Updated {date}',
   'デモ': 'Demo',
-  'パイロット': 'Pilot',
   '曲を再生すると、その曲の近くが表示されます': 'Play a song to see what sounds like it',
   '配置': 'Layout',
   'おまかせ': 'Auto',

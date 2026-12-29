@@ -107,12 +107,12 @@ let stores: {
   progress: typeof import('./stores/progressStore').useProgressStore;
   history: typeof import('./stores/historyStore').useHistoryStore;
   feedback: typeof import('./stores/implicitFeedbackStore').useImplicitFeedbackStore;
-  bandit: typeof import('./stores/autoQueueBanditStore').useAutoQueueBanditStore;
+  session: typeof import('./stores/autoPlaySessionStore').useAutoPlaySessionStore;
   toast: typeof import('./stores/toastStore');
 };
 let PlayerTracker: typeof import('./App').PlayerTracker;
 let finalizeHistoryEntry: MockInstance;
-let recordBanditOutcome: MockInstance;
+let recordSessionOutcome: MockInstance;
 const render = () => runner.render(PlayerTracker);
 
 beforeAll(async () => {
@@ -124,18 +124,14 @@ beforeAll(async () => {
     key: (index: number) => [...localStorageValues.keys()][index] ?? null,
   });
   ({ PlayerTracker } = await import('./App'));
-  const { useAutoQueueDecisionStore } = await import('./stores/autoQueueDecisionStore');
   stores = {
     player: (await import('./stores/playerStore')).usePlayerStore,
     progress: (await import('./stores/progressStore')).useProgressStore,
     history: (await import('./stores/historyStore')).useHistoryStore,
     feedback: (await import('./stores/implicitFeedbackStore')).useImplicitFeedbackStore,
-    bandit: (await import('./stores/autoQueueBanditStore')).useAutoQueueBanditStore,
+    session: (await import('./stores/autoPlaySessionStore')).useAutoPlaySessionStore,
     toast: await import('./stores/toastStore'),
   };
-  useAutoQueueDecisionStore.getState().recordDecisions([
-    { songId: closed.id, strategyArm: 'balanced', generatedAt: 1 } as never,
-  ]);
 });
 
 beforeEach(() => {
@@ -147,7 +143,7 @@ beforeEach(() => {
   });
   stores.feedback.getState().clearFeedback();
   finalizeHistoryEntry = vi.spyOn(stores.history.getState(), 'finalizeHistoryEntry');
-  recordBanditOutcome = vi.spyOn(stores.bandit.getState(), 'recordOutcome');
+  recordSessionOutcome = vi.spyOn(stores.session.getState(), 'recordAutoPlaybackOutcome');
   // The new instance's pagehide listener goes here.
   vi.stubGlobal('window', new EventTarget());
   runner.reset();
@@ -200,7 +196,7 @@ describe('PlayerTracker and 前の曲', () => {
     render();
     expect(finalizeHistoryEntry.mock.calls).toEqual([[closed.id, 185, 200, sequence]]);
     expect(stores.feedback.getState().getFeedback(closed.id)).toMatchObject({ skipCount: 0, completeCount: 1 });
-    expect(recordBanditOutcome.mock.calls).toEqual([['balanced', 'complete']]);
+    expect(recordSessionOutcome.mock.calls).toEqual([['complete']]);
 
     // The rewind belongs to that play alone.
     hearUntil(10);
@@ -245,7 +241,7 @@ describe('PlayerTracker and プレイヤーを閉じる with 元に戻す', () =
     expect(stores.player.getState().undoableCloseSequence).toBe(sequence);
     expect(skips()).toBe(0);
     expect(finalizeHistoryEntry).not.toHaveBeenCalled();
-    expect(recordBanditOutcome).not.toHaveBeenCalled();
+    expect(recordSessionOutcome).not.toHaveBeenCalled();
   });
 
   it('continues the same play after 元に戻す: no second play, no skip, finalized once at its end', async () => {
@@ -267,7 +263,7 @@ describe('PlayerTracker and プレイヤーを閉じる with 元に戻す', () =
     expect(finalizeHistoryEntry).toHaveBeenCalledTimes(1);
     expect(finalizeHistoryEntry).toHaveBeenCalledWith(closed.id, 190, 200, sequence);
     expect(stores.feedback.getState().getFeedback(closed.id)).toMatchObject({ skipCount: 0, completeCount: 1 });
-    expect(recordBanditOutcome.mock.calls).toEqual([['balanced', 'complete']]);
+    expect(recordSessionOutcome.mock.calls).toEqual([['complete']]);
     expect(stores.history.getState().totalPlays).toBe(2);
   });
 
@@ -281,7 +277,7 @@ describe('PlayerTracker and プレイヤーを閉じる with 元に戻す', () =
     render();
     expect(finalizeHistoryEntry).toHaveBeenCalledWith(closed.id, 20, 200, sequence);
     expect(skips()).toBe(1);
-    expect(recordBanditOutcome.mock.calls).toEqual([['balanced', 'skip']]);
+    expect(recordSessionOutcome.mock.calls).toEqual([['skip']]);
   });
 
   it('counts the closed play when another song starts during the undo window', async () => {
@@ -292,10 +288,9 @@ describe('PlayerTracker and プレイヤーを閉じる with 元に戻す', () =
     render();
     expect(finalizeHistoryEntry).toHaveBeenCalledWith(closed.id, 20, 200, sequence);
     expect(skips()).toBe(1);
-    expect(recordBanditOutcome.mock.calls).toEqual([['balanced', 'skip']]);
     // The close ended the closed song's autoplay session: the new song's one starts clean.
-    const { useAutoPlaySessionStore } = await import('./stores/autoPlaySessionStore');
-    expect(useAutoPlaySessionStore.getState().session).toMatchObject({
+    expect(recordSessionOutcome).not.toHaveBeenCalled();
+    expect(stores.session.getState().session).toMatchObject({
       rootSeedId: following.id, autoSkippedCount: 0, consecutiveSkips: 0,
     });
     stores.toast.clearToasts();

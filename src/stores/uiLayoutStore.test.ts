@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isUiLayout, normalizeUiLayout, readUiLayout } from '../utils/uiLayout';
+import { normalizeUiLayout, readUiLayout } from '../utils/uiLayout';
 import { useUiLayoutStore } from './uiLayoutStore';
 
 describe('layout preference', () => {
@@ -33,8 +33,6 @@ describe('layout preference', () => {
   it('keeps the standard layout for missing, broken or unknown values', () => {
     for (const value of [null, undefined, {}, 'Music', 'youtube', 1, 'standard']) expect(normalizeUiLayout(value)).toBe('standard');
     expect(normalizeUiLayout('music')).toBe('music');
-    expect(isUiLayout('music')).toBe(true);
-    expect(isUiLayout('compact')).toBe(false);
     expect(readUiLayout()).toBe('standard');
     values.set('diva_uiLayout', 'music');
     expect(readUiLayout()).toBe('standard');

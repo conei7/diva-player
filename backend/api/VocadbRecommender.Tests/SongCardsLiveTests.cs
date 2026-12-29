@@ -1,8 +1,6 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -28,7 +26,7 @@ public sealed class SongCardsLiveTests : IDisposable
     public async Task Cards_AreReadForEveryRequestedSong()
     {
         Assert.True(SongCount > DbService.MaxCardIdsPerQuery * 2);
-        var db = CreateService(await InsertSongsAsync());
+        var db = LivePostgres.CreateService(await InsertSongsAsync());
         int[] ids = [.. Enumerable.Range(FirstId, SongCount).Reverse(), UnknownId, FirstId];
 
         var cards = await db.GetSongsCardJsonByIdsAsync(ids, _timeout.Token);
@@ -42,7 +40,7 @@ public sealed class SongCardsLiveTests : IDisposable
     [LivePostgresFact]
     public async Task CachedCards_KeepTheRequestedOrder_AndTheSecondCallIsServedFromMemory()
     {
-        var db = CreateService(await InsertSongsAsync());
+        var db = LivePostgres.CreateService(await InsertSongsAsync());
         var options = Options.Create(new RecommenderOptions());
         var results = new RecommendationResultCache(
             new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance));
@@ -66,32 +64,12 @@ public sealed class SongCardsLiveTests : IDisposable
     private async Task<string> InsertSongsAsync()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand($"""
+        await LivePostgres.ExecuteAsync(connectionString, $"""
             DELETE FROM songs WHERE id BETWEEN 900600000 AND 900600999;
             INSERT INTO songs (id, name, song_type)
             SELECT id, 'card-' || id, 'Original'
             FROM generate_series({FirstId}, {FirstId + SongCount - 1}) AS id;
-            """, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
+            """, _timeout.Token);
         return connectionString;
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 }

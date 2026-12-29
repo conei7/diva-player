@@ -1,6 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using VocadbRecommender.Services;
 
@@ -23,7 +20,7 @@ public sealed class DiscoveryQualityHealthLiveTests : IDisposable
     public async Task LatestComputedAt_CountsTheFinishedRunRecord()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
         try
         {
             // A run that finished after every row's computed_at wins.
@@ -38,7 +35,7 @@ public sealed class DiscoveryQualityHealthLiveTests : IDisposable
             Assert.Equal(finishedAt, withRecord.LatestComputedAt);
 
             // Without the record the newest row decides, as before.
-            await ExecuteAsync(connectionString, DeleteRecordSql);
+            await LivePostgres.ExecuteAsync(connectionString, DeleteRecordSql, _timeout.Token);
             var newestRow = await ReadTimeAsync(
                 connectionString,
                 "SELECT MAX(computed_at) FROM song_discovery_quality");
@@ -47,20 +44,12 @@ public sealed class DiscoveryQualityHealthLiveTests : IDisposable
         }
         finally
         {
-            await ExecuteAsync(connectionString, DeleteRecordSql);
+            await LivePostgres.ExecuteAsync(connectionString, DeleteRecordSql, _timeout.Token);
         }
     }
 
     private static readonly string DeleteRecordSql =
         $"DELETE FROM sync_state WHERE key = '{DbService.DiscoveryQualityCompletedAtSyncKey}'";
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
 
     private async Task<DateTimeOffset?> ReadTimeAsync(string connectionString, string sql)
     {
@@ -70,22 +59,5 @@ public sealed class DiscoveryQualityHealthLiveTests : IDisposable
         await using var reader = await command.ExecuteReaderAsync(_timeout.Token);
         Assert.True(await reader.ReadAsync(_timeout.Token));
         return reader.IsDBNull(0) ? null : reader.GetFieldValue<DateTimeOffset>(0);
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 }

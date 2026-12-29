@@ -1,5 +1,6 @@
 import type { ListeningPlayEvent } from '../stores/historyStore';
 import { HISTORY_STORES, openHistoryDb } from './historyDatabase';
+import { requestToPromise, transactionToPromise } from '../utils/idbPromise';
 
 const BACKUP_KIND = 'diva-player-history';
 const BACKUP_VERSION = 1;
@@ -93,21 +94,6 @@ export function dedupeHistoryEvents(
     eventsToAdd.push(event);
   }
   return { eventsToAdd, duplicates };
-}
-
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function transactionToPromise(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error);
-  });
 }
 
 async function readAllEvents(): Promise<ListeningPlayEvent[]> {

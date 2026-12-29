@@ -16,7 +16,7 @@ public sealed class NamedVectorMergeTests
         var meta = Scores((1, 0.80), (2, 0.85), (5, 0.70));
 
         var merged = QdrantService.MergeNamedVectorScores(
-            audio, meta, new HashSet<int>(), 0.4, 0.6, 0, 10);
+            audio, meta, new HashSet<int>(), 0.4, 0.6, 10);
 
         var byId = merged.ToDictionary(item => item.SongId, item => item.Score);
         Assert.Equal(0.4 * 0.93 + 0.6 * 0.85, byId[2], 10);
@@ -32,7 +32,7 @@ public sealed class NamedVectorMergeTests
         var meta = Scores((7, 0.81), (8, 0.74));
 
         var merged = QdrantService.MergeNamedVectorScores(
-            new Dictionary<ulong, double>(), meta, new HashSet<int>(), 0.4, 0.6, 0, 10);
+            new Dictionary<ulong, double>(), meta, new HashSet<int>(), 0.4, 0.6, 10);
 
         Assert.Equal(new[] { 7, 8 }, merged.Select(item => item.SongId));
         Assert.Equal(0.81, merged[0].Score, 10);
@@ -40,14 +40,14 @@ public sealed class NamedVectorMergeTests
     }
 
     [Fact]
-    public void ExcludedIds_OffsetAndTopK_AreApplied()
+    public void ExcludedIds_AndTopK_AreApplied()
     {
         var audio = Scores((1, 0.99), (2, 0.98), (3, 0.97), (4, 0.96));
         var meta = Scores((1, 0.99), (2, 0.98), (3, 0.97), (4, 0.96));
 
         var merged = QdrantService.MergeNamedVectorScores(
-            audio, meta, new HashSet<int> { 1 }, 0.4, 0.6, 1, 2);
+            audio, meta, new HashSet<int> { 1 }, 0.4, 0.6, 2);
 
-        Assert.Equal(new[] { 3, 4 }, merged.Select(item => item.SongId));
+        Assert.Equal(new[] { 2, 3 }, merged.Select(item => item.SongId));
     }
 }

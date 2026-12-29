@@ -8,12 +8,10 @@ import { basename } from 'node:path';
 const MANUAL = new Map([
   ['scripts/test-api-availability.mjs', 'polls the /api/ready of a running API'],
   ['scripts/test-auto-search-e2e.mjs', 'drives the SBC Web on the LAN'],
-  ['scripts/test-ranking-history-projection.py', 'compares SQL against the production database'],
   ['scripts/test-rate-limit-contract.mjs', 'needs a running API (SBC_API_URL)'],
   ['scripts/test-recommendation-debug-e2e.mjs', 'needs the SBC Web (SBC_WEB_URL)'],
   ['scripts/test-sbc-e2e.mjs', 'needs the SBC Web (SBC_WEB_URL)'],
   ['scripts/test-sbc-integration.mjs', 'needs a running API (SBC_API_URL)'],
-  ['scripts/test-sound-map-pilot-e2e.mjs', 'needs a locally exported sound-map pilot file'],
   ['scripts/test-trending-seeds.mjs', 'needs a running API (SBC_API_URL)'],
 ]);
 

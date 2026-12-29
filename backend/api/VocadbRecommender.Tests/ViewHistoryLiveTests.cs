@@ -1,7 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using VocadbRecommender.Services;
 
@@ -28,10 +25,10 @@ public sealed class ViewHistoryLiveTests : IDisposable
     public async Task History_LeavesUnobservedSamplesOutAndNeverLowersACounter()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
         try
         {
-            var history = await CreateService(connectionString).GetViewHistoryAsync(
+            var history = await LivePostgres.CreateService(connectionString).GetViewHistoryAsync(
                 HistorySong,
                 _timeout.Token);
 
@@ -52,7 +49,7 @@ public sealed class ViewHistoryLiveTests : IDisposable
         }
         finally
         {
-            await ExecuteAsync(connectionString, CleanupSql);
+            await LivePostgres.ExecuteAsync(connectionString, CleanupSql, _timeout.Token);
         }
     }
 
@@ -60,10 +57,10 @@ public sealed class ViewHistoryLiveTests : IDisposable
     public async Task Window_GroupsByJapanDayAndReportsTheValueBeforeTheRange()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
         try
         {
-            var window = await CreateService(connectionString).GetViewHistoryWindowAsync(
+            var window = await LivePostgres.CreateService(connectionString).GetViewHistoryWindowAsync(
                 WindowSong,
                 "7d",
                 "day",
@@ -86,7 +83,7 @@ public sealed class ViewHistoryLiveTests : IDisposable
         }
         finally
         {
-            await ExecuteAsync(connectionString, CleanupSql);
+            await LivePostgres.ExecuteAsync(connectionString, CleanupSql, _timeout.Token);
         }
     }
 
@@ -94,10 +91,10 @@ public sealed class ViewHistoryLiveTests : IDisposable
     public async Task Window_WeeksAndMonthsAlsoUseJapanDates()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
         try
         {
-            var service = CreateService(connectionString);
+            var service = LivePostgres.CreateService(connectionString);
 
             var weeks = await service.GetViewHistoryWindowAsync(WindowSong, "all", "week", _timeout.Token);
             var months = await service.GetViewHistoryWindowAsync(WindowSong, "all", "month", _timeout.Token);
@@ -124,7 +121,7 @@ public sealed class ViewHistoryLiveTests : IDisposable
         }
         finally
         {
-            await ExecuteAsync(connectionString, CleanupSql);
+            await LivePostgres.ExecuteAsync(connectionString, CleanupSql, _timeout.Token);
         }
     }
 
@@ -183,31 +180,6 @@ public sealed class ViewHistoryLiveTests : IDisposable
 
     private static long? Number(JsonElement element) =>
         element.ValueKind == JsonValueKind.Null ? null : element.GetInt64();
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
-    }
 
     // Deleting the songs also deletes their view history.
     private const string CleanupSql = "DELETE FROM songs WHERE id BETWEEN 900900000 AND 900900999;";

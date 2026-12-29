@@ -49,7 +49,7 @@ describe('auto queue request generation contract', () => {
     const rejected = source.indexOf('if (!continuationApplied) return;', append);
     const remember = source.indexOf('rememberGroupSoundMapQueueSongs(queueContinuation, nextSongs);', rejected);
     const branchEnd = source.indexOf('return () => controller.abort();', remember);
-    const recommendations = source.indexOf('useAutoQueueBanditStore.getState().selectArm(');
+    const recommendations = source.indexOf('const { familiarityBias } = queuePlan;');
 
     expect(branch).toBeGreaterThanOrEqual(0);
     expect(fetch).toBeGreaterThan(branch);
@@ -57,7 +57,7 @@ describe('auto queue request generation contract', () => {
     expect(append).toBeGreaterThan(guard);
     expect(rejected).toBeGreaterThan(append);
     expect(remember).toBeGreaterThan(rejected);
-    // The branch returns before the usual recommendation pipeline (bandit arm, reranking) starts.
+    // The branch returns before the usual recommendation pipeline (candidate fetches, reranking) starts.
     expect(recommendations).toBeGreaterThan(branchEnd);
   });
 

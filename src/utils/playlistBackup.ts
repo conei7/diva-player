@@ -1,7 +1,5 @@
-import type { Playlist, PlaylistFolder, Song, SmartPlaylistRule } from '../types/vocadb';
-import type { AppLanguage } from '../stores/languageStore';
+import type { Playlist, PlaylistFolder, PlaylistSyncState, Song, SmartPlaylistRule } from '../types/vocadb';
 import { normalizeSmartPlaylistRule } from './smartPlaylist';
-import { formatTotalDuration as formatTotalDurationForLanguage } from './songMeta';
 
 export type PlaylistBackupFolder = {
   id: string;
@@ -22,11 +20,6 @@ export type PlaylistBackupItem = {
 
 export function toSafeFileName(name: string): string {
   return name.trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_') || 'playlist';
-}
-
-/** Total length of a playlist: 1時間19分 / 34分 (English: 1 hr 19 min / 34 min). */
-export function formatTotalDuration(totalSeconds: number, language: AppLanguage = 'ja'): string {
-  return formatTotalDurationForLanguage(totalSeconds, language);
 }
 
 /** The name itself when it is free, otherwise 「{name} (2)」, 「{name} (3)」… */
@@ -55,11 +48,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function parseYouTubePlaylistSync(value: unknown): Playlist['youtubeSync'] | undefined {
-  if (!isRecord(value)
-    || typeof value.playlistId !== 'string'
-    || !/^[A-Za-z0-9_-]{8,100}$/.test(value.playlistId)
-    || typeof value.sourceUrl !== 'string'
+function parsePlaylistSyncState(value: Record<string, unknown>): PlaylistSyncState | undefined {
+  if (typeof value.sourceUrl !== 'string'
     || typeof value.enabled !== 'boolean'
     || typeof value.intervalHours !== 'number'
     || !Number.isInteger(value.intervalHours)
@@ -69,7 +59,6 @@ export function parseYouTubePlaylistSync(value: unknown): Playlist['youtubeSync'
   const nonNegativeInteger = (item: unknown): number | undefined =>
     typeof item === 'number' && Number.isInteger(item) && item >= 0 ? item : undefined;
   return {
-    playlistId: value.playlistId,
     sourceUrl: value.sourceUrl,
     enabled: value.enabled,
     intervalHours: value.intervalHours,
@@ -86,37 +75,21 @@ export function parseYouTubePlaylistSync(value: unknown): Playlist['youtubeSync'
   };
 }
 
+export function parseYouTubePlaylistSync(value: unknown): Playlist['youtubeSync'] | undefined {
+  if (!isRecord(value)
+    || typeof value.playlistId !== 'string'
+    || !/^[A-Za-z0-9_-]{8,100}$/.test(value.playlistId)) return undefined;
+  const state = parsePlaylistSyncState(value);
+  return state && { playlistId: value.playlistId, ...state };
+}
+
 export function parseNicoPlaylistSync(value: unknown): Playlist['nicoSync'] | undefined {
   if (!isRecord(value)
     || (value.sourceKind !== 'mylist' && value.sourceKind !== 'series')
     || typeof value.sourceId !== 'string'
-    || !/^\d{1,20}$/.test(value.sourceId)
-    || typeof value.sourceUrl !== 'string'
-    || typeof value.enabled !== 'boolean'
-    || typeof value.intervalHours !== 'number'
-    || !Number.isInteger(value.intervalHours)
-    || value.intervalHours < 1
-    || value.intervalHours > 168) return undefined;
-  const statuses = ['never', 'success', 'partial', 'error'] as const;
-  const nonNegativeInteger = (item: unknown): number | undefined =>
-    typeof item === 'number' && Number.isInteger(item) && item >= 0 ? item : undefined;
-  return {
-    sourceKind: value.sourceKind,
-    sourceId: value.sourceId,
-    sourceUrl: value.sourceUrl,
-    enabled: value.enabled,
-    intervalHours: value.intervalHours,
-    lastAttemptAt: nonNegativeInteger(value.lastAttemptAt),
-    lastSuccessfulAt: nonNegativeInteger(value.lastSuccessfulAt),
-    nextSyncAt: nonNegativeInteger(value.nextSyncAt),
-    lastStatus: typeof value.lastStatus === 'string' && statuses.includes(value.lastStatus as typeof statuses[number])
-      ? value.lastStatus as typeof statuses[number]
-      : undefined,
-    lastVideoCount: nonNegativeInteger(value.lastVideoCount),
-    lastMatchedCount: nonNegativeInteger(value.lastMatchedCount),
-    lastUnmatchedCount: nonNegativeInteger(value.lastUnmatchedCount),
-    lastError: typeof value.lastError === 'string' ? value.lastError.slice(0, 500) : undefined,
-  };
+    || !/^\d{1,20}$/.test(value.sourceId)) return undefined;
+  const state = parsePlaylistSyncState(value);
+  return state && { sourceKind: value.sourceKind, sourceId: value.sourceId, ...state };
 }
 
 function nonNegativeNumber(value: unknown): number | undefined {

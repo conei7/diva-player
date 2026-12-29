@@ -1,7 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Npgsql;
 using VocadbRecommender.Services;
 
@@ -23,7 +20,7 @@ public sealed class SongSearchTextLiveTests : IDisposable
     public async Task CaselessWords_FindTheSameSongsAndCountAsIlike()
     {
         var connectionString = await InsertSongsAsync();
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         foreach (var (word, fixtureIds) in new (string, int[])[]
         {
@@ -40,9 +37,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
         })
         {
             var found = await db.SearchSongsAsync(
-                word, null, null, null, null, null,
-                "AdditionDate", "desc", 0, 100,
-                compactCards: true, cancellationToken: _timeout.Token);
+                SongSearchRequest.Create(
+                    word, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 100, compactCards: true),
+                forceRefresh: false,
+                _timeout.Token);
             var ids = Ids(found.ItemsJson);
 
             Assert.Equal(fixtureIds, ids.Where(id => id is >= 900100000 and <= 900100999));
@@ -55,7 +54,7 @@ public sealed class SongSearchTextLiveTests : IDisposable
     [LivePostgresFact]
     public async Task PercentUnderscoreAndBackslash_AreSearchedAsTyped()
     {
-        var db = CreateService(await InsertSongsAsync());
+        var db = LivePostgres.CreateService(await InsertSongsAsync());
 
         foreach (var (word, expected) in new (string, int[])[]
         {
@@ -66,9 +65,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
         })
         {
             var songs = await db.SearchSongsAsync(
-                word, null, null, null, null, null,
-                "AdditionDate", "desc", 0, 100,
-                compactCards: true, cancellationToken: _timeout.Token);
+                SongSearchRequest.Create(
+                    word, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 100, compactCards: true),
+                forceRefresh: false,
+                _timeout.Token);
             Assert.Equal(expected, Ids(songs.ItemsJson));
             Assert.Equal(expected.Length, songs.TotalCount);
 
@@ -78,9 +79,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
 
         // The lyrics search also accepts similar text. Nothing is similar to a lone "%".
         var lyrics = await db.SearchSongsAsync(
-            null, null, null, null, null, null,
-            "AdditionDate", "desc", 0, 100,
-            lyricsQuery: "%", compactCards: true, cancellationToken: _timeout.Token);
+            SongSearchRequest.Create(
+                null, null, null, null, null, null,
+                "AdditionDate", "desc", 0, 100, lyricsQuery: "%", compactCards: true),
+            forceRefresh: false,
+            _timeout.Token);
         Assert.Equal([900100011], Ids(lyrics.ItemsJson).Where(id => id is >= 900100000 and <= 900100999));
     }
 
@@ -109,9 +112,7 @@ public sealed class SongSearchTextLiveTests : IDisposable
     private async Task<string> InsertSongsAsync()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand("""
+        await LivePostgres.ExecuteAsync(connectionString, """
             DELETE FROM songs WHERE id BETWEEN 900100000 AND 900100999;
             DELETE FROM tags WHERE id BETWEEN 900100000 AND 900100999;
             INSERT INTO songs (id, name, name_en, artist_string, song_type, raw_json)
@@ -140,25 +141,7 @@ public sealed class SongSearchTextLiveTests : IDisposable
             INSERT INTO song_lyrics (lyric_id, song_id, value, search_text) VALUES
                 (900100011, 900100011, '100%', '100%'),
                 (900100012, 900100012, '1000', '1000');
-            """, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
+            """, _timeout.Token);
         return connectionString;
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 }

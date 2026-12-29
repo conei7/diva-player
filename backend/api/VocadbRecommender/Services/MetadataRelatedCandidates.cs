@@ -47,9 +47,7 @@ public sealed record MetadataRelatedCandidates(
         var vectorTask = qdrant.SearchMetadataSimilarAsync(
             songId,
             VectorCandidateCount,
-            cancellationToken,
-            null,
-            0);
+            cancellationToken);
         var tagTask = db.GetMetadataRelationshipCandidateIdsAsync(
             songId,
             TagCandidateCount,

@@ -1,7 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -44,8 +40,8 @@ public sealed class DiverseFallbackLiveTests : IDisposable
     public async Task Fallback_KeepsEligiblePlayableSongsNearTheSeed_AndPrefersOtherVocalists()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
-        var db = CreateService(connectionString);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
+        var db = LivePostgres.CreateService(connectionString);
         const string generation = "diverse-fallback-a";
 
         // Left out: the seed, a song by the seed's producer, a song whose only
@@ -74,16 +70,16 @@ public sealed class DiverseFallbackLiveTests : IDisposable
     public async Task OnlyTheGlobalResultIsReusedWithinAPublication()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
-        var db = CreateService(connectionString);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
+        var db = LivePostgres.CreateService(connectionString);
         const string generation = "diverse-fallback-b";
         Assert.Equal(ExpectedOrder, await GlobalAsync(db, generation, 100));
         Assert.Equal(ExpectedOrder, await QualityAsync(db, generation));
 
         // The nearest song loses its PV, and a better song arrives.
-        await ExecuteAsync(connectionString, $@"
+        await LivePostgres.ExecuteAsync(connectionString, $@"
             UPDATE pvs SET disabled = TRUE WHERE song_id = {Nearest};
-            {AddedLaterSql}");
+            {AddedLaterSql}", _timeout.Token);
         int[] withoutNearest = [.. ExpectedOrder.Where(id => id != Nearest)];
 
         // The global result is kept for the publication.
@@ -132,32 +128,6 @@ public sealed class DiverseFallbackLiveTests : IDisposable
 
     private static int[] Fixture(int[] ids) =>
         [.. ids.Where(id => id is >= 900800000 and <= 900800999)];
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
-
-    // Each service has its own object cache, so no other test shares it.
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
-    }
 
     // Released on the seed's day with the best quality: it would rank first.
     private const string AddedLaterSql = @"
