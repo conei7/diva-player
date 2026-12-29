@@ -18,8 +18,8 @@ The build is described by a JSON plan:
    "audit": {"busyboxBinarySha256": "<aarch64 value>", "contractSha256": "<aarch64 value>",
              "contractHelperSha256": "<sha256 of backend/qdrant/audit-contract.sh>"}}
 
-packageCount is the exact Debian inventory size that CI pins in .github/workflows/deploy.yml. audit holds the
-calibrated aarch64 values that backend/qdrant/Dockerfile itself enforces.
+packageCount is the exact Debian inventory size (packageCount in the image scan of the CI run). audit holds
+the calibrated aarch64 values that backend/qdrant/Dockerfile itself enforces.
 
 Usage (repository owner, not root):
   python3 -I -B /home/orangepi/diva-player/scripts/sbc-stateful/qdrant-build-stage.py <build-plan.json>

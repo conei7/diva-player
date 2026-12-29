@@ -1318,7 +1318,7 @@ class CheckoutTests(unittest.TestCase):
 
 
 class CiEvidenceTests(unittest.TestCase):
-    JOBS = ['changes', 'cloudflare_contract', 'runtime_validation', 'build', 'deploy-cloudflare']
+    JOBS = ['changes', 'runtime_validation', 'operations', 'images / images', 'images / packages', 'CI result']
 
     def evidence(self, **changes):
         value = {'databaseId': m.CI_RUN, 'headSha': m.REV, 'status': 'completed', 'conclusion': 'success',
@@ -1334,9 +1334,11 @@ class CiEvidenceTests(unittest.TestCase):
             with patch.object(m, 'CI', evidence):
                 m.check_ci()
 
-    def test_runs_with_and_without_ci_result_job_accepted(self):
-        self.check(self.evidence())
-        self.check(self.evidence(jobs=[{'name': name, 'conclusion': 'success'} for name in self.JOBS + ['CI result']]))
+    def test_full_push_or_manual_run_accepted(self):
+        for event in ('push', 'workflow_dispatch'):
+            value = self.evidence(event=event)
+            value['jobs'].append({'name': 'notify_weekly', 'conclusion': 'skipped'})
+            self.check(value)
 
     def test_other_run_refused(self):
         for changes in ({'databaseId': m.CI_RUN + 1}, {'headSha': '0' * 40}, {'status': 'in_progress'},
@@ -1346,8 +1348,8 @@ class CiEvidenceTests(unittest.TestCase):
 
     def test_failed_skipped_or_missing_job_refused(self):
         ok = [{'name': name, 'conclusion': 'success'} for name in self.JOBS]
-        for jobs in ([{**job, 'conclusion': 'skipped'} if job['name'] == 'build' else job for job in ok], ok[1:],
-                     ok + [{'name': 'CI result', 'conclusion': 'failure'}], []):
+        for jobs in ([{**job, 'conclusion': 'skipped'} if job['name'] == 'images / images' else job for job in ok], ok[1:],
+                     ok + [{'name': 'deploy-cloudflare', 'conclusion': 'failure'}], []):
             with self.subTest(jobs=jobs), self.assertRaisesRegex(RuntimeError, 'Required CI jobs did not pass'):
                 self.check(self.evidence(jobs=jobs))
 

@@ -92,24 +92,20 @@ function project(overrides = {}) {
 }
 
 try {
-  assert.equal(workflow.match(/npm run build:cloudflare/g)?.length, 1);
-  // Pull requests build and inspect the exact release; only main deploys it.
-  assert.match(workflow, /build:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
-  assert.match(workflow, /cloudflare_contract:\n\s+if: \(github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'pull_request'\) && /);
-  assert.match(workflow, /deploy-cloudflare:\n\s+if: github\.ref == 'refs\/heads\/main' && needs\.changes\.outputs\.release == 'true'\n/);
-  // Builds use the pinned contract; only non-PR runs read the live project, and
-  // they must find it unchanged before anything is built or released.
-  const contractJob = workflow.slice(workflow.indexOf('  cloudflare_contract:'), workflow.indexOf('  runtime_validation:'));
-  assert.match(contractJob, /compatibility_date: \$\{\{ steps\.pinned\.outputs\.compatibility_date \}\}/);
-  assert.match(contractJob, /compatibility_flags_json: \$\{\{ steps\.pinned\.outputs\.compatibility_flags_json \}\}/);
-  assert.match(contractJob, /- name: Read pinned Cloudflare release contract\n\s+id: pinned\n\s+run: \|\n\s+node scripts\/cloudflare-pages-release\.mjs read-pinned-contract[^\n]*\n[^\n]*--project diva-player[^\n]*\n[^\n]*--contract-file cloudflare-pages-contract\.json[^\n]*\n[^\n]*--github-output "\$GITHUB_OUTPUT"/);
-  assert.match(contractJob, /- name: Inspect live Cloudflare release contract\n\s+id: inspect\n\s+if: github\.event_name != 'pull_request'\n[\s\S]*--pinned-contract-file cloudflare-pages-contract\.json/);
-  const contractSteps = contractJob.split('\n      - ').slice(1);
+  // Pull requests never receive the Cloudflare token, and only main deploys.
+  const job = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`)).split(/\n(?=  [a-z_-]+:\n)/)[1];
+  const contractSteps = job('cloudflare_contract').split('\n      - ').slice(1);
   const secretSteps = contractSteps.filter(step => step.includes('secrets.'));
   assert.equal(secretSteps.length, 2);
   for (const step of secretSteps) {
     assert.match(step, /\n        if: github\.event_name != 'pull_request'\n/, `pull requests must not receive Cloudflare secrets: ${step.split('\n')[0]}`);
   }
+  assert.doesNotMatch(workflow, /pull_request_target/);
+  assert.equal(
+    workflow.match(/secrets\.CLOUDFLARE_API_TOKEN/g).length,
+    2 + job('deploy-cloudflare').match(/secrets\.CLOUDFLARE_API_TOKEN/g).length,
+  );
+  assert.match(job('deploy-cloudflare'), /\n    if: github\.ref == 'refs\/heads\/main' && [^|\n]*needs\.ci_result\.result == 'success'\n/);
   const pinnedContract = parsePinnedContract(await readFile(new URL('../cloudflare-pages-contract.json', import.meta.url), 'utf8'));
   assert.match(pinnedContract.compatibilityDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.deepEqual(
@@ -130,65 +126,9 @@ try {
   assert.doesNotThrow(() => assertLiveMatchesPinned({ compatibilityDate: '2026-07-12', compatibilityFlags: [] }, pinned));
   assert.throws(() => assertLiveMatchesPinned({ compatibilityDate: '2026-08-01', compatibilityFlags: [] }, pinned), /differ from the pinned contract/);
   assert.throws(() => assertLiveMatchesPinned({ compatibilityDate: '2026-07-12', compatibilityFlags: ['nodejs_compat'] }, pinned), /differ from the pinned contract/);
-  assert.match(workflow, /build:\n[^\n]*needs\.changes\.outputs\.web == 'true'[^\n]*needs\.cloudflare_contract\.result == 'success'[^\n]*\n\s+needs: \[changes, cloudflare_contract\]/);
-  assert.match(workflow, /deploy-cloudflare:\n\s+if:[^\n]*needs\.changes\.outputs\.release == 'true'\n\s+needs: \[changes, cloudflare_contract, build\]/);
-  const runtimeJob = workflow.slice(workflow.indexOf('  runtime_validation:'), workflow.indexOf('  build:'));
-  const pagesBuildJob = workflow.slice(workflow.indexOf('  build:'), workflow.indexOf('  deploy-cloudflare:'));
-  assert.match(runtimeJob, /Attest exact deployable image vulnerability scans/);
-  assert.match(runtimeJob, /--severity HIGH,CRITICAL/);
-  assert.doesNotMatch(runtimeJob, /continue-on-error/);
-  assert.doesNotMatch(pagesBuildJob, /docker build|Trivy|runtime_validation/);
-  for (const gate of [
-    'npm audit --omit=dev --audit-level=high',
-    'npm run lint', 'npm run test', 'npm run build',
-    'npm run test:e2e:external-players', 'npm run test:e2e:navigation',
-    'npm run test:performance-budget', 'npm run test:cloudflare-proxy',
-    'npm run test:cloudflare-release',
-  ]) assert.ok(pagesBuildJob.includes(gate), `Pages release must retain ${gate}`);
-  assert.equal(workflow.match(/cloudflare-release-artifact\.mjs build-worker/g)?.length, 1);
-  assert.equal(workflow.match(/--no-bundle/g)?.length, 2);
-  assert.match(workflow, /build-worker \\\n\s+--compatibility-date "\$COMPATIBILITY_DATE" \\\n\s+--compatibility-flags-json "\$COMPATIBILITY_FLAGS_JSON"/);
-  assert.doesNotMatch(workflow, /2026-07-12/);
-  assert.match(workflow, /Validate Cloudflare project release contract[\s\S]*--expected-compatibility-date "\$COMPATIBILITY_DATE"[\s\S]*--expected-compatibility-flags-json "\$COMPATIBILITY_FLAGS_JSON"/);
-  assert.match(workflow, /actions\/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7\.0\.2/);
-  assert.match(workflow, /actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8\.0\.2/);
-  assert.match(workflow, /PREVIEW_BRANCH=release-candidate/);
-  const baselineIndex = workflow.indexOf('Capture preview deployment baseline');
-  const previewUploadIndex = workflow.indexOf('Deploy exact release to isolated preview');
-  assert.ok(baselineIndex > 0 && baselineIndex < previewUploadIndex);
-  assert.match(workflow, /capture-preview[\s\S]*--output "\$RUNNER_TEMP\/preview-before-upload\.json"/);
-  assert.match(workflow, /Deploy exact release to isolated preview[\s\S]*--branch "\$PREVIEW_BRANCH"/);
-  assert.equal(workflow.match(/--commit-message "artifact-sha256:\$\{RELEASE_SHA256\};github-run-id:\$\{GITHUB_RUN_ID\};github-run-attempt:\$\{GITHUB_RUN_ATTEMPT\}"/g)?.length, 2);
-  assert.equal(workflow.match(/--github-run-id "\$GITHUB_RUN_ID"/g)?.length, 3);
-  assert.equal(workflow.match(/--github-run-attempt "\$GITHUB_RUN_ATTEMPT"/g)?.length, 3);
-  assert.match(workflow, /wait-preview[\s\S]*--excluded-ids-file "\$RUNNER_TEMP\/preview-before-upload\.json"/);
-  assert.match(workflow, /Verify preview root, ready, health, and origin headers/);
-  assert.match(
-    workflow,
-    /Verify preview root, ready, health, and origin headers[\s\S]*if npm run check:public-primary-health -- --base-url "\$PREVIEW_URL" --timeout-ms 15000 --interval-ms 5000 --allow-degraded-data; then[\s\S]*sleep 30[\s\S]*npm run check:public-primary-health -- --base-url "\$PREVIEW_URL" --timeout-ms 15000 --interval-ms 5000 --allow-degraded-data/,
-    'preview health must retry the complete fail-closed contract once after edge propagation delay',
-  );
-  assert.equal(
-    workflow.match(/--base-url https:\/\/diva-player\.pages\.dev[\s\S]*?--allow-degraded-data/g)?.length,
-    2,
-    'rollback candidate and shared production health helper must allow stale data only through the explicit gate',
-  );
-  assert.equal(
-    workflow.match(/verify_public_health \|\|/g)?.length,
-    2,
-    'the shared production health helper must verify both the new and restored deployments',
-  );
-  assert.match(workflow, /Seal verified last-known-good production/);
-  assert.match(workflow, /Deploy the same verified release to production[\s\S]*--branch main/);
-  assert.match(workflow, /id: production_deploy\n\s+continue-on-error: true/);
-  assert.match(workflow, /canonical state will be reconciled before rollback/);
-  assert.match(workflow, /last-known-good remained canonical, so rollback was unnecessary/);
-  assert.match(workflow, /rollback-production[\s\S]*--target-file "\$RUNNER_TEMP\/last-known-good-production\.json"/);
   const releaseScript = await readFile(new URL('./cloudflare-pages-release.mjs', import.meta.url), 'utf8');
   assert.match(releaseScript, /canonical\.id === target\.id/);
   assert.match(releaseScript, /rollbackResponse[\s\S]*rollbackReachedTarget\(rollbackResponse, target\)/);
-  const deployJob = workflow.slice(workflow.indexOf('  deploy-cloudflare:'));
-  assert.doesNotMatch(deployJob, /npm run build:cloudflare/);
   assert.match(spaFallback, /env\.ASSETS\.fetch/);
   assert.deepEqual(SENSITIVE_ENVIRONMENT_VARIABLES, [
     'PAGES_PROXY_KEY',

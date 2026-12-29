@@ -13,7 +13,7 @@ when the plan disagrees with the clean checkout, the CI evidence or this operato
   {"kind": "postgres-refresh",
    "commit": "<40-hex main commit that the clean SBC checkout is on>",
    "date": "<YYYYMMDD for the run directory, rollback tags and retained container names>",
-   "ciRun": <ID of the successful full CI push run of that commit>,
+   "ciRun": <ID of a successful full CI run of that commit on main>,
    "ciEvidence": "/home/orangepi/.local/state/diva-player/<dir>/ci-approved.json",
    "candidates": {"postgres": "sha256:<64 hex>", "migrate": "sha256:<64 hex>", "gateway": "sha256:<64 hex>"},
    "packageCounts": {"postgres": <n>, "migrate": <n>, "gateway": <n>},
@@ -69,8 +69,10 @@ STABLE = {'postgres': PG, 'migrate': MIGRATE, 'gateway': GW}
 # component: scan service of validate-container-image-scan.py
 SERVICES = {'postgres': 'pgvector-runtime', 'migrate': 'postgres-migrate-helper', 'gateway': 'gateway'}
 TARGETS = [('postgres', 'vocadb_postgres'), ('gateway', 'vocadb_api_gateway')]
-# Jobs of the full push run that build, scan and publish; every other job of the run must pass too.
-CI_JOBS = ('changes', 'cloudflare_contract', 'runtime_validation', 'build', 'deploy-cloudflare')
+# Jobs of a full run of main that build and test the images; scan() below looks for known
+# vulnerabilities. A push whose pull request already passed skips them: start the workflow by hand
+# on main then (gh workflow run deploy.yml).
+CI_JOBS = ('changes', 'runtime_validation', 'operations', 'images / images', 'images / packages', 'CI result')
 RUNTIME_LOCK = PIPELINE / 'ml_pipeline/.ml-runtime-use.lock'
 GIB = 1024 ** 3
 CONTRACT_UPDATES = ('postgres_image_id', 'postgres_image_scan_receipt_sha256', 'postgres_dockerfile_sha256',
@@ -449,11 +451,10 @@ def check_ci():
     result = json.loads(CI.read_text())
     require(result['databaseId'] == CI_RUN and result['headSha'] == REV and result['status'] == 'completed'
             and result['conclusion'] == 'success' and result['workflowName'] == 'Deploy DIVA Player'
-            and result['event'] == 'push', 'Exact full CI evidence missing')
-    # The workflow gained its 'CI result' job on 2026-12-10: every job of the run must pass, and the
-    # jobs that build, scan and publish must be among them.
-    require(all(job['conclusion'] == 'success' for job in result['jobs'])
-            and set(CI_JOBS) <= {job['name'] for job in result['jobs']}, 'Required CI jobs did not pass')
+            and result['event'] in ('push', 'workflow_dispatch'), 'Exact full CI evidence missing')
+    require(all(job['conclusion'] in ('success', 'skipped') for job in result['jobs'])
+            and set(CI_JOBS) <= {job['name'] for job in result['jobs'] if job['conclusion'] == 'success'},
+            'Required CI jobs did not pass')
 
 
 def check_source():
