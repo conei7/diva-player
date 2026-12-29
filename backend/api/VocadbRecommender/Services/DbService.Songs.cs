@@ -36,6 +36,102 @@ public record SongInfo(
 /// <summary>Song payloads, song info and discovery eligibility by ID.</summary>
 public partial class DbService
 {
+    // The song JSON the browser receives. Cards, full songs, search results and rankings
+    // are built from these, so the songs table must keep its own name in those queries.
+    // Playlist import returns a shorter form of its own.
+
+    /// <summary>Counters and flags that every song carries, compact or full.</summary>
+    private const string SongStateFieldsSql = @"
+            'youtubeViews', songs.youtube_views,
+            'nicoViews', songs.nico_views,
+            'isSelfCover', songs.is_self_cover,
+            'hasLyrics', EXISTS (SELECT 1 FROM song_lyrics sl WHERE sl.song_id = songs.id),
+            'audioComputed', EXISTS (
+                SELECT 1 FROM song_features sf
+                WHERE sf.song_id = songs.id AND sf.audio_computed IS TRUE
+            ),
+            'chorusStartSeconds', (SELECT aa.chorus_start_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'chorusEndSeconds', (SELECT aa.chorus_end_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'chorusConfidence', (SELECT aa.chorus_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id)";
+
+    /// <summary>Tempo, key and instruments. Ranking cards leave them out.</summary>
+    private const string SongAnalysisFieldsSql = @"
+            'bpm', (SELECT aa.bpm FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'bpmAlternative', (SELECT aa.bpm_alternative FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'bpmConfidence', (SELECT aa.bpm_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'musicalKey', (SELECT aa.musical_key FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'keyMode', (SELECT aa.key_mode FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'keyConfidence', (SELECT aa.key_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
+            'audioInstruments', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object('key', sai.instrument_key, 'score', sai.score) ORDER BY sai.rank)
+                FROM song_audio_instruments sai WHERE sai.song_id = songs.id AND sai.score >= 0.08
+            ), '[]'::jsonb)";
+
+    /// <summary>A compact card: tags and artists are reduced to what the browser reads.</summary>
+    private const string SongCardFieldsSql = @"
+            'id', songs.id,
+            'name', COALESCE(songs.raw_json->'name', to_jsonb(songs.name)),
+            'defaultName', COALESCE(songs.raw_json->'defaultName', to_jsonb(songs.name)),
+            'defaultNameLanguage', COALESCE(songs.raw_json->'defaultNameLanguage', '""Default""'::jsonb),
+            'artistString', to_jsonb(COALESCE(songs.artist_string, '')),
+            'createDate', COALESCE(songs.raw_json->'createDate', '""""'::jsonb),
+            'publishDate', COALESCE(songs.raw_json->'publishDate', to_jsonb(songs.publish_date)),
+            'favoritedTimes', COALESCE(to_jsonb(songs.favorited_times), '0'::jsonb),
+            'lengthSeconds', COALESCE(to_jsonb(songs.length_seconds), '0'::jsonb),
+            'ratingScore', COALESCE(songs.raw_json->'ratingScore', '0'::jsonb),
+            'songType', COALESCE(songs.raw_json->'songType', to_jsonb(COALESCE(songs.song_type, 'Unspecified'))),
+            'status', COALESCE(songs.raw_json->'status', '""Finished""'::jsonb),
+            'version', COALESCE(songs.raw_json->'version', '0'::jsonb),
+            'originalVersionId', songs.raw_json->'originalVersionId',
+            'pvServices', COALESCE(songs.raw_json->'pvServices', '""""'::jsonb)," + SongStateFieldsSql + @",
+            'thumbUrl', COALESCE(songs.raw_json->'thumbUrl', songs.raw_json->'pvs'->0->'thumbUrl'),
+            'artists', COALESCE((
+                SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                    'id', credit->'id',
+                    'name', credit->'name',
+                    'roles', credit->'roles',
+                    'effectiveRoles', credit->'effectiveRoles',
+                    'categories', credit->'categories',
+                    'isCustomName', credit->'isCustomName',
+                    'isSupport', credit->'isSupport',
+                    'artist', CASE
+                        WHEN jsonb_typeof(credit->'artist') = 'object' THEN
+                            jsonb_strip_nulls(jsonb_build_object(
+                                'id', credit->'artist'->'id',
+                                'name', credit->'artist'->'name',
+                                'artistType', credit->'artist'->'artistType'
+                            ))
+                        ELSE NULL
+                    END
+                )))
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(songs.raw_json->'artists') = 'array'
+                        THEN songs.raw_json->'artists' ELSE '[]'::jsonb END
+                ) credit
+            ), '[]'::jsonb),
+            'pvs', COALESCE((
+                SELECT jsonb_agg(pv - 'description')
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(songs.raw_json->'pvs') = 'array'
+                        THEN songs.raw_json->'pvs' ELSE '[]'::jsonb END
+                ) pv
+            ), '[]'::jsonb),
+            'tags', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'tag', jsonb_build_object('name', tag_entry->'tag'->'name')
+                ))
+                FROM jsonb_array_elements(
+                    CASE WHEN jsonb_typeof(songs.raw_json->'tags') = 'array'
+                        THEN songs.raw_json->'tags' ELSE '[]'::jsonb END
+                ) tag_entry
+                WHERE tag_entry->'tag'->>'name' IS NOT NULL
+            ), '[]'::jsonb)";
+
+    /// <summary>What is added to raw_json when the whole song is returned.</summary>
+    private const string SongPayloadSql =
+        "jsonb_strip_nulls(jsonb_build_object(" + SongStateFieldsSql + "," + SongAnalysisFieldsSql + @",
+            'thumbUrl', COALESCE(songs.raw_json->>'thumbUrl', songs.raw_json->'pvs'->0->>'thumbUrl')))";
+
     /// <summary>
     /// Returns the full cached VocaDB payload for a ranked ID list. This keeps
     /// generated playlists from issuing one external request per candidate.
@@ -51,30 +147,7 @@ public partial class DbService
         await using var conn = await OpenAsync(cancellationToken);
         await using var cmd = new NpgsqlCommand(@"
             SELECT id,
-                   ((COALESCE(raw_json, '{}'::jsonb) - 'lyrics') || jsonb_strip_nulls(jsonb_build_object(
-                       'youtubeViews', youtube_views,
-                       'nicoViews', nico_views,
-                       'isSelfCover', is_self_cover,
-                       'hasLyrics', EXISTS (SELECT 1 FROM song_lyrics sl WHERE sl.song_id = songs.id),
-                       'audioComputed', EXISTS (
-                           SELECT 1 FROM song_features sf
-                           WHERE sf.song_id = songs.id AND sf.audio_computed IS TRUE
-                       ),
-                       'chorusStartSeconds', (SELECT aa.chorus_start_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'chorusEndSeconds', (SELECT aa.chorus_end_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'chorusConfidence', (SELECT aa.chorus_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'bpm', (SELECT aa.bpm FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'bpmAlternative', (SELECT aa.bpm_alternative FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'bpmConfidence', (SELECT aa.bpm_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'musicalKey', (SELECT aa.musical_key FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'keyMode', (SELECT aa.key_mode FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'keyConfidence', (SELECT aa.key_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                       'audioInstruments', COALESCE((
-                           SELECT jsonb_agg(jsonb_build_object('key', sai.instrument_key, 'score', sai.score) ORDER BY sai.rank)
-                           FROM song_audio_instruments sai WHERE sai.song_id = songs.id AND sai.score >= 0.08
-                       ), '[]'::jsonb),
-                       'thumbUrl', COALESCE(raw_json->>'thumbUrl', raw_json->'pvs'->0->>'thumbUrl')
-                   )))::text
+                   ((COALESCE(raw_json, '{}'::jsonb) - 'lyrics') || " + SongPayloadSql + @")::text
             FROM songs
             WHERE id = ANY($1)", conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = ids, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Integer });
@@ -126,89 +199,12 @@ public partial class DbService
         var ids = songIds.Where(id => id > 0).Distinct().Take(MaxCardIdsPerQuery).ToArray();
         if (ids.Length == 0) return [];
         await using var cmd = new NpgsqlCommand(@"
-            SELECT s.id,
+            SELECT songs.id,
                    jsonb_strip_nulls(jsonb_build_object(
-                       'id', s.id,
-                       'name', COALESCE(s.raw_json->'name', to_jsonb(s.name)),
-                       'defaultName', COALESCE(s.raw_json->'defaultName', to_jsonb(s.name)),
-                       'defaultNameLanguage', COALESCE(s.raw_json->'defaultNameLanguage', '""Default""'::jsonb),
-                       'artistString', to_jsonb(COALESCE(s.artist_string, '')),
-                       'createDate', COALESCE(s.raw_json->'createDate', '""""'::jsonb),
-                       'publishDate', COALESCE(s.raw_json->'publishDate', to_jsonb(s.publish_date)),
-                       'favoritedTimes', COALESCE(to_jsonb(s.favorited_times), '0'::jsonb),
-                       'lengthSeconds', COALESCE(to_jsonb(s.length_seconds), '0'::jsonb),
-                       'ratingScore', COALESCE(s.raw_json->'ratingScore', '0'::jsonb),
-                       'songType', COALESCE(s.raw_json->'songType', to_jsonb(COALESCE(s.song_type, 'Unspecified'))),
-                       'status', COALESCE(s.raw_json->'status', '""Finished""'::jsonb),
-                       'version', COALESCE(s.raw_json->'version', '0'::jsonb),
-                       'originalVersionId', s.raw_json->'originalVersionId',
-                       'pvServices', COALESCE(s.raw_json->'pvServices', '""""'::jsonb),
-                       'youtubeViews', s.youtube_views,
-                       'nicoViews', s.nico_views,
-                       'isSelfCover', s.is_self_cover,
-                       'hasLyrics', EXISTS (SELECT 1 FROM song_lyrics sl WHERE sl.song_id = s.id),
-                       'audioComputed', EXISTS (
-                           SELECT 1 FROM song_features sf
-                           WHERE sf.song_id = s.id AND sf.audio_computed IS TRUE
-                       ),
-                       'chorusStartSeconds', (SELECT aa.chorus_start_seconds FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'chorusEndSeconds', (SELECT aa.chorus_end_seconds FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'chorusConfidence', (SELECT aa.chorus_confidence FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'bpm', (SELECT aa.bpm FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'bpmAlternative', (SELECT aa.bpm_alternative FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'bpmConfidence', (SELECT aa.bpm_confidence FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'musicalKey', (SELECT aa.musical_key FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'keyMode', (SELECT aa.key_mode FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'keyConfidence', (SELECT aa.key_confidence FROM song_audio_analysis aa WHERE aa.song_id = s.id),
-                       'audioInstruments', COALESCE((
-                           SELECT jsonb_agg(jsonb_build_object('key', sai.instrument_key, 'score', sai.score) ORDER BY sai.rank)
-                           FROM song_audio_instruments sai WHERE sai.song_id = s.id AND sai.score >= 0.08
-                       ), '[]'::jsonb),
-                       'thumbUrl', COALESCE(s.raw_json->'thumbUrl', s.raw_json->'pvs'->0->'thumbUrl'),
-                       'artists', COALESCE((
-                           SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-                               'id', credit->'id',
-                               'name', credit->'name',
-                               'roles', credit->'roles',
-                               'effectiveRoles', credit->'effectiveRoles',
-                               'categories', credit->'categories',
-                               'isCustomName', credit->'isCustomName',
-                               'isSupport', credit->'isSupport',
-                               'artist', CASE
-                                   WHEN jsonb_typeof(credit->'artist') = 'object' THEN
-                                       jsonb_strip_nulls(jsonb_build_object(
-                                           'id', credit->'artist'->'id',
-                                           'name', credit->'artist'->'name',
-                                           'artistType', credit->'artist'->'artistType'
-                                       ))
-                                   ELSE NULL
-                               END
-                           )))
-                           FROM jsonb_array_elements(
-                               CASE WHEN jsonb_typeof(s.raw_json->'artists') = 'array'
-                                   THEN s.raw_json->'artists' ELSE '[]'::jsonb END
-                           ) credit
-                       ), '[]'::jsonb),
-                       'pvs', COALESCE((
-                           SELECT jsonb_agg(pv - 'description')
-                           FROM jsonb_array_elements(
-                               CASE WHEN jsonb_typeof(s.raw_json->'pvs') = 'array'
-                                   THEN s.raw_json->'pvs' ELSE '[]'::jsonb END
-                           ) pv
-                       ), '[]'::jsonb),
-                       'tags', COALESCE((
-                           SELECT jsonb_agg(jsonb_build_object(
-                               'tag', jsonb_build_object('name', tag_entry->'tag'->'name')
-                           ))
-                           FROM jsonb_array_elements(
-                               CASE WHEN jsonb_typeof(s.raw_json->'tags') = 'array'
-                                   THEN s.raw_json->'tags' ELSE '[]'::jsonb END
-                           ) tag_entry
-                           WHERE tag_entry->'tag'->>'name' IS NOT NULL
-                       ), '[]'::jsonb)
+                       " + SongCardFieldsSql + "," + SongAnalysisFieldsSql + @"
                    ))::text
-            FROM songs s
-            WHERE s.id = ANY($1)", conn);
+            FROM songs
+            WHERE songs.id = ANY($1)", conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = ids, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Integer });
 
         var result = new Dictionary<int, string>();

@@ -455,34 +455,7 @@ public partial class DbService
         string dataSql = request.CompactCards
             ? $@"SELECT id FROM songs {whereClause} {orderByClause} OFFSET ${paramIndex} LIMIT ${paramIndex + 1}"
             : $@"
-            SELECT (raw_json - 'lyrics') || jsonb_strip_nulls(jsonb_build_object(
-                'youtubeViews', youtube_views,
-                'nicoViews', nico_views,
-                'isSelfCover', is_self_cover,
-                'hasLyrics', EXISTS (SELECT 1 FROM song_lyrics sl WHERE sl.song_id = songs.id),
-                'audioComputed', EXISTS (
-                    SELECT 1 FROM song_features sf
-                    WHERE sf.song_id = songs.id AND sf.audio_computed IS TRUE
-                ),
-                'bpm', (SELECT aa.bpm FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'bpmAlternative', (SELECT aa.bpm_alternative FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'bpmConfidence', (SELECT aa.bpm_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'musicalKey', (SELECT aa.musical_key FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'keyMode', (SELECT aa.key_mode FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'keyConfidence', (SELECT aa.key_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'chorusStartSeconds', (SELECT aa.chorus_start_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'chorusEndSeconds', (SELECT aa.chorus_end_seconds FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'chorusConfidence', (SELECT aa.chorus_confidence FROM song_audio_analysis aa WHERE aa.song_id = songs.id),
-                'audioInstruments', COALESCE((
-                    SELECT jsonb_agg(
-                        jsonb_build_object('key', sai.instrument_key, 'score', sai.score)
-                        ORDER BY sai.rank
-                    )
-                    FROM song_audio_instruments sai
-                    WHERE sai.song_id = songs.id AND sai.score >= 0.08
-                ), '[]'::jsonb),
-                'thumbUrl', COALESCE(raw_json->>'thumbUrl', raw_json->'pvs'->0->>'thumbUrl')
-            ))
+            SELECT (raw_json - 'lyrics') || {SongPayloadSql}
             FROM songs
             {whereClause}
             {orderByClause}
