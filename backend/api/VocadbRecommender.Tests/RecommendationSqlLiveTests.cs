@@ -204,11 +204,14 @@ public sealed class RecommendationSqlLiveTests : IDisposable
 
         Assert.Equal(
             new Dictionary<string, int> { ["live-Shared"] = 900000501, ["live-sHARED"] = 900000503 },
-            SongIds(await db.GetSongsByYouTubeVideoIdsAsync(
+            SongIds(await db.GetSongsByVideoIdsAsync(
+                PlaylistVideoService.YouTube,
                 ["live-Shared", "live-sHARED", "live-Disabled", "live-missing"], _timeout.Token)));
         Assert.Equal(
             new Dictionary<string, int> { ["sm900000501"] = 900000501 },
-            SongIds(await db.GetSongsByNicoVideoIdsAsync(["sm900000501", "sm900000504"], _timeout.Token)));
+            SongIds(await db.GetSongsByVideoIdsAsync(
+                PlaylistVideoService.Niconico,
+                ["sm900000501", "sm900000504"], _timeout.Token)));
     }
 
     [LivePostgresFact]

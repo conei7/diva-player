@@ -180,29 +180,16 @@ public sealed class NicoPlaylistService
         bool stale,
         CancellationToken cancellationToken)
     {
-        var songsByVideo = await _db.GetSongsByNicoVideoIdsAsync(cache.VideoIds, cancellationToken);
-        var songs = new List<string>();
-        var seenSongIds = new HashSet<int>();
-        var unmatched = new List<string>();
-        foreach (var videoId in cache.VideoIds)
-        {
-            if (!songsByVideo.TryGetValue(videoId, out var songJson))
-            {
-                unmatched.Add(videoId);
-                continue;
-            }
-            using var document = JsonDocument.Parse(songJson);
-            if (!document.RootElement.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out var songId)) continue;
-            if (seenSongIds.Add(songId)) songs.Add(songJson);
-        }
+        var (songs, unmatched) = await PlaylistSongs.MatchAsync(
+            _db, PlaylistVideoService.Niconico, cache.VideoIds, cancellationToken);
         return new NicoPlaylistResponse(
             cache.SourceKind,
             cache.SourceId,
             cache.Title,
             cache.VideoIds.Length,
-            songs.Count,
-            [.. unmatched],
-            [.. songs],
+            songs.Length,
+            unmatched,
+            songs,
             cache.FetchedAt,
             stale,
             cache.Truncated);
