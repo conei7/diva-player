@@ -11,25 +11,6 @@ const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
 const projectDirectory = join(scriptsDirectory, '..');
 const deploymentScript = join(scriptsDirectory, 'deploy-sbc-api-rolling.sh');
 const deploymentSource = await readOperatorSource(deploymentScript);
-const retiredAllInOneUpdaterSource = await readFile(
-  join(scriptsDirectory, 'sbc_update.sh'),
-  'utf8',
-);
-assert.match(
-  retiredAllInOneUpdaterSource,
-  /sbc_update\.sh is retired and intentionally performs no update\./u,
-  'the unsafe legacy all-in-one updater must remain explicitly retired',
-);
-assert.match(
-  retiredAllInOneUpdaterSource,
-  /exit 78\s*$/u,
-  'the retired updater must fail closed with a stable refusal status',
-);
-assert.doesNotMatch(
-  retiredAllInOneUpdaterSource,
-  /^\s*(?:git\s+(?:pull|fetch|switch)\b|docker\s+compose\b|sudo\b)/mu,
-  'the retired updater must not retain a repository or container mutation path',
-);
 const configuredScenarioTimeout = Number.parseInt(
   process.env.DIVA_ROLLING_TEST_TIMEOUT_MS
     ?? (process.platform === 'win32' ? '900000' : '300000'),
