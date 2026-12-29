@@ -9,9 +9,6 @@ export type AutoQueueReasonCode =
   | 'fallback';
 
 export type AutoQueueStatus = 'idle' | 'fetching' | 'reranking' | 'ready' | 'relaxed' | 'degraded' | 'exhausted' | 'error';
-/** Autoplay has one supported policy. Legacy persisted decisions may still
- * contain the removed arm names, but new decisions are always balanced. */
-export type AutoQueueStrategyArm = 'balanced';
 
 export interface QueueRecommendation {
   strategyVersion: string;
@@ -34,5 +31,6 @@ export interface AutoQueueDecision extends QueueRecommendation {
   targetKnown?: number;
   targetUnknown?: number;
   recentSkipRate: number;
-  strategyArm: AutoQueueStrategyArm;
+  /** Part of the saved record only; older records may name a removed policy. */
+  strategyArm: 'balanced';
 }

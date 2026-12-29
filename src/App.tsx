@@ -10,8 +10,6 @@ import { useProgressStore } from './stores/progressStore';
 import { useImplicitFeedbackStore } from './stores/implicitFeedbackStore';
 import { useAutoPlaySessionStore } from './stores/autoPlaySessionStore';
 import { getProducerIds } from './utils/recommendationScoring';
-import { useAutoQueueDecisionStore } from './stores/autoQueueDecisionStore';
-import { useAutoQueueBanditStore } from './stores/autoQueueBanditStore';
 import AppErrorBoundary from './components/AppErrorBoundary';
 import NotFoundPage from './components/layout/NotFoundPage';
 import { DeferredBoundary } from './components/layout/RouteErrorBoundary';
@@ -140,8 +138,6 @@ export function PlayerTracker() {
           useAutoPlaySessionStore.getState().recordSongRejected(previous.id, previous.producerIds);
         }
       }
-      const decision = useAutoQueueDecisionStore.getState().getLatestDecisionForSong(previous.id);
-      if (decision) useAutoQueueBanditStore.getState().recordOutcome(decision.strategyArm, outcome);
     }
   };
 

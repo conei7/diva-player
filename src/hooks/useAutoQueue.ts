@@ -28,9 +28,7 @@ import { useAutoPlaySessionStore } from '../stores/autoPlaySessionStore';
 import { useAutoQueueDecisionStore } from '../stores/autoQueueDecisionStore';
 import { useQueueRecommendationStore } from '../stores/queueRecommendationStore';
 import { useAutoQueueStatusStore } from '../stores/autoQueueStatusStore';
-import { useAutoQueueBanditStore } from '../stores/autoQueueBanditStore';
-import { adjustFamiliarityBiasForStrategy } from '../utils/strategyBandit';
-import type { AutoQueueDecision, AutoQueueStatus, AutoQueueStrategyArm, QueueRecommendation } from '../types/autoplay';
+import type { AutoQueueDecision, AutoQueueStatus, QueueRecommendation } from '../types/autoplay';
 import { useRecommendationDebugStore } from '../stores/recommendationDebugStore';
 import { createRankingSeed } from '../utils/rankingRandomization';
 import { ApiQuotaError } from '../utils/requestScheduler';
@@ -127,7 +125,6 @@ function buildRecommendationMetadata(
   familiarityBias: number,
   queueLength: number,
   recentSkipRate: number,
-  strategyArm: AutoQueueStrategyArm,
   rediscoveryId?: number,
 ): { queueRecommendations: Array<QueueRecommendation & { songId: number }>; decisions: AutoQueueDecision[] } {
   const now = Date.now();
@@ -165,7 +162,7 @@ function buildRecommendationMetadata(
       stage,
       familiarityBias,
       recentSkipRate,
-      strategyArm,
+      strategyArm: 'balanced',
     })),
   };
 }
@@ -292,11 +289,7 @@ export function useAutoQueue({
       return () => controller.abort();
     }
 
-    const strategyArm = useAutoQueueBanditStore.getState().selectArm(
-      useAutoQueueDecisionStore.getState().decisions.length,
-    );
-    const familiarityBias = adjustFamiliarityBiasForStrategy(queuePlan.familiarityBias, strategyArm);
-
+    const { familiarityBias } = queuePlan;
     const generation = ++requestGenerationRef.current;
     const controller = new AbortController();
     const existingIds = new Set([
@@ -495,7 +488,6 @@ export function useAutoQueue({
           familiarityBias,
           queue.length,
           recentSkipRate,
-          strategyArm,
           rediscoverySong?.id,
         );
         useQueueRecommendationStore.getState().recordRecommendations(metadata.queueRecommendations);
