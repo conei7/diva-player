@@ -176,20 +176,22 @@ public sealed class DigDiscoveryService
         CancellationToken cancellationToken)
     {
         var fallback = await _db.SearchSongsAsync(
-            query: null,
-            artistIds: null,
-            anyArtistIds: null,
-            artistIdGroups: null,
-            artistRole: null,
-            songTypes: null,
-            sort: "FavoritedTimes",
-            order: "desc",
-            start: 0,
-            maxResults: 300,
-            onlyWithPVs: true,
-            voiceSynthOnly: true,
-            discoveryOnly: true,
-            cancellationToken: cancellationToken);
+            SongSearchRequest.Create(
+                query: null,
+                artistIds: null,
+                anyArtistIds: null,
+                artistIdGroups: null,
+                artistRole: null,
+                songTypes: null,
+                sort: "FavoritedTimes",
+                order: "desc",
+                start: 0,
+                maxResults: 300,
+                onlyWithPVs: true,
+                voiceSynthOnly: true,
+                discoveryOnly: true),
+            forceRefresh: false,
+            cancellationToken);
         var items = JsonSerializer.Deserialize<JsonElement[]>(fallback.ItemsJson) ?? [];
         return items.Select((item, index) => new
             {

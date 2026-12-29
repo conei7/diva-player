@@ -36,10 +36,12 @@ public sealed class SongSearchPagingLiveTests : IDisposable
             for (var start = 0; start < SongCount; start += PageSize)
             {
                 var page = await db.SearchSongsAsync(
-                    "tied-paging-song", null, null, null, null, null,
-                    sort, "desc", start, PageSize,
-                    compactCards: compact,
-                    cancellationToken: _timeout.Token);
+                    SongSearchRequest.Create(
+                        "tied-paging-song", null, null, null, null, null,
+                        sort, "desc", start, PageSize,
+                        compactCards: compact),
+                    forceRefresh: false,
+                    _timeout.Token);
                 using var items = JsonDocument.Parse(page.ItemsJson);
                 shown.AddRange(items.RootElement.EnumerateArray()
                     .Select(item => item.GetProperty("id").GetInt32()));

@@ -86,17 +86,11 @@ public sealed class DbServiceCancellationTests
         Func<Task>[] operations =
         [
             () => service.SearchSongsAsync(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                "AdditionDate",
-                "desc",
-                0,
-                24,
-                cancellationToken: cancellation.Token),
+                SongSearchRequest.Create(
+                    null, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 24),
+                forceRefresh: false,
+                cancellation.Token),
             () => service.GetTrendingSongsJsonAsync(
                 30,
                 0,

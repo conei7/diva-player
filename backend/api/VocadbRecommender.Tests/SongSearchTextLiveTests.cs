@@ -40,9 +40,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
         })
         {
             var found = await db.SearchSongsAsync(
-                word, null, null, null, null, null,
-                "AdditionDate", "desc", 0, 100,
-                compactCards: true, cancellationToken: _timeout.Token);
+                SongSearchRequest.Create(
+                    word, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 100, compactCards: true),
+                forceRefresh: false,
+                _timeout.Token);
             var ids = Ids(found.ItemsJson);
 
             Assert.Equal(fixtureIds, ids.Where(id => id is >= 900100000 and <= 900100999));
@@ -66,9 +68,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
         })
         {
             var songs = await db.SearchSongsAsync(
-                word, null, null, null, null, null,
-                "AdditionDate", "desc", 0, 100,
-                compactCards: true, cancellationToken: _timeout.Token);
+                SongSearchRequest.Create(
+                    word, null, null, null, null, null,
+                    "AdditionDate", "desc", 0, 100, compactCards: true),
+                forceRefresh: false,
+                _timeout.Token);
             Assert.Equal(expected, Ids(songs.ItemsJson));
             Assert.Equal(expected.Length, songs.TotalCount);
 
@@ -78,9 +82,11 @@ public sealed class SongSearchTextLiveTests : IDisposable
 
         // The lyrics search also accepts similar text. Nothing is similar to a lone "%".
         var lyrics = await db.SearchSongsAsync(
-            null, null, null, null, null, null,
-            "AdditionDate", "desc", 0, 100,
-            lyricsQuery: "%", compactCards: true, cancellationToken: _timeout.Token);
+            SongSearchRequest.Create(
+                null, null, null, null, null, null,
+                "AdditionDate", "desc", 0, 100, lyricsQuery: "%", compactCards: true),
+            forceRefresh: false,
+            _timeout.Token);
         Assert.Equal([900100011], Ids(lyrics.ItemsJson).Where(id => id is >= 900100000 and <= 900100999));
     }
 
