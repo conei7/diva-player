@@ -68,7 +68,7 @@ public static class AudioSimilarity
             key,
             async token =>
             {
-                var found = await qdrant.SearchAudioOnlyAsync(songId, FetchCount, token, null, 0);
+                var found = await qdrant.SearchAudioOnlyAsync(songId, FetchCount, token);
                 if (found.Count == 0) return [];
                 var infos = await db.GetSongInfoBatchAsync(found.Select(r => r.SongId), token);
                 var infoMap = infos.ToDictionary(i => i.Id);
@@ -114,9 +114,9 @@ public static class HybridSimilarity
             async token =>
             {
                 // Prefer the hybrid collection and fall back to metadata vectors.
-                var found = await qdrant.SearchSimilarAsync(songId, FetchCount, token, null, 0);
+                var found = await qdrant.SearchSimilarAsync(songId, FetchCount, token);
                 if (found.Count == 0)
-                    found = await qdrant.SearchMetadataSimilarAsync(songId, FetchCount, token, null, 0);
+                    found = await qdrant.SearchMetadataSimilarAsync(songId, FetchCount, token);
                 if (found.Count == 0) return [];
 
                 var seed = await db.GetSongInfoAsync(songId, token);
