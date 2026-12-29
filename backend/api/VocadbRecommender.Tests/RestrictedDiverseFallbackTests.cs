@@ -382,8 +382,8 @@ public sealed class RestrictedDiverseFallbackTests
     {
         var recommendSource = ReadRepositoryFile(
             "backend", "api", "VocadbRecommender", "Services", "RecommendService.cs");
-        var programSource = ReadRepositoryFile(
-            "backend", "api", "VocadbRecommender", "Program.cs");
+        var endpointSource = ReadRepositoryFile(
+            "backend", "api", "VocadbRecommender", "Endpoints", "RecommendEndpoints.cs");
         var hybridPath = ExtractBetween(
             recommendSource,
             "public async Task<RecommendResponse> RecommendAsync(",
@@ -391,7 +391,7 @@ public sealed class RestrictedDiverseFallbackTests
         // The endpoint ranks what MetadataRelatedCandidates gathers. Which songs that keeps
         // is covered by MetadataRelatedCandidatesLiveTests.
         var metadataPath = ExtractBetween(
-            programSource,
+            endpointSource,
             "// GET /api/recommend/metadata",
             "// GET /api/recommend/audio")
             + ReadRepositoryFile(
