@@ -27,6 +27,13 @@ RELEASE_TEST = 'scripts/test-pages-nico-e2e.mjs'
 DEPENDENCY = re.compile(
     r'(^|/)(Dockerfile[^/]*|vendor/.+|package\.json|[^/]*lock\.json|global\.json|nuget\.config'
     r'|[^/]+\.(csproj|sln|props|targets))$', re.IGNORECASE)
+# Files of one side that a test of the other side reads.
+SHARED_FILES = {
+    'backend/api/VocadbRecommender/Services/ApiWarmupService.cs',  # homeFeedModel.test.ts
+    'public/startup.js',  # ApiWarmupServiceTests.cs
+    'src/components/home/homeFeedModel.ts',  # ApiWarmupServiceTests.cs
+    'public/_headers',  # test-deployment-topology.mjs
+}
 OPERATIONS = ('scripts/', '.github/', 'backend/database/')
 OPERATIONS_FILES = {'backend/docker-compose.yml', 'backend/api-gateway/haproxy.cfg', 'nginx.conf'}
 
@@ -51,6 +58,8 @@ def kind(path):
         return 'full'
     if re.fullmatch(r'[^/]+\.md|\.(github|agents)/.+\.md|docs/.+\.(md|png|svg|jpg)', path):
         return 'docs'
+    if path in SHARED_FILES:
+        return 'operations'
     if path in WEB_TEST_FILES or re.fullmatch(r'src/.+\.test\.[cm]?[jt]sx?', path) or (
             path != RELEASE_TEST and re.fullmatch(r'scripts/test-[^/]+-e2e\.mjs', path)):
         return 'tests'

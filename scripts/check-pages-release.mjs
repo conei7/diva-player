@@ -14,11 +14,11 @@ const health = baseUrl => runPublicPrimaryHealth({
   baseUrl, timeoutMs: TIMEOUT_MS, intervalMs: 5_000, allowDegradedData: true,
 });
 
-/** The page answers, but the way to the API ends in a timeout or a server error. */
+/** The page answers, but the way to the API ends in a timeout or a gateway error (500 is a bug on the way). */
 export function apiUnreachable(report) {
   const latest = path => report.probes.find(probe => probe.round === 2 && probe.path === path);
   const ready = latest('/backend-api/api/ready');
-  return latest('/').ok && !ready.ok && (ready.status === null || ready.status >= 500);
+  return latest('/').ok && !ready.ok && (ready.status === null || ready.status > 500);
 }
 
 export async function presentApi(baseUrl, { probe = health, retryDelayMs = 30_000 } = {}) {

@@ -42,7 +42,7 @@ class ScopeTests(unittest.TestCase):
                          'backend/api/VocadbRecommender.Tests/Fixtures/map.json', 'scripts/test-deployment-topology.mjs')
         self.assert_kind('operations', '.github/workflows/deploy.yml', 'scripts/classify-ci-changes.py',
                          'scripts/test-rolling-deployment.mjs', 'scripts/test-pages-nico-e2e.mjs',
-                         'backend/database/migrations/001.sql', 'backend/docker-compose.yml')
+                         'backend/database/migrations/001.sql', 'backend/docker-compose.yml', *scope.SHARED_FILES)
         self.assert_kind('full', 'package.json', 'package-lock.json', 'Dockerfile.web', '.dockerignore',
                          'vendor/alpine/a.apk', 'vendor/README.md', 'NuGet.Config', 'new-build-input',
                          'backend/api/Dockerfile', 'backend/api/VocadbRecommender/VocadbRecommender.csproj',
@@ -51,6 +51,16 @@ class ScopeTests(unittest.TestCase):
                          'backend/qdrant/Dockerfile', 'alpine-packages.lock.json', 'docs/tool.py',
                          '', '../src/x.ts', '/src/x.ts', 'src\\x.ts', 'src//x.ts')
         self.assertEqual(scope.classify([]), 'full')
+
+    def test_files_read_by_a_test_of_the_other_side_run_every_test(self):
+        def named(paths, pattern):
+            return {match.replace('", "', '/') for path in paths
+                    for match in re.findall(pattern, path.read_text(encoding='utf-8'))}
+        shared = named(ROOT.glob('src/**/*.test.ts*'), r"(?:\.\./)+(backend/[^'?]+)")
+        shared |= named(ROOT.glob('backend/api/VocadbRecommender.Tests/*.cs'),
+                        r'"((?:src|public|functions)", "[^)]+)"')
+        shared |= named([ROOT / 'scripts/test-deployment-topology.mjs'], r"read\('((?:src|public|functions)/[^']+)'")
+        self.assertEqual(shared, scope.SHARED_FILES)
 
     def test_mixed_changes_need_everything_their_files_need(self):
         self.assertEqual(scope.classify(['docs/guide.md', 'src/main.tsx']), 'web')

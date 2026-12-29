@@ -165,14 +165,29 @@ npm run preview
 
 ## Cloudflare Pagesリリース
 
-`main`のGitHub Actionsはpush差分をdocs／tests／web／fullへ分類します。docsは分類検査だけ、testsはWeb検証を行い公開しません。release対象のweb／fullでCloudflare projectをread-onlyでinspectし、preview／productionに実際に保存されているcompatibility date／flagsとbinding metadataを検証します。通常のtest／E2Eに成功した後でCloudflare用の`dist`を1回だけbuildし、`functions`もその実測compatibility設定を明示してWranglerで再現可能なminify済み`dist/_worker.js`へ1回だけcompileします。その配備可能な`dist`全体をSHA-256 file manifest付きの単一release artifactへ固定します。配備jobはこのartifactを再build／再bundleせず、download後とproduction upload直前にcommit、compatibility設定、全file hashを検証します。backend・共有依存・運用script・未知の差分や手動実行はfullで検証します。
+Pull requestと`main`へのpushでは、変わったファイルに要る確認だけを動かします。分け方は`scripts/classify-ci-changes.py`にあります。
+
+| 変わったもの | 動かすもの |
+|---|---|
+| 文書 | 分類の確認だけ |
+| 画面のテスト | Webの確認とブラウザーテスト（公開しない） |
+| 画面 | Webの確認・ブラウザーテスト・公開 |
+| `backend/api`のコード | APIとDBのテスト、API imageのbuild（公開しない） |
+| 運用script・workflow・DB | すべてのテストと公開 |
+| Dockerfile・依存・知らないファイル | すべてのテストと公開。既知の脆弱性があれば止める |
+
+merge後の`main`では、ファイルが`CI result`に成功したPull requestと同じならテストを繰り返しません。そのまま公開へ進みます。同じだと確かめられないときはテストを動かします。日曜の03:23（日本時間）にはすべてのテストを動かします。既知の脆弱性は毎日05:43に調べます。どちらも失敗するとDiscordへ知らせます。
+
+公開の前にCloudflare projectをread-onlyでinspectします。確かめるのは、preview／productionに保存されているcompatibility date／flagsとbinding metadataです。Cloudflare用の`dist`は1回だけbuildし、`functions`もその実測compatibility設定を明示してWranglerで再現可能なminify済み`dist/_worker.js`へ1回だけcompileします。その配備可能な`dist`全体をSHA-256 file manifest付きの単一release artifactへ固定します。配備jobは`CI result`の成功を待ちます。このartifactを再build／再bundleせず、download後とproduction upload直前にcommit、compatibility設定、全file hashを検証します。
 
 releaseは次の順序で進みます。
 
 1. upload前の`release-candidate` preview deployment ID群を取得してbaselineへ封印し、non-production branchへ固定artifactをdirect uploadします。Cloudflare APIから、baselineに存在しないrun固有のimmutable deployment URLを解決し、commit／artifact hash／GitHub run ID／run attemptを含む完全一致metadataを照合します。同じcommitとpayloadのworkflow rerunでも過去previewを選びません。branch aliasは毎回同じものを更新し、runごとのaliasを増やしません。
-2. preview URLの`/`、`/backend-api/api/ready`、`/backend-api/api/health`、origin headers、およびNico autoplay smokeを確認します。
-3. 現在のproduction deployment IDを取得し、production URLでも同じhealth／smokeを通過したことと、確認中にdeployment IDが変化していないことを確認してlast-known-goodとして封印します。
-4. previewと同じmanifest検証済みpayloadを`main`へdirect uploadし、Cloudflare deployment metadata、公開health／smokeを再確認します。production検証に失敗した場合だけ、Cloudflare公式rollback APIを1回だけ呼び、封印済みproduction deploymentへ戻ったことと公開health／smokeを再確認したうえでworkflow自体は失敗として残します。
+2. 今のproductionからAPIへ届くかを先に調べます。preview URLの`/`、`/backend-api/api/ready`、`/backend-api/api/health`、origin headers、およびNico autoplay smokeを確認します。
+3. 現在のproduction deployment IDを取得し、戻し先として記録します。
+4. previewと同じmanifest検証済みpayloadを`main`へdirect uploadし、Cloudflare deployment metadata、公開health／smokeを再確認します。production検証に失敗した場合だけ、Cloudflare公式rollback APIを1回だけ呼び、記録したproduction deploymentへ戻ったことと公開healthを再確認したうえでworkflow自体は失敗として残します。
+
+自宅サーバーが止まっていると今のproductionからもAPIへ届きません。そのときは新しいページとそのファイルが読めることだけを条件にします。警告を出し、APIに届かないことを理由に前のページへは戻しません。
 
 Cloudflare Pagesはpreview deploymentそのものをproductionへ昇格できず、previewはrollback先にもできません。そのためこのworkflowの「同じartifact」は、同一のmanifest検証済みupload payloadをpreviewとproductionへ再uploadすることを意味します。未検証のbranch buildや、APIに存在しないpromotion操作は使いません。
 

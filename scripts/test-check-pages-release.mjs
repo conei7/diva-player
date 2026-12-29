@@ -17,6 +17,7 @@ for (const [state, unreachable] of [
   [{ ready: null }, true],
   // Broken by the page itself: the new page must do better.
   [{ ready: 404 }, false],
+  [{ ready: 500 }, false],
   [{ ready: 200, readyOk: false }, false],
   // No answer at all says nothing about the home server.
   [{ page: null, ready: null }, false],
