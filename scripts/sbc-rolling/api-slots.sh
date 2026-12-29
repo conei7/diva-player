@@ -104,11 +104,7 @@ restore_slot_route() {
     fi
     [ -n "$expected_id" ] || return 1
 
-    if ! gateway_running; then
-        [ "$GATEWAY_WAS_RUNNING" != "true" ] && [ -z "$PUBLISHED_GATEWAY_ID" ] \
-            && return 0
-        return 1
-    fi
+    gateway_running || return 1
     require_exact_running_mapping "$container" "$expected_id" || return 1
 
     if [ "$previous_state" = "disabled" ]; then
@@ -391,22 +387,20 @@ rollback_slot() {
     log "Rolling back $slot to exact previous container $expected_old_id"
     record_state "$slot.rollback" "started"
 
-    if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-        gateway_running || return 1
-        if [ "$previous_state" = "enabled" ] && ! wait_slot_up "$peer"; then
-            fail "Cannot roll back $slot because peer $peer is not UP"
-            return 1
-        fi
-        if ! gateway_command "disable server api_nodes/$slot" >/dev/null; then
-            fail "Cannot disable $slot for rollback"
-            return 1
-        fi
-        if ! wait_slot_sessions "$slot"; then
-            # Killing a container with active requests is less safe than
-            # leaving the known healthy replacement drained for inspection.
-            fail "Active sessions did not drain from $slot; rollback was not forced"
-            return 1
-        fi
+    gateway_running || return 1
+    if [ "$previous_state" = "enabled" ] && ! wait_slot_up "$peer"; then
+        fail "Cannot roll back $slot because peer $peer is not UP"
+        return 1
+    fi
+    if ! gateway_command "disable server api_nodes/$slot" >/dev/null; then
+        fail "Cannot disable $slot for rollback"
+        return 1
+    fi
+    if ! wait_slot_sessions "$slot"; then
+        # Killing a container with active requests is less safe than
+        # leaving the known healthy replacement drained for inspection.
+        fail "Active sessions did not drain from $slot; rollback was not forced"
+        return 1
     fi
 
     current_id=$(container_id "$container") || return 1
@@ -506,24 +500,22 @@ update_slot() {
     ACTIVE_SLOT_ROUTE_DISABLED=false
     ACTIVE_SLOT_CONTAINER_MUTATED=false
 
-    if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-        gateway_running || return 1
-        if [ "$previous_state" = "enabled" ] && ! wait_slot_up "$peer"; then
-            fail "Cannot update $slot because peer $peer is not UP"
-            return 1
-        fi
-        # Assume the route may have changed before a command failure is
-        # reported. EXIT recovery will only re-enable it after readiness.
-        ACTIVE_SLOT_ROUTE_DISABLED=true
-        if ! gateway_command "disable server api_nodes/$slot" >/dev/null; then
-            fail "Cannot disable $slot"
-            return 1
-        fi
-        run_test_hook "slot-disabled:$slot"
-        if ! wait_slot_sessions "$slot"; then
-            fail "Active sessions did not drain from $slot"
-            return 1
-        fi
+    gateway_running || return 1
+    if [ "$previous_state" = "enabled" ] && ! wait_slot_up "$peer"; then
+        fail "Cannot update $slot because peer $peer is not UP"
+        return 1
+    fi
+    # Assume the route may have changed before a command failure is
+    # reported. EXIT recovery will only re-enable it after readiness.
+    ACTIVE_SLOT_ROUTE_DISABLED=true
+    if ! gateway_command "disable server api_nodes/$slot" >/dev/null; then
+        fail "Cannot disable $slot"
+        return 1
+    fi
+    run_test_hook "slot-disabled:$slot"
+    if ! wait_slot_sessions "$slot"; then
+        fail "Active sessions did not drain from $slot"
+        return 1
     fi
 
     # Preserve the exact old container and its HostConfig. Recreating an old

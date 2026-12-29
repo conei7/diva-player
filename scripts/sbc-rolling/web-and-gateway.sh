@@ -318,9 +318,7 @@ verify_exact_rolling_topology() {
         [ -n "$expected_new_id" ] || return 1
         current_id=$(container_id "vocadb_$slot") || return 1
         [ "$current_id" = "$expected_new_id" ] || return 1
-        if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-            [ "$(container_id "$previous_container")" = "$expected_old_id" ] || return 1
-        fi
+        [ "$(container_id "$previous_container")" = "$expected_old_id" ] || return 1
         image_id=$(container_inspect_value "$expected_new_id" '{{.Image}}') || return 1
         config_hash=$(container_inspect_value "$expected_new_id" \
             '{{index .Config.Labels "com.docker.compose.config-hash"}}') || return 1
@@ -337,21 +335,7 @@ verify_exact_rolling_topology() {
         return $?
     fi
     current_id=$(container_id "$GATEWAY_CONTAINER") || return 1
-    if [ "$GATEWAY_WAS_RUNNING" != "true" ]; then
-        [ -n "$NEW_GATEWAY_CONTAINER_ID" ] \
-            && [ "$current_id" = "$NEW_GATEWAY_CONTAINER_ID" ] || return 1
-        image_id=$(container_inspect_value "$NEW_GATEWAY_CONTAINER_ID" '{{.Image}}') \
-            || return 1
-        config_hash=$(container_inspect_value "$NEW_GATEWAY_CONTAINER_ID" \
-            '{{index .Config.Labels "com.docker.compose.config-hash"}}') || return 1
-        [ "$image_id" = "$CANDIDATE_GATEWAY_IMAGE_ID" ] \
-            && [ "$config_hash" = "$CANDIDATE_CONFIG_HASH" ] \
-            && wait_healthy "$NEW_GATEWAY_CONTAINER_ID" || return 1
-        verify_created_runtime_contract api_gateway "$NEW_GATEWAY_CONTAINER_ID" \
-            "$CANDIDATE_GATEWAY_IMAGE_ID" "$CANDIDATE_GATEWAY_IMAGE_ID" \
-            "$CANDIDATE_CONFIG_HASH" "$CANDIDATE_GATEWAY_RUNTIME_SHA256" \
-            "$GATEWAY_RUNTIME_ENV_FILE" unless-stopped || return 1
-    elif [ "$GATEWAY_UPDATED" = "true" ]; then
+    if [ "$GATEWAY_UPDATED" = "true" ]; then
         [ -n "$NEW_GATEWAY_CONTAINER_ID" ] \
             && [ "$current_id" = "$NEW_GATEWAY_CONTAINER_ID" ] \
             && [ "$(container_id "$GATEWAY_PREVIOUS_CONTAINER")" \

@@ -227,7 +227,6 @@ terminal_secret_cleanup() {
 cleanup() {
     local original_exit_code="$1"
     local recovery_result=0
-    local bootstrap_gateway_current_id=""
     trap - 0
     trap '' HUP INT TERM
     # Early validation and stale-run reconciliation can finish before this
@@ -358,60 +357,6 @@ cleanup() {
                 record_state "recovery.status" "completed"
             else
                 record_state "recovery.status" "incomplete-manual-intervention-required"
-            fi
-        fi
-        if [ "$BOOTSTRAP_RECOVERY_ARMED" = "true" ]; then
-            record_state "bootstrap.recovery" "started"
-            if [ "$BOOTSTRAP_GATEWAY_MUTATED" = "true" ]; then
-                if [ -z "$BOOTSTRAP_GATEWAY_ID" ]; then
-                    # A mutating request was submitted but no exact identity
-                    # was durably pinned. Never guess which container to undo.
-                    recovery_result=1
-                elif ! bootstrap_gateway_current_id=$(container_id "$GATEWAY_CONTAINER"); then
-                    recovery_result=1
-                elif [ "$bootstrap_gateway_current_id" != "$BOOTSTRAP_GATEWAY_ID" ]; then
-                    recovery_result=1
-                else
-                    run_bounded_docker_mutation rm -f "$BOOTSTRAP_GATEWAY_ID" \
-                        >/dev/null 2>&1 || recovery_result=1
-                    wait_container_mapping "$GATEWAY_CONTAINER" "" \
-                        || recovery_result=1
-                fi
-            fi
-            if [ "$LEGACY_STOPPED_BY_DEPLOY" = "true" ]; then
-                if [ -n "$LEGACY_CONTAINER_ID" ]; then
-                    run_bounded_docker_mutation start "$LEGACY_CONTAINER_ID" \
-                        >/dev/null 2>&1 || recovery_result=1
-                    wait_container_running_id "$LEGACY_CONTAINER_ID" true \
-                        || recovery_result=1
-                else
-                    recovery_result=1
-                fi
-            fi
-            for bootstrap_slot in api_b api_a; do
-                case "$bootstrap_slot" in
-                    api_a) bootstrap_id="$BOOTSTRAP_API_A_ID" ;;
-                    api_b) bootstrap_id="$BOOTSTRAP_API_B_ID" ;;
-                esac
-                if [ -n "$bootstrap_id" ]; then
-                    if [ "$(container_id "vocadb_$bootstrap_slot")" != "$bootstrap_id" ]; then
-                        recovery_result=1
-                        continue
-                    fi
-                    run_bounded_docker_mutation rm -f "$bootstrap_id" \
-                        >/dev/null 2>&1 || recovery_result=1
-                    wait_container_mapping "vocadb_$bootstrap_slot" "" \
-                        || recovery_result=1
-                elif [ -n "$(container_id "vocadb_$bootstrap_slot")" ]; then
-                    # Never remove an unjournaled identity discovered only
-                    # during EXIT recovery.
-                    recovery_result=1
-                fi
-            done
-            if [ "$recovery_result" -eq 0 ]; then
-                record_state "bootstrap.recovery" "completed"
-            else
-                record_state "bootstrap.recovery" "incomplete-manual-intervention-required"
             fi
         fi
         if [ "$WEB_REPLACEMENT_STARTED" = "true" ]; then
