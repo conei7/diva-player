@@ -104,7 +104,6 @@ export const VOCALIST_CATEGORIES: VocalistCategory[] = [
 
 /** The vocalists most people look for first (shown before 「すべて表示」). */
 export const POPULAR_VOCALIST_IDS = [1, 14, 15, 2, 3, 504, 116, 83928, 99953, 623, 71, 176];
-export const POPULAR_COUNT = 12;
 
 export const SONG_TYPE_OPTIONS: SongType[] = [
   'Original', 'Remaster', 'Remix', 'Cover', 'Arrangement', 'Instrumental', 'Mashup', 'MusicPV',
