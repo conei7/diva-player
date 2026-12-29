@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <!-- Locked restore is enforced by CI, the API image and pre-push (locked-mode restore).
+    <!-- Locked restore is enforced by CI and the API image (locked-mode restore).
          Setting RestoreLockedMode here makes Dependabot fail with NU1004 before it can
          rewrite packages.lock.json, so NuGet updates never arrive. -->
   </PropertyGroup>

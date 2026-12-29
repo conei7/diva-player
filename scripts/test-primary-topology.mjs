@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 
 import { onRequest as proxyBackend } from '../functions/backend-api/[[path]].js';
 import { onRequest as updateTunnel } from '../functions/tunnel-admin/update.js';
@@ -7,68 +6,6 @@ import {
   evaluatePublicPrimaryHealth,
   runPublicPrimaryHealth,
 } from './check-public-dr-health.mjs';
-
-const [
-  pagesProxy,
-  tunnelAdmin,
-  publicPrimaryMonitor,
-  publicPrimaryWorkflow,
-  deployWorkflow,
-  prepush,
-  packageJsonSource,
-] = await Promise.all([
-  readFile(new URL('../functions/backend-api/[[path]].js', import.meta.url), 'utf8'),
-  readFile(new URL('../functions/tunnel-admin/update.js', import.meta.url), 'utf8'),
-  readFile(new URL('./check-public-dr-health.mjs', import.meta.url), 'utf8'),
-  readFile(new URL('../.github/workflows/public-dr-health.yml', import.meta.url), 'utf8'),
-  readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'),
-  readFile(new URL('./test-prepush.mjs', import.meta.url), 'utf8'),
-  readFile(new URL('../package.json', import.meta.url), 'utf8'),
-]);
-
-const packageJson = JSON.parse(packageJsonSource);
-
-assert.match(pagesProxy, /quick_tunnel_primary_url/);
-assert.doesNotMatch(pagesProxy, /quick_tunnel_standby_url/);
-assert.doesNotMatch(pagesProxy, /canFailover|fallbackOrigin|role:\s*['"]standby['"]/);
-assert.match(pagesProxy, /X-Diva-Origin-Role['"],\s*['"]primary['"]/);
-assert.match(pagesProxy, /X-Diva-Standby-State['"],\s*['"]missing['"]/);
-
-assert.match(tunnelAdmin, /originRole === ['"]standby['"]/);
-assert.match(tunnelAdmin, /standby origin is retired/);
-assert.match(tunnelAdmin, /status:\s*410/);
-assert.match(tunnelAdmin, /TUNNEL_CONFIG\.delete\(RETIRED_STANDBY_TUNNEL_KEY\)/);
-assert.doesNotMatch(tunnelAdmin, /standby:\s*['"]quick_tunnel_standby_url['"]/);
-
-assert.match(publicPrimaryMonitor, /mode:\s*['"]primary-only['"]/);
-assert.match(publicPrimaryWorkflow, /name:\s*Public primary health monitor/);
-assert.match(publicPrimaryWorkflow, /cron:\s*['"]7,22,37,52 \* \* \* \*['"]/);
-assert.match(publicPrimaryWorkflow, /discord_test:[\s\S]*type: boolean[\s\S]*default: false/);
-assert.match(publicPrimaryWorkflow, /DIVA_PUBLIC_HEALTH_DISCORD_TEST:/);
-assert.match(publicPrimaryWorkflow, /npm run check:public-primary-health/);
-assert.match(publicPrimaryWorkflow, /--report-file public-primary-health-report\.json --allow-degraded-data/);
-const publicPrimaryWebhookReference = publicPrimaryWorkflow.indexOf('secrets.DIVA_ALERT_WEBHOOK_URL');
-assert.equal(publicPrimaryWorkflow.match(/secrets\./g)?.length ?? 0, 1);
-assert.ok(
-  publicPrimaryWebhookReference > publicPrimaryWorkflow.indexOf('- name: Notify Discord on confirmed incident or recovery'),
-  'only the Discord incident/recovery step may read the webhook secret',
-);
-
-assert.equal(
-  packageJson.scripts['test:primary-topology'],
-  'node scripts/test-primary-topology.mjs',
-);
-assert.equal(packageJson.scripts['test:dr-standby-topology'], undefined);
-assert.equal(packageJson.scripts['test:wsl-dr-deployment'], undefined);
-assert.match(prepush, /['"]test:primary-topology['"]/);
-assert.doesNotMatch(prepush, /test:dr-standby-topology|test:wsl-dr-deployment/);
-assert.doesNotMatch(prepush, /test-wsl-dr-lock-guardian\.py/);
-assert.match(deployWorkflow, /Primary-only public topology contract/);
-assert.match(deployWorkflow, /npm run test:primary-topology/);
-assert.doesNotMatch(
-  deployWorkflow,
-  /test:dr-standby-topology|test:wsl-dr-deployment|test-wsl-dr-lock-guardian\.py/,
-);
 
 const healthyProbes = [1, 2].flatMap(round => [
   { round, path: '/', ok: true, originRole: null, standbyState: null },

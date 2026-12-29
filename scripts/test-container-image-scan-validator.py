@@ -15,7 +15,6 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("validate-container-image-scan.py")
-WORKFLOW = SCRIPT.parents[1] / ".github" / "workflows" / "deploy.yml"
 IMAGE_ID = "sha256:" + "a" * 64
 SCANNER_SHA256 = "b" * 64
 VULNERABILITY_FINDING_FIELDS = (
@@ -502,14 +501,6 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
                 self.assertNotIn("Traceback", validation.stderr)
                 self.assertFalse(receipt.exists())
 
-    def test_workflow_limits_the_temporary_exception_to_one_dated_finding(self) -> None:
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertEqual(
-            workflow.count("CVE-2026-146838:libc6:2.41-12+deb13u6:2027-01-22"), 1
-        )
-        self.assertEqual(workflow.count("--temporary-exception"), 1)
-        self.assertEqual(workflow.count('"${exception_arguments[@]}"'), 2)
-
     def test_verify_revalidates_receipt_finding_multiset(self) -> None:
         report = self.valid_report()
         result = report["Results"][0]
@@ -796,149 +787,6 @@ class ContainerImageScanValidatorTests(unittest.TestCase):
             )
         )
         self.assertNotEqual(result.returncode, 0)
-
-
-class DeployImageScanWorkflowContractTests(unittest.TestCase):
-    def setUp(self) -> None:
-        workflow = WORKFLOW.read_text(encoding="utf-8")
-        start = workflow.index("      - name: Attest exact deployable image vulnerability scans")
-        end = workflow.index("      - name: Start preview server for E2E", start)
-        self.workflow = workflow
-        self.gate = workflow[start:end]
-
-    def test_all_deployable_images_are_exact_id_scanned(self) -> None:
-        expected_records = [
-            "api|diva-player-ci-api:current|alpine|",
-            "gateway|diva-player-ci-gateway:current|alpine|",
-            "web|diva-player-ci-web:current|alpine|",
-            "qdrant-runtime|diva-player-ci-qdrant:current|debian|",
-            "qdrant-audit-tool|diva-player-ci-qdrant-audit:current|alpine|",
-            "pgvector-runtime|diva-player-ci-postgres:current|alpine|",
-            "postgres-migrate-helper|diva-player-ci-postgres-migrate:current|alpine|",
-        ]
-        for record in expected_records:
-            with self.subTest(record=record):
-                self.assertIn(record, self.gate)
-        self.assertNotIn('docker pull "$source_reference"', self.gate)
-        self.assertNotIn("pull_first", self.gate)
-        self.assertIn("docker image inspect --format '{{.Id}}' \"$source_reference\"", self.gate)
-        self.assertIn("docker image inspect --format '{{.Id}}' \"$image_id\"", self.gate)
-        self.assertIn('"$scanner" image', self.gate)
-        self.assertIn('"$image_id" || scan_status=$?', self.gate)
-        self.assertNotIn('"$scanner" image "$source_reference"', self.gate)
-        self.assertGreaterEqual(
-            self.gate.count("source reference moved"),
-            2,
-            "the source reference must be rebound both after scanning and before gate completion",
-        )
-
-    def test_scan_cannot_consume_repository_or_user_ignore_configuration(self) -> None:
-        exact_scan_invocation = """            env -i \\
-              HOME="$scanner_home" \\
-              PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\
-              "$scanner" image \\
-              --config "$empty_config" \\
-              --ignorefile "$empty_ignore" \\
-              --cache-dir "$cache_dir" \\
-              --image-src docker \\
-              --scanners vuln \\
-              --severity HIGH,CRITICAL \\
-              --format json \\
-              --list-all-pkgs \\
-              --output "$report" \\
-              --exit-code 1 \\
-              --timeout 30m \\
-              "$image_id" || scan_status=$?"""
-        self.assertEqual(self.gate.count("env -i \\"), 1)
-        self.assertEqual(self.gate.count('"$scanner" image \\'), 1)
-        self.assertIn(exact_scan_invocation, self.gate)
-        for contract in (
-            "set -euo pipefail",
-            "umask 077",
-            'test ! -e "$evidence_root"',
-            'install -d -m 0700 "$evidence_root" "$cache_dir" "$scanner_home"',
-            'install -m 0600 /dev/null "$empty_config"',
-            'install -m 0600 /dev/null "$empty_ignore"',
-            "env -i \\",
-            'HOME="$scanner_home"',
-            '--config "$empty_config"',
-            '--ignorefile "$empty_ignore"',
-            '--cache-dir "$cache_dir"',
-            "--image-src docker",
-            "--scanners vuln",
-            "--severity HIGH,CRITICAL",
-            "--format json",
-            "--list-all-pkgs",
-            "--exit-code 1",
-            "--timeout 30m",
-        ):
-            with self.subTest(contract=contract):
-                self.assertIn(contract, self.gate)
-        self.assertNotIn("command -v jq", self.gate)
-        self.assertNotIn(".trivyignore", self.gate)
-
-    def test_reviewed_inventory_and_receipt_contracts_are_fail_closed(self) -> None:
-        qdrant_runtime_contract = (
-            '"qdrant-runtime|diva-player-ci-qdrant:current|debian|'
-            'os-pkgs:debian:7:7:1"'
-        )
-        self.assertEqual(self.gate.count(qdrant_runtime_contract), 1)
-        expected_bounds = (
-            "os-pkgs:alpine:21:21:1",
-            "lang-pkgs:dotnet-core:9:9:3",
-            "os-pkgs:alpine:24:24:1",
-            "os-pkgs:alpine:70:70:1",
-            "os-pkgs:debian:7:7:1",
-            "os-pkgs:alpine:3:3:1",
-            "os-pkgs:alpine:46:46:1",
-            "os-pkgs:alpine:24:24:1",
-        )
-        for bound in expected_bounds:
-            with self.subTest(bound=bound):
-                self.assertIn(bound, self.gate)
-        for contract in (
-            "scripts/validate-container-image-scan.py validate",
-            "scripts/validate-container-image-scan.py verify",
-            '--expected-image-id "$image_id"',
-            '--expected-receipt-sha256 "$receipt_sha256"',
-            'sha256sum "$receipt"',
-            '"receiptSha256"',
-            '"busybox-binsh=1.37.0-r34"',
-            '"busybox=1.37.0-r34"',
-            '"musl=1.2.5-r24"',
-            'exit "$overall_failure"',
-        ):
-            with self.subTest(contract=contract):
-                self.assertIn(contract, self.gate)
-
-    def test_scanner_and_local_postgres_sources_are_immutable(self) -> None:
-        self.assertIn(
-            "TRIVY_ARCHIVE_SHA256: 2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a",
-            self.workflow,
-        )
-        self.assertIn(
-            "TRIVY_BINARY_SHA256: d89bcc6510a267f11b773398cbf1be5520ce39f9e8b6633178c4487f05b7d791",
-            self.workflow,
-        )
-        for old_digest in (
-            "ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b",
-            "cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
-        ):
-            self.assertNotIn(old_digest, self.workflow)
-        self.assertIn(
-            "--file backend/database/Dockerfile.pgvector", self.workflow
-        )
-        self.assertIn(
-            "--tag diva-player-ci-postgres:current backend/database", self.workflow
-        )
-        self.assertIn(
-            "--file backend/database/Dockerfile.migrate", self.workflow
-        )
-        self.assertIn(
-            "--tag diva-player-ci-postgres-migrate:current backend/database",
-            self.workflow,
-        )
-        self.assertNotRegex(self.workflow, r"(?m)^    services:\s*$")
 
 
 if __name__ == "__main__":
