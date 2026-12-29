@@ -1,0 +1,1005 @@
+@import "tailwindcss";
+
+/* ─── DIVA Player Design System ─── */
+/* YouTube の型にそろえたダークテーマ（DESIGN_SPEC §3） */
+/* 区画: @theme と foundation の区画は foundation だけが編集する。各エリアは「===== area:<key> =====」の区画の中だけを編集・追加する（DESIGN_SPEC §8.2-B）。 */
+@theme {
+  /* ── 色（§3.1。bg-yt-raised / text-yt-text-secondary などのユーティリティになる） ── */
+  --color-yt-bg: #0f0f0f;
+  --color-yt-raised: #212121;
+  --color-yt-menu: #282828;
+  --color-yt-tonal: rgb(255 255 255 / 0.1);
+  --color-yt-tonal-hover: rgb(255 255 255 / 0.2);
+  --color-yt-tonal-solid: #272727;
+  --color-yt-tonal-solid-hover: #3f3f3f;
+  --color-yt-divider: rgb(255 255 255 / 0.1);
+  --color-yt-outline: rgb(255 255 255 / 0.2);
+  --color-yt-field: #121212;
+  --color-yt-field-border: #303030;
+  --color-yt-field-focus: #1c62b9;
+  --color-yt-text: #f1f1f1;
+  --color-yt-text-secondary: #aaaaaa;
+  --color-yt-text-disabled: #717171;
+  --color-yt-inverse: #f1f1f1;
+  --color-yt-inverse-hover: #d9d9d9;
+  --color-yt-on-inverse: #0f0f0f;
+  --color-yt-link: #3ea6ff;
+  --color-yt-focus: #3ea6ff;
+  --color-yt-toast-action: #065fd4;
+  --color-yt-danger: #ff4e45;
+  --color-yt-warning: #ffb74d;
+  --color-brand: #06d6a0;
+  --color-rating: #facc15;
+  --color-overlay: rgb(0 0 0 / 0.6);
+  --color-thumb-badge: rgb(0 0 0 / 0.8);
+
+  /* ── 角丸（§3.4。rounded-badge / chip / row / card / panel。既定の rounded-sm〜xl は変えない） ── */
+  --radius-badge: 4px;
+  --radius-chip: 8px;
+  --radius-row: 10px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+
+  /* ── ブレークポイント（§3.6。guide: = 1312px 以上で展開ガイド） ── */
+  --breakpoint-guide: 82rem;
+
+  /* ── 旧トークン（§3.2）。新しいコードでは使わない。残っているのは対象外の推薦デバッグパネル（?recDebug=1）と
+     スクロールバーが参照する分だけ（ほかは統合で削除した） ── */
+  --color-bg-primary: #0f0f0f;
+  --color-surface: #272727;
+  --color-surface-hover: #3f3f3f;
+  --color-surface-active: #4a4a4a;
+  --color-text-primary: #f1f1f1;
+  --color-text-muted: #aaaaaa;
+  --color-accent-cyan: #06d6a0;
+  --color-border: #303030;
+
+  /* フォント */
+  --font-sans: 'Inter', 'Noto Sans JP', system-ui, sans-serif;
+}
+
+/* ===== foundation: base & primitives ===== */
+/* 重なり順（§3.5）とレイアウト変数の既定（§3.6）。値を変える時は shell / player の区画で上書きする */
+:root {
+  color-scheme: dark;
+  --hero-gradient: linear-gradient(to bottom, rgb(15 15 15 / 0.2), rgb(15 15 15 / 0.7) 55%, #0f0f0f);
+  --z-sticky: 20;
+  --z-guide: 40;
+  --z-mini-player: 45;
+  --z-selection: 48;
+  --z-header: 50;
+  --z-loading-bar: 51;
+  --z-drawer: 60;
+  --z-dialog: 70;
+  --z-dialog-nested: 80;
+  --z-menu: 90;
+  --z-tooltip: 95;
+  --z-toast: 100;
+
+  --header-height: 56px;
+  --guide-offset: 0px;
+  --bottom-nav-height: 0px;
+  --floating-player-clearance: 0px;
+  /* 固定バーが出ている間だけ <html> に付く（useRootLayoutVariable）。SelectionBar＝本文と sticky を下げる量、
+     ミニプレイヤー／下部ナビの上に固定したバー＝トーストがその上に出る量（バーの高さ＋8px） */
+  --selection-bar-height: 0px;
+  --bottom-bar-clearance: 0px;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-yt-bg: #ffffff;
+  --color-yt-raised: #f5f5f5;
+  --color-yt-menu: #f0f0f0;
+  --color-yt-tonal: rgb(0 0 0 / 0.06);
+  --color-yt-tonal-hover: rgb(0 0 0 / 0.12);
+  --color-yt-tonal-solid: #eeeeee;
+  --color-yt-tonal-solid-hover: #dddddd;
+  --color-yt-divider: rgb(0 0 0 / 0.12);
+  --color-yt-outline: rgb(0 0 0 / 0.25);
+  --color-yt-field: #ffffff;
+  --color-yt-field-border: #b0b0b0;
+  --color-yt-field-focus: #065fd4;
+  --color-yt-text: #0f0f0f;
+  --color-yt-text-secondary: #606060;
+  --color-yt-text-disabled: #767676;
+  --color-yt-inverse: #0f0f0f;
+  --color-yt-inverse-hover: #303030;
+  --color-yt-on-inverse: #ffffff;
+  --color-yt-link: #065fd4;
+  --color-yt-focus: #065fd4;
+  /* The toast is dark (inverse) in the light theme too: its action keeps the dark theme's link blue (about 7.4:1). */
+  --color-yt-toast-action: #3ea6ff;
+  --color-yt-danger: #b3261e;
+  --color-yt-warning: #895000;
+  --color-rating: #936100;
+  --color-bg-primary: #ffffff;
+  --color-surface: #eeeeee;
+  --color-surface-hover: #dddddd;
+  --color-surface-active: #cccccc;
+  --color-text-primary: #0f0f0f;
+  --color-text-muted: #606060;
+  --color-border: #b0b0b0;
+  --hero-gradient: linear-gradient(to bottom, rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.9) 55%, #ffffff);
+}
+
+@media (max-width: 639px) {
+  :root {
+    --header-height: 48px;
+  }
+}
+
+@layer base {
+  /* フォーカスのリング（§3.7）。独自のフォーカス表示を持つ部品はユーティリティで上書きできる */
+  :where(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--color-yt-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* 行の ⋮ など: マウス環境では行の hover・フォーカス中・メニューを開いている間だけ表示。タッチでは常に表示（§4.11） */
+  @media (hover: hover) and (pointer: fine) {
+    .reveal-on-hover {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .group:hover .reveal-on-hover,
+    .group:focus-within .reveal-on-hover,
+    .reveal-on-hover:hover,
+    .reveal-on-hover:focus-within,
+    .reveal-on-hover:has([aria-expanded="true"]),
+    .reveal-on-hover[aria-expanded="true"],
+    .reveal-on-hover[data-open="true"] {
+      opacity: 1;
+    }
+  }
+}
+
+/* ─── ベーススタイル ─── */
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-yt-bg);
+  color: var(--color-yt-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/*
+ * In the base layer: an unlayered rule would beat every utility, so rows that hide their scrollbar
+ * ([scrollbar-width:none]: chips, shelves, the song page's actions) or only show it on hover
+ * ([scrollbar-color:…]: guide, music library) would still draw one.
+ */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-surface-hover) transparent;
+  }
+}
+
+/* スクロールバー */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-surface-hover);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-surface-active);
+}
+
+/* ─── ネイティブの select（地と文字の色。ドロップダウンの中もダークに） ─── */
+select {
+  color-scheme: inherit;
+}
+
+select option,
+select optgroup {
+  background-color: var(--color-yt-menu);
+  color: var(--color-yt-text);
+}
+
+/* ─── アニメーション ─── */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* ─── スケルトンローディング（#272727 ⇄ #3f3f3f のゆるい明滅） ─── */
+.skeleton {
+  background: var(--color-yt-tonal-solid);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes skeleton-pulse {
+  0%, 100% { background-color: var(--color-yt-tonal-solid); }
+  50% { background-color: var(--color-yt-tonal-solid-hover); }
+}
+
+/* ─── 2行クランプ ─── */
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.line-clamp-1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== /foundation: base & primitives ===== */
+
+/* ===== area:shell ===== */
+/* ─── 枠のレイアウト変数（DESIGN_SPEC §3.6）。<html data-guide="expanded|mini|none"> と data-bottom-nav は Layout が付ける ─── */
+html[data-guide="expanded"] {
+  --guide-offset: 240px;
+}
+
+html[data-guide="mini"] {
+  --guide-offset: 72px;
+}
+
+html[data-bottom-nav="true"] {
+  --bottom-nav-height: calc(48px + env(safe-area-inset-bottom, 0px));
+}
+
+/* .topnav-action-btn は上部バーの ⋮ と ⚙ に付く目印（e2e が大きさを確かめる）。見た目は IconButton が持つ */
+
+/* ─── 上端の読み込みバー（TopLoadingBar）。150ms より早く終わる移動では出さない ─── */
+.shell-loading-bar {
+  height: 100%;
+  background: var(--color-brand);
+  transform-origin: left center;
+  transition: transform 0.2s ease-out;
+}
+
+.shell-loading-bar-running {
+  opacity: 0;
+  animation:
+    shell-loading-bar-grow 10s cubic-bezier(0.08, 0.6, 0.2, 1) forwards,
+    shell-loading-bar-show 0s linear 150ms forwards;
+}
+
+.shell-loading-bar-done {
+  transform: scaleX(1);
+  animation: shell-loading-bar-fade 0.32s ease-out forwards;
+}
+
+@keyframes shell-loading-bar-grow {
+  from {
+    transform: scaleX(0.04);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+
+@keyframes shell-loading-bar-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shell-loading-bar-fade {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* ===== /area:shell ===== */
+
+/* ===== area:player ===== */
+/* ─── ミニプレイヤー（GlobalPlayer の PiP 表示）: 位置・大きさ・地の色だけ。中身は Tailwind ─── */
+.global-mini-player {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-mini-player, 45);
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  border-radius: 12px;
+  background: var(--color-yt-raised);
+  color: var(--color-yt-text);
+  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 1023px) {
+  .global-mini-player {
+    width: 360px;
+  }
+}
+
+/* 639px 以下: 左右 8px・下部ナビの 8px 上（下部ナビが無い画面では safe-area の 8px 上） */
+@media (max-width: 639px) {
+  .global-mini-player {
+    left: 8px;
+    right: 8px;
+    bottom: calc(max(var(--bottom-nav-height, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
+    width: auto;
+    max-width: none;
+  }
+  /* Keep page controls reachable on short phones; the embed letterboxes its video as needed. */
+  .global-mini-player .global-player-video {
+    max-height: calc(50dvh - 60px);
+  }
+}
+
+/* 639px 以下で高さ 420px 以上: 動画は高さ 200px 以上（YouTube の埋め込みは 200×200 以上。min-height は上の
+   max-height に勝つ。足りない分は動画の上下に帯）。560px 未満かつ 420px 未満（分割画面など）は上の上限のまま:
+   ヘッダー・200px の動画・操作・下部ナビが縦に収まらない */
+@media (max-width: 639px) and (min-height: 420px) {
+  html:not([data-shell="music"]) .global-mini-player .global-player-video {
+    min-height: 200px;
+  }
+}
+
+/* 560px 以上で高さ 420px 未満（横向きのスマホ・低いウィンドウ）: 積むと動画がヘッダーの下に潜るので、
+   動画だけを右下の角に 356×200 で置き、操作はその左に固定した帯にする（ミュージックレイアウトと同じ形）。
+   帯は動画の箱の中の position:fixed なので、箱（.global-mini-player）に transform・filter・backdrop-filter・
+   contain・container-type・will-change を付けてはいけない（付けると帯が箱の overflow:hidden に閉じ込められる）。
+   639px 以下は下部ナビも動画の左で終わり、アイコンだけにする */
+@media (min-width: 560px) and (max-height: 419.98px) {
+  html:not([data-shell="music"]) .global-mini-player {
+    left: auto;
+    right: 8px;
+    width: 356px;
+    max-width: calc(100vw - 16px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  html:not([data-shell="music"]) .global-mini-player .global-player-video {
+    height: min(200px, calc(100dvh - var(--header-height) - var(--selection-bar-height, 0px) - env(safe-area-inset-bottom, 0px) - 10px));
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  /* The strip: from the guide to the video's 8px gap, above the bottom navigation (with none, above the
+     safe area like the video). A container, so the song label steps aside when it is narrow
+     (MiniPlayerControls). */
+  html:not([data-shell="music"]) .global-mini-player .mini-player-controls {
+    position: fixed;
+    left: calc(var(--guide-offset, 0px) + 8px);
+    right: 372px;
+    bottom: calc(max(var(--bottom-nav-height, 0px), env(safe-area-inset-bottom, 0px)) + 8px);
+    container-type: inline-size;
+    border-radius: 12px;
+    background: var(--color-yt-raised);
+    box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5);
+  }
+  /* A narrow strip leaves the song label to screen readers, so its keyboard focus ring goes around the
+     strip (always here, so there is one ring whether the label shows or not). */
+  html:not([data-shell="music"]) .global-mini-player .mini-player-controls [data-testid="mini-player-swipe-origin"] {
+    outline: none;
+  }
+  html:not([data-shell="music"]) .global-mini-player .mini-player-controls:has([data-testid="mini-player-swipe-origin"]:focus-visible) {
+    outline: 2px solid var(--color-yt-focus);
+    outline-offset: 2px;
+  }
+  html:not([data-shell="music"]):has(.global-mini-player) .app-bottom-nav {
+    right: 372px;
+  }
+  /* The 5 cells of the shortened nav are 37-53px wide: icons only (the link names stay for screen
+     readers; the ≡ button has its own aria-label). */
+  html:not([data-shell="music"]):has(.global-mini-player) .app-bottom-nav li span:not([aria-hidden]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html:not([data-shell="music"]):has(.global-mini-player) .app-bottom-nav li span[aria-hidden] {
+    display: none;
+  }
+}
+
+/* 1024px 以上の角配置: トーストは左下（ToastHost）で、そこは帯の上なので、帯（2行 52px + 3rem。
+   MiniPlayerControls の h-[52px] と h-12。変えたら合わせる）の 16px 上に出す
+   （1023px 以下は中央で、--floating-player-clearance により動画の上） */
+@media (min-width: 1024px) and (max-height: 419.98px) {
+  html:not([data-shell="music"]):has(.global-mini-player) [data-testid="toast-host"] {
+    bottom: calc(max(var(--bottom-nav-height, 0px), env(safe-area-inset-bottom, 0px)) + 8px + 52px + 3rem + 16px);
+  }
+}
+
+.global-mini-player button {
+  touch-action: manipulation;
+}
+
+/* 曲名の部分がスワイプの起点（横で次・前、上で再生ページ。縦のスクロールは妨げない） */
+.mini-player-controls {
+  touch-action: pan-y;
+  user-select: none;
+}
+/* ===== /area:player ===== */
+
+/* ===== area:playlists ===== */
+/* Text inputs, textareas and selects in the playlist dialogs (page bottom spacing comes from <main>).
+   In the components layer so utilities such as min-h-24 on a textarea still apply. */
+@layer components {
+  .playlist-field {
+    min-height: 40px;
+    min-width: 0;
+    border: 1px solid var(--color-yt-field-border);
+    border-radius: 8px;
+    background: var(--color-yt-field);
+    color: var(--color-yt-text);
+    padding: 9px 12px;
+    font-size: 14px;
+    line-height: 20px;
+    outline: none;
+    transition: border-color 150ms ease;
+  }
+
+  .playlist-field::placeholder {
+    color: var(--color-yt-text-secondary);
+  }
+
+  .playlist-field:focus,
+  .playlist-field:focus-visible {
+    border-color: var(--color-yt-focus);
+  }
+
+  .playlist-field:disabled {
+    color: var(--color-yt-text-disabled);
+    cursor: default;
+  }
+
+  /* The same ▾ as the other selects (詳細検索・設定): no native arrow, a 20px chevron 8px from the right. */
+  select.playlist-field {
+    cursor: pointer;
+    appearance: none;
+    padding-right: 36px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23aaaaaa'%3E%3Cpath d='M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 20px 20px;
+  }
+
+  select.playlist-field:disabled {
+    cursor: default;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23717171'%3E%3Cpath d='M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z'/%3E%3C/svg%3E");
+  }
+
+  @media (max-width: 639px) {
+    /* 16px keeps iOS from zooming into the field. */
+    .playlist-field {
+      font-size: 16px;
+    }
+  }
+}
+/* ===== /area:playlists ===== */
+
+/* ===== area:watch ===== */
+/* 再生ページ・キュー・星評価。見た目はコンポーネントの Tailwind クラスで持ち、ここはタップ領域の最小値だけ */
+.rating-star-button,
+.queue-drawer button {
+  touch-action: manipulation;
+}
+
+@media (max-width: 640px) {
+  /* 星評価はどこでも（再生ページ・⋮ のボトムシート・曲の詳細）同じ 40×40 のタップ領域 */
+  .rating-star-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .queue-drawer {
+    width: 100vw !important;
+    max-width: 100vw !important;
+  }
+
+  .queue-drawer > div:first-of-type button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+/* ===== /area:watch ===== */
+
+/* ===== area:home ===== */
+/* ─── 詳細検索ダイアログの折りたたみセクション（e2e が .filter-section-* を見る） ─── */
+.filter-section {
+  border-top: 1px solid var(--color-yt-divider);
+}
+
+.filter-section-header {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.5rem 0;
+  cursor: pointer;
+  user-select: none;
+  color: var(--color-yt-text);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  background: transparent;
+  border: none;
+  text-align: left;
+}
+
+.filter-section-title {
+  flex-shrink: 0;
+}
+
+.filter-section-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--color-yt-text-secondary);
+  font-weight: 400;
+}
+
+.filter-section-chevron {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-yt-text-secondary);
+  transition: transform 0.15s ease;
+}
+
+.filter-section-summary + .filter-section-chevron {
+  margin-left: 0;
+}
+
+.filter-section-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.filter-section-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.2s ease;
+}
+
+.filter-section-body[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.filter-section-content {
+  min-height: 0;
+  overflow: hidden;
+  /* Room for the 2px focus ring of the first and last controls, which overflow: hidden would clip. */
+  padding: 0 0.25rem;
+  margin: 0 -0.25rem;
+}
+
+.filter-section-body[data-open="true"] .filter-section-content {
+  padding-top: 0.25rem;
+  padding-bottom: 1rem;
+}
+
+/* .song-card はホームのタイルと検索結果の行の目印（e2e が使う）。箱・浮き上がり・影は付けない */
+/* ===== /area:home ===== */
+
+/* ===== area:library ===== */
+/* library の追加分はここへ */
+/* 星評価のタップ領域は area:watch の .rating-star-button（640px 以下で 40×40）に合わせる */
+/* ===== /area:library ===== */
+
+/* ===== area:discovery ===== */
+/* discovery の追加分はここへ */
+/* ===== /area:discovery ===== */
+
+/* ===== area:settings ===== */
+/* 設定ダイアログ・復元ダイアログの見た目は components/settings の Tailwind と共通部品で付ける。
+   .setting-row は行のフック（e2e が探す）だけで、ここでは見た目を持たせない。 */
+/* ===== /area:settings ===== */
+
+/* ===== area:music ===== */
+/* ミュージックレイアウト（設定 > 見た目 > レイアウト）。既定のレイアウトには一切効かない。
+   レイアウト変数は枠が実際に出ている間だけ付く html[data-shell="music"] で切り替える（保存した選択の
+   html[data-ui-layout] ではない。枠のコードを読めなかった時は既定の見た目のまま）。
+   左のライブラリ・本文・右の再生中パネルを 8px の隙間で並べ、下に再生バー。ページのスクロールは
+   今までどおりウィンドウ（パネルとバーは固定）。動画は再生中パネルの枠に重ねる（.music-docked-player）。
+   YouTube の動画は 200×200 以上で、上に何も重ねない。収まらない画面の例外は各ブロックの注記のとおり:
+   高さ 420px 未満の小さい画面（幅 560px 未満は 306px 未満、角の配置は 256px 未満。選択バーなどが出ていると
+   もっと上から）では動画が重ならずに残る高さに縮み、再生ページはサーバーの帯と選択バーが両方出ている時の
+   高さ 420〜448px だけ再生バーが動画の下端に重なる。ドロワーの overlay は開いている間、動画も暗くする。 */
+html[data-shell="music"] {
+  --music-gap: 8px;
+  --music-shell-bg: #000000;
+  --music-library-width: 72px;
+  --music-panel-width: clamp(340px, 24vw, 420px);
+  --music-panel-head: 48px;
+  --music-bar-height: 72px;
+  --music-mini-bar-height: 56px;
+  --guide-offset: calc(var(--music-library-width) + var(--music-gap) * 2);
+  --music-panel-offset: var(--music-gap);
+  /* The bar pads the home indicator (iPad, iPhone held sideways); everything above it follows. */
+  --bottom-nav-height: calc(var(--music-bar-height) + env(safe-area-inset-bottom, 0px));
+}
+html[data-shell="music"][data-music-library="full"] { --music-library-width: 280px; }
+html[data-shell="music"][data-music-panel="open"] {
+  --music-panel-offset: calc(var(--music-panel-width) + var(--music-gap) * 2);
+}
+/* 再生ページのスマホと高さ 420px 未満: 下に何も固定しない（バーは動画の下端に重なるので出さない。MusicDock） */
+html[data-shell="music"][data-music-bottom="none"] { --bottom-nav-height: 0px; }
+/* 上部バーの下のサーバーの帯（BackendStatusNotice、640px 未満は 36px）。再生ページの動画枠の高さから引く */
+html[data-shell="music"]:has([data-testid="backend-status-notice"]) { --music-status-notice-height: 2.5rem; }
+/* 音楽アプリ風の見た目（2026-11-09）: 灰色の文字、カードの hover の地、作品画像の影、検索欄の pill、
+   「次に再生」のカード。位置と大きさ（下の各ブロックの契約）は変えない */
+html[data-shell="music"] {
+  --music-hover: rgb(255 255 255 / 0.07);
+  --music-card: #1f1f1f;
+  --music-search: #1f1f1f;
+  --music-search-hover: #2a2a2a;
+  --music-art-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+html[data-shell="music"]:not([data-theme="light"]) {
+  --color-yt-bg: #121212;
+  --color-yt-raised: #1f1f1f;
+  --color-yt-menu: #282828;
+  --color-yt-text-secondary: #b3b3b3;
+  --hero-gradient: linear-gradient(to bottom, rgb(18 18 18 / 0.2), rgb(18 18 18 / 0.7) 55%, #121212);
+}
+html[data-shell="music"][data-theme="light"] {
+  --music-shell-bg: #e9e9e9;
+  --music-hover: rgb(0 0 0 / 0.05);
+  --music-card: #f2f2f2;
+  --music-search: #ffffff;
+  --music-search-hover: #f6f6f6;
+  --music-art-shadow: 0 4px 12px rgb(0 0 0 / 0.16);
+}
+html[data-shell="music"],
+html[data-shell="music"] body { background: var(--music-shell-bg); }
+
+.music-frame { background: var(--music-shell-bg); }
+.music-frame > header { background: var(--music-shell-bg); }
+/* 本文はライブラリとパネルの間の 1 枚の面。sticky の地（bg-yt-bg）と同じ色 */
+.music-main {
+  border-radius: 8px 8px 0 0;
+  background: var(--color-yt-bg);
+}
+
+/* 上部バーの検索欄: 角の丸い 1 本の pill（入力と検索ボタンを同じ地に）。フォーカス中は白い輪 */
+@media (min-width: 640px) {
+  html[data-shell="music"] header form[role="search"] > div:first-child {
+    height: 48px;
+    border: 0;
+    border-radius: 9999px 0 0 9999px;
+    padding-left: 20px;
+    background: var(--music-search);
+  }
+  html[data-shell="music"] header form[role="search"] button[type="submit"] {
+    height: 48px;
+    width: 56px;
+    border: 0;
+    border-radius: 0 9999px 9999px 0;
+    background: var(--music-search);
+    color: var(--color-yt-text-secondary);
+  }
+  html[data-shell="music"] header form[role="search"]:hover > div:first-child,
+  html[data-shell="music"] header form[role="search"]:hover button[type="submit"] {
+    background: var(--music-search-hover);
+  }
+  html[data-shell="music"] header form[role="search"]:hover button[type="submit"] { color: var(--color-yt-text); }
+  html[data-shell="music"] header form[role="search"]:focus-within {
+    border-radius: 9999px;
+    outline: 2px solid var(--color-yt-text);
+    outline-offset: 0;
+  }
+}
+/* 検索欄の左の丸いホームボタン（TopNav） */
+.music-home-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: var(--music-search);
+  color: var(--color-yt-text-secondary);
+  transition: transform 150ms, color 150ms, background-color 150ms;
+}
+.music-home-button:hover { transform: scale(1.04); color: var(--color-yt-text); background: var(--music-search-hover); }
+.music-home-button[aria-current="page"] { color: var(--color-yt-text); }
+@media (prefers-reduced-motion: reduce) { .music-home-button:hover { transform: none; } }
+
+/* 再生バー・ミニバーの進捗線: 再生済みは白、指すと（フォーカスでも）ブランド色。つまみは白 */
+:is(.music-player-bar, .music-mini-bar) [role="slider"] .bg-brand:not(.rounded-full) { background-color: var(--color-yt-text); }
+:is(.music-player-bar, .music-mini-bar) [role="slider"]:is(:hover, :focus-visible) .bg-brand:not(.rounded-full) { background-color: var(--color-brand); }
+:is(.music-player-bar, .music-mini-bar) [role="slider"] .rounded-full.bg-brand { background-color: var(--color-yt-text); }
+
+/* 左のライブラリと右の再生中パネル（ヘッダーの下からバーの上まで） */
+.music-side-panel {
+  position: fixed;
+  top: var(--header-height);
+  bottom: var(--bottom-nav-height);
+  z-index: var(--z-guide, 40);
+  display: flex;
+  flex-direction: column;
+  /* clip (not hidden): focus can never scroll the column and move the video slot off the fixed video */
+  overflow: clip;
+  border-radius: 8px;
+  background: var(--color-yt-bg);
+}
+/* Without the bar (the song page of a short window) the library ends the gap above the window's bottom
+   edge and the home indicator */
+html[data-shell="music"][data-music-bottom="none"] .music-side-panel {
+  bottom: calc(var(--music-gap) + env(safe-area-inset-bottom, 0px));
+}
+.music-library { left: var(--music-gap); width: var(--music-library-width); }
+.music-now-playing { right: var(--music-gap); width: var(--music-panel-width); }
+/* パネルの動画枠と同じ位置・大きさ（パネルの見出しの下、左右 12px の余白の内側） */
+.music-video-slot {
+  position: relative;
+  flex: none;
+  /* The width is the panel's: a min-height with aspect-ratio would otherwise widen the box. */
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #000;
+}
+.music-docked-player {
+  position: fixed;
+  top: calc(var(--header-height) + var(--music-panel-head));
+  right: calc(var(--music-gap) + 12px);
+  width: calc(var(--music-panel-width) - 24px);
+  z-index: var(--z-mini-player, 45);
+  border-radius: 8px;
+  background: #000;
+}
+.music-docked-player .global-player-video { min-height: 200px; }
+
+/* The panel's frame must end above the transport bar, even in a short desktop window. */
+@media (min-width: 1024px) {
+  .music-video-slot,
+  .music-docked-player .global-player-video {
+    min-height: min(200px, max(0px, calc(100dvh - var(--header-height) - var(--music-panel-head) - var(--bottom-nav-height) - 8px)));
+    max-height: max(0px, calc(100dvh - var(--header-height) - var(--music-panel-head) - var(--bottom-nav-height) - 8px));
+  }
+}
+
+/* 下の再生バー（操作は 72px の中。その下はホームインジケーターの余白） */
+.music-player-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: var(--z-guide, 40);
+  box-sizing: border-box;
+  height: var(--bottom-nav-height);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--music-shell-bg);
+}
+
+/* 再生中パネルを閉じた時と 1024px 未満: 動画だけをバーの上の右下に（操作はバー） */
+html[data-shell="music"] .global-mini-player { bottom: calc(var(--bottom-nav-height) + 16px); }
+html[data-shell="music"] .global-mini-player .global-player-video { min-height: 200px; }
+
+/* 再生ページの動画は上部バー（とサーバーの帯）と下のバーの間に収める（16:9 のまま幅を絞って中央に。
+   高さ 200px 以上）。枠（VideoPlayer）が小さくなると GlobalPlayer の iframe もその位置・大きさに付いていく。
+   高さ 420px 未満は上部バー・200px の動画・72px のバーが縦に収まらない（352px 未満、選択バーが出ると
+   408px 未満で重なる）ので、バーを出さず（--bottom-nav-height: 0。MusicDock）上部バーと画面の下端の間に
+   収める。サーバーの帯と選択バーが両方出ている時だけは 448px 未満で 200px の下限が勝ち、バーが動画の
+   下端に最大 28px 重なる */
+html[data-shell="music"] [data-testid="watch-video-column"] > :first-child {
+  margin-inline: auto;
+  max-width: max(356px, calc((100dvh - var(--header-height) - var(--selection-bar-height, 0px) - var(--music-status-notice-height, 0px) - var(--bottom-nav-height) - 40px) * 16 / 9));
+}
+
+/* 再生ページの下の行（WatchScrolledControls。バーの無い再生ページで動画が画面外に出た時）は本文の幅:
+   ライブラリ（z-index が上）の右から。選択バーと同じ */
+html[data-shell="music"] [data-testid="watch-scrolled-controls"] {
+  left: var(--guide-offset);
+  right: var(--music-panel-offset);
+}
+
+/* 低いウィンドウ（1024px 以上で高さ 400px 未満）: パネルの見出しを省き、動画をヘッダーのすぐ下に。
+   閉じるのは再生バーの「再生中」 */
+@media (min-width: 1024px) and (max-height: 399.98px) {
+  html[data-shell="music"] { --music-panel-head: 0px; }
+  .music-now-playing > :first-child { display: none; }
+}
+
+
+@media (max-width: 639px) {
+  html[data-shell="music"] {
+    --guide-offset: 0px;
+    --music-panel-offset: 0px;
+    /* BottomNav: a 48px row under its 1px top border */
+    --music-bottom-nav: 49px;
+    --bottom-nav-height: calc(var(--music-bottom-nav) + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-shell="music"][data-music-bar="true"] {
+    --bottom-nav-height: calc(var(--music-bottom-nav) + var(--music-mini-bar-height) + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-shell="music"]:has([data-testid="backend-status-notice"]) { --music-status-notice-height: 2.25rem; }
+  .music-main { border-radius: 0; }
+  .music-player-bar { display: none; }
+  /* 動画はミニバーのすぐ上。幅いっぱいで高さ 200px 以上（足りない分は動画の上下に帯）。240px までで、
+     選択バー（z-index が動画より上）の下に潜る高さにはしない（400×420 では 216px だと 13px 潜っていた）。
+     上に固定の帯（曲調マップの選択、--bottom-bar-clearance）がある時はその分も空ける（639×420 では帯の
+     ボタンが動画の下になっていた） */
+  html[data-shell="music"] .global-mini-player {
+    bottom: calc(var(--bottom-nav-height) + 8px);
+  }
+  html[data-shell="music"] .global-mini-player .global-player-video {
+    min-height: 200px;
+    max-height: min(240px, calc(100dvh - var(--header-height) - var(--selection-bar-height, 0px) - var(--bottom-nav-height) - var(--bottom-bar-clearance, 0px) - 16px));
+  }
+  .music-mini-bar {
+    position: fixed;
+    inset-inline: 0;
+    bottom: calc(var(--music-bottom-nav) + env(safe-area-inset-bottom, 0px));
+    z-index: var(--z-header, 50);
+    height: var(--music-mini-bar-height);
+    touch-action: pan-y;
+    user-select: none;
+  }
+}
+@media (min-width: 640px) {
+  .music-mini-bar { display: none; }
+}
+/* 横向きのスマホなど幅 560px 以上で高さ 420px 未満: バーの上に積むと動画がヘッダーの下に潜るので、
+   右下の角に 356×200 で置き、下のバーとナビはその左で終わらせる（標準の area:player と同じ区切り）。
+   560px 未満は動画の左にバーの幅が残らないので、次のブロックでミニバーの上に置く */
+@media (min-width: 560px) and (max-height: 419.98px) {
+  html[data-shell="music"] .global-mini-player {
+    left: auto;
+    right: 8px;
+    width: 356px;
+    max-width: calc(100vw - 16px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  /* 高さ 200px。上部バー（と選択バー。z-index が動画より上）の下に潜る高さ（256px 未満、選択中は 312px 未満。
+     640px 以上は上部バーが 56px なので 264px／320px 未満）だけ、その下に残る高さにする（568×300 の選択中は
+     選択バーが動画の上端に 12px、667×240 は上部バーが 24px 重なっていた） */
+  html[data-shell="music"] .global-mini-player .global-player-video {
+    aspect-ratio: auto;
+    height: min(200px, calc(100dvh - var(--header-height) - var(--selection-bar-height, 0px) - env(safe-area-inset-bottom, 0px) - 8px));
+    min-height: 0;
+    max-height: none;
+  }
+  html[data-shell="music"]:has(.global-mini-player) :is(.music-player-bar, .music-mini-bar, .music-bottom-nav) {
+    right: 372px;
+  }
+  /* The 5 cells of the shortened nav are about 39px wide: icons only (the link names stay for screen
+     readers; the ≡ button has its own aria-label). */
+  html[data-shell="music"]:has(.global-mini-player) .music-bottom-nav li span:not([aria-hidden]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-bottom-nav li span[aria-hidden] { display: none; }
+}
+/* 上部バーの ≡ はスマホでは再生ページのほか、次のブロックで下部ナビが退く間だけ（TopNav が出し、ここで見せる） */
+.music-nav-menu { display: none; }
+/* 幅 560px 未満で高さ 420px 未満（分割画面・小さいウィンドウ）: 角の動画の左にはバーの幅が残らない
+   （320×360 ではミニバーの ▶ ⏭ ✕ が動画の上に描かれ、下部ナビの 5 つは幅 8px で重なっていた）。曲がある間は
+   （復元した一時停止中のキューでも）下部ナビを出さず上部バーの ≡（ドロワー）に任せ、全幅のミニバーを一番下に、
+   動画（356×200、狭ければ幅いっぱい）をその上に置く。曲が読み込まれた時点で切り替えるので、▶ で動画が
+   出てもミニバーは動かない。上部バー 48 + 動画 200 + 隙間 + ミニバー 56 が収まらない高さ（306px 未満、
+   選択バーの表示中は 362px 未満、曲調マップの選択の帯が出ている時は 354px 未満）だけ、動画はその間に
+   残る高さにする */
+@media (max-width: 559.98px) and (max-height: 419.98px) {
+  /* 動画の上端の下限: 上部バーと選択バーの下。曲調マップの選択の帯（72px、--bottom-bar-clearance は隙間込みの
+     80px。ここでは上部バーの直下）が出ている時は、その下の 24px（ボタンの中心より 12px 下）までしか重ねない
+     （320×340 では帯のボタンが動画の下になり、タップできなかった） */
+  html[data-shell="music"] {
+    --music-card-top: calc(var(--header-height) + var(--selection-bar-height, 0px) + max(0px, var(--bottom-bar-clearance, 0px) - 32px));
+  }
+  html[data-shell="music"][data-music-bar="true"] {
+    --bottom-nav-height: calc(var(--music-mini-bar-height) + env(safe-area-inset-bottom, 0px));
+  }
+  html[data-shell="music"][data-music-bar="true"] .music-bottom-nav { display: none; }
+  html[data-shell="music"][data-music-bar="true"] .music-mini-bar {
+    bottom: 0;
+    height: var(--bottom-nav-height);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html[data-shell="music"][data-music-bar="true"] .music-nav-menu { display: inline-flex; }
+  /* ミニバーの 8px 上（足りなければ 2px 上まで。上端の進捗線が 1px はみ出す）で、--music-card-top の下 */
+  html[data-shell="music"] .global-mini-player {
+    left: auto;
+    right: 8px;
+    width: 356px;
+    max-width: calc(100vw - 16px);
+    bottom: calc(var(--bottom-nav-height) + clamp(2px, 100dvh - var(--music-card-top) - var(--bottom-nav-height) - 200px, 8px));
+  }
+  html[data-shell="music"] .global-mini-player .global-player-video {
+    aspect-ratio: auto;
+    height: min(200px, calc(100dvh - var(--music-card-top) - var(--bottom-nav-height) - 2px));
+    min-height: 0;
+    max-height: none;
+  }
+}
+/* トーストは画面の上端から出さない（ToastHost の bottom に上限を付けた式）: 上の幅 560px 未満の低い画面
+   では動画が上部バーのすぐ下まで来て、その 16px 上（--floating-player-clearance）が画面の外になる
+   （曲調マップの選択の帯が出ているとさらに上）。そこでは上部バーに重ねる（動画には重ねない）。上限は 1 行
+   （48px）の分で、2 行のトースト（68px）は動画の上に入りきらない高さ（幅 560px 未満で 348px 未満）では
+   上端が画面の外に出る（動画に重ねるよりはそちら） */
+@media (max-width: 1023.98px) {
+  html[data-shell="music"] [data-testid="toast-host"] {
+    bottom: min(calc(var(--floating-player-clearance, 0px) + var(--bottom-nav-height, 0px) + var(--bottom-bar-clearance, 0px) + 8px), calc(100dvh - env(safe-area-inset-top, 0px) - 48px));
+  }
+}
+/* Next to the corner video the bar (368px at 740 wide) cannot hold its three columns, and the overflow
+   would be drawn under the video, where taps reach the embed. It keeps the song, 前 / 再生 / 次 with the
+   line, and キュー / ミュート / ⋮ (with プレイヤーを閉じる) in one row where only the title shrinks. That
+   row leaves no title at all at 640px (a 268px bar), so below 800px the next block makes two rows. From
+   1280px the whole bar fits. Unlayered, so these beat the bar's grid utilities. */
+@media (max-height: 419.98px) and (max-width: 1279.98px) {
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px;
+    /* The video's 8px margin is the gap on the right */
+    padding-right: 0;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar [data-bar-optional] { display: none; }
+}
+/* Below 800px: 前 / 再生 / 次 and the line on the left across both rows, the title over キュー / ミュート /
+   ⋮ on the right (128px of title at 640 wide instead of none). The artist line goes, with the sleep
+   timer's 残り in it: a third line would overflow the 72px bar (⋮ > スリープタイマー still shows the time
+   left). The title is 24px tall and 6px above the buttons (24 + 6 + 40 of the 72px): a low tap on it
+   misses キュー / ミュート / ⋮, and the queue count (2px over キュー) stays off its focus ring (4px under
+   it). A closed player keeps the three columns; the song page shows no bar under 420px tall. */
+@media (max-height: 419.98px) and (max-width: 799.98px) {
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    row-gap: 6px;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar > [data-bar-song] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar > [data-bar-transport] {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar > [data-bar-extras] {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar > [data-bar-song] a:not([aria-hidden]) {
+    line-height: 24px;
+  }
+  html[data-shell="music"]:has(.global-mini-player) .music-player-bar [data-bar-artist] { display: none; }
+}
+/* ===== /area:music ===== */

@@ -1,0 +1,6 @@
+# Lint tools for CI. Installed with --require-hashes and --only-binary; the
+# hashes are the Linux x86_64 wheels on PyPI.
+ruff==0.17.7 \
+    --hash=sha256:2efb76d650e55ea77211887e8ebfad1ba419e289fe17ec2db543bdc07553489f
+shellcheck-py==0.11.0.1 \
+    --hash=sha256:1b274df81de5b000ff78db433e7328b87e52e3c38481c60f8e488c3095beef05

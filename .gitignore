@@ -1,0 +1,73 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies
+node_modules
+node-compile-cache/
+.pnp
+.pnp.js
+
+# Build
+dist
+dist-ssr
+build
+*.local
+__pycache__/
+*.py[cod]
+.deploy-state/
+scripts/.rolling-deployment-test-*/
+scripts/.quick-tunnel-sync-test-*/
+scripts/.cloudflare-release-test-*/
+.cloudflare-release/
+.cloudflare-functions-build*/
+cloudflare-pages-release.tar
+.trivy-cache/
+.trivy-tool/
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+!diva-player.sln
+*.sw?
+Thumbs.db
+
+# Environment
+.env*
+!.env.example
+!**/.env.example
+.dev.vars
+.wrangler/
+wrangler.toml
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+
+# Local-only work: private notes and scratch files must never reach this public repo
+docs/
+.worktrees/
+.quota-pipeline-docs/
+.codex-*
+tmp-sbc-*.sh
+.npm-cache/
+.claude/
+AGENTS.md
+.agents/
+
+# Test coverage reports
+coverage/

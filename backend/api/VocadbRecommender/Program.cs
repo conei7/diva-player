@@ -1,0 +1,896 @@
+using VocadbRecommender.Services;
+using VocadbRecommender;
+using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    // The largest valid request is the 50,000-ID knowledge map payload and is
+    // comfortably below this boundary. Reject oversized bodies before JSON
+    // deserialization can consume the SBC's constrained memory.
+    options.Limits.MaxRequestBodySize = 1 * 1024 * 1024;
+    options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(15);
+});
+
+// --- 設定 ---
+builder.Services.AddDivaApiServices(builder.Configuration);
+var apiBulkheadOptions = ApiBulkheadOptions.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(apiBulkheadOptions);
+builder.Services.AddSingleton(serviceProvider => new ApiDatabaseConnectionBudget(
+    serviceProvider.GetRequiredService<ApiBulkheadOptions>()));
+
+// --- サービス登録 ---
+
+var pagesProxyKey = builder.Configuration["Recommender:PagesProxyKey"]?.Trim() ?? string.Empty;
+
+// appsettings.json lists the origins: the public site and local development.
+// The SBC's LAN Web calls the API on its own origin, so it needs no entry.
+var allowedOrigins = builder.Configuration
+    .GetSection("Recommender:AllowedOrigins")
+    .Get<string[]>()
+    ?? throw new InvalidOperationException("Recommender:AllowedOrigins is not configured");
+const int healthPermitLimit = 60;
+
+// --- CORS: 公開Webとローカル開発だけを許可 ---
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+        policy
+            .WithOrigins(allowedOrigins)
+            .WithMethods("GET", "POST", "OPTIONS")
+            .WithHeaders("Accept", "Content-Type", "Cache-Control")
+            .WithExposedHeaders(
+                "Server-Timing",
+                "X-Diva-Search-Cache",
+                "Retry-After",
+                "X-Diva-Rate-Limit",
+                "X-Diva-Bulkhead"));
+});
+
+// 推薦・検索APIは高コストなDB/Qdrant処理を含むため、クライアントIP単位で抑制する。
+// Pages proxyは信頼できるCloudflareヘッダーからX-Diva-Client-Keyを付与し、
+// 直接SBCへ到達した場合は接続元アドレスへフォールバックする。
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, _) =>
+    {
+        var path = context.HttpContext.Request.Path;
+        var isHealth = path.Equals("/api/health", StringComparison.OrdinalIgnoreCase);
+        var isExternalViews = path.Equals("/api/songs/views", StringComparison.OrdinalIgnoreCase);
+        var isPlaylistImport = path.StartsWithSegments("/api/youtube/playlists")
+            || path.StartsWithSegments("/api/nico/playlists");
+        context.HttpContext.Response.Headers.RetryAfter = "60";
+        context.HttpContext.Response.Headers["X-Diva-Rate-Limit"] = isExternalViews
+            ? "views;600/min"
+            : isHealth ? $"health;{healthPermitLimit}/min"
+            : isPlaylistImport ? "playlist;20/min" : "default;120/min";
+        var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("DivaRateLimit");
+        logger.LogWarning(
+            "rate_limit_rejected path={Path} scope={Scope} traceId={TraceId}",
+            path.Value,
+            isExternalViews ? "views" : isHealth ? "health" : isPlaylistImport ? "playlist" : "default",
+            context.HttpContext.TraceIdentifier);
+        return ValueTask.CompletedTask;
+    };
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+    {
+        var isHealth = httpContext.Request.Path.Equals("/api/health", StringComparison.OrdinalIgnoreCase);
+        var isExternalViews = httpContext.Request.Path.Equals(
+            "/api/songs/views",
+            StringComparison.OrdinalIgnoreCase);
+        var isPlaylistImport = httpContext.Request.Path.StartsWithSegments("/api/youtube/playlists")
+            || httpContext.Request.Path.StartsWithSegments("/api/nico/playlists");
+        var scope = isHealth ? "health" : isExternalViews ? "views" : isPlaylistImport ? "playlist" : "default";
+
+        var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var cloudflareIp = httpContext.Request.Headers["CF-Connecting-IP"].ToString();
+        var suppliedClientKey = httpContext.Request.Headers["X-Diva-Client-Key"].ToString();
+        var suppliedProxyKey = httpContext.Request.Headers["X-Diva-Pages-Proxy-Key"].ToString();
+        var proxyMarker = httpContext.Request.Headers["X-Diva-Pages-Proxy"].ToString();
+        var suppliedGatewayKey = httpContext.Request.Headers["X-Diva-Gateway-Proxy-Key"].ToString();
+        var gatewayMarker = httpContext.Request.Headers["X-Diva-Gateway-Proxy"].ToString();
+        var forwardedClientIp = httpContext.Request.Headers["X-Forwarded-For"].ToString()
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault() ?? string.Empty;
+        // Only a Pages Function that knows the deployment secret may select the
+        // Cloudflare client identity. Without the secret, fall back to the
+        // transport peer so direct callers cannot spoof arbitrary partitions.
+        var validProxyKey = !string.IsNullOrEmpty(pagesProxyKey)
+            && FixedTimeEquals(suppliedProxyKey, pagesProxyKey);
+        var isTrustedPagesProxy = proxyMarker == "1"
+            && !string.IsNullOrWhiteSpace(cloudflareIp)
+            && suppliedClientKey == cloudflareIp
+            && validProxyKey;
+        // HAProxy owns the public/LAN API port and overwrites both this marker
+        // and X-Forwarded-For. The shared secret prevents another container or
+        // direct caller from selecting arbitrary rate-limit partitions.
+        var isTrustedGatewayProxy = gatewayMarker == "1"
+            && !string.IsNullOrWhiteSpace(forwardedClientIp)
+            && !string.IsNullOrEmpty(pagesProxyKey)
+            && FixedTimeEquals(suppliedGatewayKey, pagesProxyKey);
+        var clientKey = isTrustedPagesProxy
+            ? cloudflareIp
+            : isTrustedGatewayProxy ? forwardedClientIp : remoteIp;
+        var partitionKey = $"{scope}:{clientKey}";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            // External view counts are a cheap batch lookup and are loaded by
+            // several independent UI sections. Keep them from exhausting the
+            // recommendation/search budget while retaining abuse protection.
+            PermitLimit = isHealth ? healthPermitLimit : isExternalViews ? 600 : isPlaylistImport ? 20 : 120,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true,
+        });
+    });
+});
+
+static bool FixedTimeEquals(string left, string right)
+{
+    if (left.Length != right.Length) return false;
+    return CryptographicOperations.FixedTimeEquals(
+        Encoding.UTF8.GetBytes(left),
+        Encoding.UTF8.GetBytes(right));
+}
+
+var app = builder.Build();
+app.UseMiddleware<PublicIngressSecurityMiddleware>(pagesProxyKey);
+app.UseResponseCompression();
+app.UseCors("AllowFrontend");
+app.UseRateLimiter();
+app.UseMiddleware<ApiBulkheadMiddleware>();
+app.UseMiddleware<RecommendationPublicationMiddleware>();
+
+const int maxSearchStart = 100_000;
+const int maxSearchResults = 200;
+const int maxSearchQueryLength = 200;
+const int maxSearchArtistIds = 100;
+const int maxSearchArtistGroups = 20;
+
+app.MapHealthEndpoints();
+app.MapExhibitionEndpoints();
+app.MapSongReadEndpoints();
+app.MapHomeFeedEndpoints();
+app.MapKnowledgeMapEndpoints();
+app.MapSoundMapEndpoints();
+
+app.MapPlaylistImportEndpoints();
+
+app.MapGet("/api/recommend", async (
+    int songId,
+    int count,
+    int? offset,
+    double sessionProgress,
+    RecommendService svc,
+    DbService db,
+    RecommendationResultCache results,
+    HttpContext httpContext,
+    bool? cards,
+    CancellationToken cancellationToken) =>
+{
+    if (count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+
+    // offset をサポート: 十分な候補を取得して offset 分スキップ
+    if (offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+    if (!double.IsFinite(sessionProgress) || sessionProgress is < 0 or > 1)
+        return Results.BadRequest("sessionProgress must be between 0 and 1");
+
+    int take = count;
+    int skip = offset ?? 0;
+    if (skip >= RecommendationWindow.MaxItems)
+        return Results.Ok(new RecommendResponse([], null));
+
+    var timing = Stopwatch.StartNew();
+    var (result, hit) = await RecommendationWindow.GetAsync(
+        svc, db, results, songId, sessionProgress, cancellationToken);
+    ServerTiming.Append(httpContext, "recommend", timing.Elapsed, hit ? "hit" : "miss");
+    EdgeCache.MarkPublic(httpContext);
+
+    // offset 適用 (MMR is greedy, so every window is a prefix slice of the full ranking)
+    var pagedItems = result.Items.Skip(skip).Take(take).ToList();
+    if (cards == true)
+    {
+        timing.Restart();
+        var compactCards = await BuildCompactSongCardsAsync(
+            db,
+            results,
+            pagedItems.Select(item => item.SongId),
+            cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
+        return Results.Ok(new { items = pagedItems, cards = compactCards, error = result.Error });
+    }
+    return Results.Ok(new RecommendResponse(pagedItems, result.Error));
+});
+
+
+// GET /api/recommend/producer?songId={id}&count={n}&offset={0}
+// 同一プロデューサーの楽曲をDBから取得
+app.MapGet("/api/recommend/producer", async (
+    int songId,
+    int count,
+    int? offset,
+    DbService db,
+    RecommendationResultCache results,
+    bool? cards,
+    CancellationToken cancellationToken) =>
+{
+    if (count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+    if (offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+
+    int skip = offset ?? 0;
+    var songs = await db.GetSongsByProducerAsync(
+        songId,
+        count + skip,
+        cancellationToken);
+    var paged = songs
+        .Skip(skip)
+        .Take(count)
+        .Select(song => new
+        {
+            songId = song.SongId,
+            name = song.Name,
+            artistString = song.ArtistString,
+        })
+        .ToList();
+
+    if (cards == true)
+    {
+        var compactCards = await BuildCompactSongCardsAsync(
+            db,
+            results,
+            paged.Select(item => item.songId),
+            cancellationToken);
+        return Results.Ok(new { items = paged, cards = compactCards });
+    }
+    return Results.Ok(new { items = paged });
+});
+
+// GET /api/recommend/similar?songId={id}&count={n}&offset={0}
+// Qdrant ハイブリッドベクトルによる純粋な音響類似検索
+app.MapGet("/api/recommend/similar", async (
+    int songId,
+    int count,
+    int? offset,
+    QdrantService qdrant,
+    DbService db,
+    RecommendationResultCache results,
+    HttpContext httpContext,
+    bool? cards,
+    CancellationToken cancellationToken) =>
+{
+    if (count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+    if (offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+
+    int skip = offset ?? 0;
+    var timing = Stopwatch.StartNew();
+    var (similar, hit) = await HybridSimilarity.GetAsync(qdrant, db, results, songId, cancellationToken);
+    ServerTiming.Append(httpContext, "similar", timing.Elapsed, hit ? "hit" : "miss");
+
+    if (similar.Count == 0)
+        return Results.Ok(new { items = Array.Empty<object>() });
+
+    var items = similar.Skip(skip).Take(count).ToList();
+    if (cards == true)
+    {
+        timing.Restart();
+        var compactCards = await BuildCompactSongCardsAsync(
+            db,
+            results,
+            items.Select(item => item.songId),
+            cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
+        return Results.Ok(new { items, cards = compactCards });
+    }
+    return Results.Ok(new { items });
+});
+
+// GET /api/recommend/metadata?songId={id}&count={n}&offset={0}
+// メタデータベクトルのみによる類似検索 (関連曲タブ)
+app.MapGet("/api/recommend/metadata", async (
+    int songId,
+    int count,
+    int? offset,
+    QdrantService qdrant,
+    DbService db,
+    RecommendationResultCache resultCache,
+    HttpContext httpContext,
+    bool? cards,
+    CancellationToken cancellationToken) =>
+{
+    if (count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+
+    if (offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+
+    int skip = offset ?? 0;
+    var timing = Stopwatch.StartNew();
+    var (candidates, hit) = await MetadataRelatedCandidates.GetAsync(
+        qdrant,
+        db,
+        resultCache,
+        songId,
+        cancellationToken);
+    ServerTiming.Append(httpContext, "metadata-candidates", timing.Elapsed, hit ? "hit" : "miss");
+    EdgeCache.MarkPublic(httpContext);
+    if (candidates.Candidates.Length == 0)
+        return Results.Ok(new { items = Array.Empty<object>() });
+
+    // Both reads come from the song cache that gathering the candidates filled.
+    timing.Restart();
+    var seed = await db.GetSongInfoAsync(songId, cancellationToken);
+    if (seed is null)
+        return Results.Ok(new { items = Array.Empty<object>() });
+    var infos = await db.GetSongInfoBatchAsync(
+        candidates.Candidates.Select(candidate => candidate.SongId),
+        cancellationToken);
+    var infoMap = infos.ToDictionary(i => i.Id);
+    var results = candidates.Candidates
+        .Where(candidate => infoMap.ContainsKey(candidate.SongId))
+        .ToList();
+    var versionRelatedIds = candidates.VersionRelatedIds;
+
+    var versionResults = results.Where(result => versionRelatedIds.Contains(result.SongId));
+    var otherResults = results.Where(result => !versionRelatedIds.Contains(result.SongId));
+    var resultLimit = count + skip;
+    var rankedVersions = MetadataRelationshipRanking.RerankRelated(
+        versionResults,
+        seed,
+        infos,
+        Math.Min(versionRelatedIds.Length, resultLimit));
+    var rankedOther = MetadataRelationshipRanking.RerankRelated(
+        otherResults,
+        seed,
+        infos,
+        Math.Max(0, resultLimit - rankedVersions.Count));
+    // Explicit original/version matches lead the list; metadata matches fill only
+    // the remaining slots. Both groups keep a stable order across offset pages.
+    results = rankedVersions.Concat(rankedOther).ToList();
+
+    results = results.Skip(skip).Take(count).ToList();
+
+    var items = results
+        .Where(r => infoMap.ContainsKey(r.SongId))
+        .Select(r => new
+        {
+            songId = r.SongId,
+            name   = infoMap[r.SongId].Name,
+            artist = infoMap[r.SongId].ArtistString,
+            score  = r.Score,
+            producerIds = infoMap[r.SongId].ProducerIds,
+            vocalistIds = infoMap[r.SongId].VocalistIds,
+            youtubeViews = infoMap[r.SongId].YoutubeViews,
+            nicoViews = infoMap[r.SongId].NicoViews,
+            relatedEvidence = GetRelatedEvidence(seed, infoMap[r.SongId]),
+        })
+        .ToList();
+    ServerTiming.Append(httpContext, "metadata-rank", timing.Elapsed);
+
+    if (cards == true)
+    {
+        timing.Restart();
+        var compactCards = await BuildCompactSongCardsAsync(
+            db,
+            resultCache,
+            items.Select(item => item.songId),
+            cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
+        return Results.Ok(new { items, cards = compactCards });
+    }
+    return Results.Ok(new { items });
+});
+
+// GET /api/recommend/audio?songId={id}&count={n}&offset={0}
+// 音響ベクトルのみによる類似検索 (deep dig タブ)
+app.MapGet("/api/recommend/audio", async (
+    int songId,
+    int count,
+    int? offset,
+    QdrantService qdrant,
+    DbService db,
+    RecommendationResultCache results,
+    HttpContext httpContext,
+    bool? cards,
+    CancellationToken cancellationToken) =>
+{
+    if (count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+
+    if (offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+
+    int skip = offset ?? 0;
+    var timing = Stopwatch.StartNew();
+    var (eligible, hit) = await AudioSimilarity.GetAsync(qdrant, db, results, songId, cancellationToken);
+    ServerTiming.Append(httpContext, "audio", timing.Elapsed, hit ? "hit" : "miss");
+    EdgeCache.MarkPublic(httpContext);
+
+    if (eligible.Count == 0)
+        return Results.Ok(new { items = Array.Empty<object>() });
+
+    var items = eligible.Skip(skip).Take(count).ToList();
+    if (cards == true)
+    {
+        timing.Restart();
+        var compactCards = await BuildCompactSongCardsAsync(
+            db,
+            results,
+            items.Select(item => item.songId),
+            cancellationToken);
+        ServerTiming.Append(httpContext, "cards", timing.Elapsed);
+        return Results.Ok(new { items, cards = compactCards });
+    }
+    return Results.Ok(new { items });
+});
+
+app.MapPost("/api/recommend/multi", async (
+    MultiRecommendRequest request,
+    RecommendService svc,
+    DbService db,
+    RecommendationResultCache results,
+    CancellationToken cancellationToken) =>
+{
+    if (request.Seeds is null || request.Seeds.Count is < 1 or > 8)
+        return Results.BadRequest("seeds must contain between 1 and 8 items");
+    if (request.Count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+    if (!double.IsFinite(request.SessionProgress) || request.SessionProgress is < 0 or > 1)
+        return Results.BadRequest("sessionProgress must be between 0 and 1");
+    if (request.Offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+    if (request.ExcludeSongIds?.Count > 500)
+        return Results.BadRequest("excludeSongIds must contain at most 500 items");
+
+    var seeds = request.Seeds
+        .Where(seed => seed.SongId > 0 && double.IsFinite(seed.Weight) && seed.Weight > 0)
+        .Select(seed => new RecommendSeed(seed.SongId, seed.Weight))
+        .ToList();
+    var excluded = request.ExcludeSongIds?.Where(id => id > 0).ToHashSet() ?? [];
+    // Each seed reuses the cached 500-item ranking that /api/recommend serves;
+    // its first N items equal a ranking computed for N. Seeds are not noted
+    // for warming so history seeds do not add background work.
+    var result = await RecommendService.RecommendFromSeedsAsync(
+        seeds,
+        request.Count,
+        async (seedSongId, perSeedCount, token) =>
+        {
+            var (window, _) = await RecommendationWindow.GetAsync(
+                svc, db, results, seedSongId, request.SessionProgress, token, noteSeed: false);
+            return window with { Items = window.Items.Take(perSeedCount).ToList() };
+        },
+        cancellationToken,
+        excluded,
+        request.Offset);
+    return Results.Ok(result);
+});
+
+app.MapPost("/api/recommend/dig", async (
+    DigRecommendRequest request,
+    DigDiscoveryService dig,
+    DbService db,
+    CancellationToken cancellationToken) =>
+{
+    if (request.Seeds is { Count: > 24 })
+        return Results.BadRequest("seeds must contain at most 24 items");
+    if (request.FavoriteProducerIds is { Count: > 20 })
+        return Results.BadRequest("favoriteProducerIds must contain at most 20 items");
+    if (request.Count is < 1 or > 100)
+        return Results.BadRequest("count must be between 1 and 100");
+    if (request.Offset is < 0 or > 10_000)
+        return Results.BadRequest("offset must be between 0 and 10000");
+    if (request.ExcludeSongIds?.Count > 500)
+        return Results.BadRequest("excludeSongIds must contain at most 500 items");
+    if (request.MinYoutubeViews < 0 || request.MinNicoViews < 0)
+        return Results.BadRequest("view thresholds must be non-negative");
+    if (request.ExcludedSongTypes?.Count > 20 || request.VocalistFilters?.Count > 50)
+        return Results.BadRequest("global filters are too large");
+    if (request.VocalistFilters?.Any(filter => filter.Id <= 0) == true)
+        return Results.BadRequest("vocalist ids must be positive");
+    if (request.VocalistMatchMode is not ("Any" or "All" or "Exact"))
+        return Results.BadRequest("unknown vocalist match mode");
+
+    var excluded = request.ExcludeSongIds?.Where(id => id > 0).ToHashSet() ?? [];
+    var validSeeds = (request.Seeds ?? [])
+        .Where(seed => seed.SongId > 0 && double.IsFinite(seed.Weight) && seed.Weight > 0)
+        .GroupBy(seed => seed.SongId)
+        .Select(group => new RecommendSeed(group.Key, Math.Min(1.0, group.Max(seed => seed.Weight))))
+        .ToList();
+    var excludedSongTypes = (request.ExcludedSongTypes ?? [])
+        .Where(SearchVocabulary.SongTypes.Contains)
+        .ToHashSet(StringComparer.Ordinal);
+    var vocalistFilters = request.VocalistFilters ?? [];
+    var vocalistGroups = request.VocalistMatchMode == "Any"
+        ? (vocalistFilters.Count > 0 ? new[] { vocalistFilters.Select(filter => filter.Id).Distinct().ToArray() } : [])
+        : vocalistFilters
+            .GroupBy(filter => string.IsNullOrWhiteSpace(filter.VariantGroup) ? $"id:{filter.Id}" : $"group:{filter.VariantGroup}")
+            .Select(group => group.Select(filter => filter.Id).Distinct().ToArray())
+            .ToArray();
+    var globalFilters = new DigGlobalFilterSettings(
+        request.MinYoutubeViews,
+        request.MinNicoViews,
+        excludedSongTypes,
+        vocalistGroups,
+        request.VocalistMatchMode);
+    // FavoriteProducerIds remains accepted for wire compatibility with older
+    // clients, but Dig deliberately uses no producer/catalog candidate source.
+    var discovery = await dig.DiscoverAsync(
+        validSeeds,
+        excluded,
+        request.GenerationSeed,
+        request.Count,
+        request.Offset,
+        cancellationToken,
+        globalFilters);
+    var orderedIds = discovery.SongIds;
+    var songsById = await db.GetSongsJsonByIdsAsync(orderedIds, cancellationToken);
+    var items = orderedIds
+        .Where(songsById.ContainsKey)
+        .Select(id => JsonSerializer.Deserialize<JsonElement>(songsById[id]))
+        .ToArray();
+    return Results.Ok(new { items, totalCount = discovery.TotalCount });
+});
+
+// GET /api/songs/trending?days=30&start=0&maxResults=24
+app.MapGet("/api/songs/trending", async (
+    int? days,
+    int? start,
+    int? maxResults,
+    string? mode,
+    string? ranking,
+    int? seed,
+    bool? debug,
+    long? minYoutubeViews,
+    long? minNicoViews,
+    string? excludeSongTypes,
+    DbService db,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    if (minYoutubeViews is < 0 || minNicoViews is < 0)
+        return Results.BadRequest(new { error = "view thresholds must be non-negative" });
+    if (start is < 0 or > maxSearchStart)
+        return Results.BadRequest(new { error = "start must be between 0 and 100000" });
+    if (maxResults is < 1 or > 100)
+        return Results.BadRequest(new { error = "maxResults must be between 1 and 100" });
+    if (excludeSongTypes is { Length: > 16_384 })
+        return Results.BadRequest(new { error = "song type filters are too long" });
+
+    var excludedTypes = ParseCsv(excludeSongTypes);
+    if (excludedTypes.Count > 20)
+        return Results.BadRequest(new { error = "song type filters are too large" });
+    if (excludedTypes.Any(type => !SearchVocabulary.SongTypes.Contains(type)))
+        return Results.BadRequest(new { error = "unknown song type" });
+
+    var itemsJson = await db.GetTrendingSongsJsonAsync(
+        days ?? 30,
+        start ?? 0,
+        maxResults ?? 24,
+        mode,
+        ranking,
+        seed ?? 0,
+        debug ?? false,
+        minYoutubeViews,
+        minNicoViews,
+        excludedTypes,
+        cancellationToken: cancellationToken);
+    var json = $$"""
+    {
+      "items": {{itemsJson}},
+      "totalCount": 0
+    }
+    """;
+
+    EdgeCache.MarkPublic(httpContext);
+    return Results.Content(json, "application/json");
+});
+
+// GET /api/songs/search?query=...&artistIds=1,2&anyArtistIds=3,4&artistIdGroups=5,6|7,8&songTypes=Original&sort=YoutubeViews&order=desc&start=0&maxResults=24&voiceSynthOnly=true&discoveryOnly=true
+app.MapGet("/api/songs/search", async (
+    string? query,
+    string? lyricsQuery,
+    string? artistIds,
+    string? anyArtistIds,
+    string? artistIdGroups,
+    string? exactVocalistIds,
+    string? artistRole,
+    string? songTypes,
+    string sort,
+    string order,
+    int? start,
+    int? maxResults,
+    long? publishYearFrom,
+    long? publishYearTo,
+    long? lengthMinSeconds,
+    long? lengthMaxSeconds,
+    string? pvService,
+    string? audioComputed,
+    double? bpmFrom,
+    double? bpmTo,
+    string? instrumentKeys,
+    string? instrumentMatchMode,
+    long? minYoutubeViews,
+    long? minNicoViews,
+    long? maxYoutubeViews,
+    long? maxNicoViews,
+    int? minFavoritedTimes,
+    int? maxFavoritedTimes,
+    string? tagIds,
+    string? tagMatchMode,
+    int? creditArtistId,
+    string? creditArtistRole,
+    int? randomSeed,
+    bool? onlyWithPVs,
+    string? excludeSongTypes,
+    bool? voiceSynthOnly,
+    bool? discoveryOnly,
+    bool? selfCover,
+    bool? chorusOnly,
+    bool? compact,
+    bool? includeTotal,
+    HttpContext http,
+    DbService db,
+    CancellationToken cancellationToken) =>
+{
+    var requestStopwatch = Stopwatch.StartNew();
+    const long maxPublishYear = 5_874_896;
+    const long maxLengthSeconds = int.MaxValue;
+    const int maxFilterStringLength = 16_384;
+    if (query is { Length: > maxSearchQueryLength })
+        return Results.BadRequest(new { error = "query is too long" });
+    if (lyricsQuery is { Length: > maxSearchQueryLength })
+        return Results.BadRequest(new { error = "lyricsQuery is too long" });
+    if (artistIds is { Length: > maxFilterStringLength }
+        || anyArtistIds is { Length: > maxFilterStringLength }
+        || artistIdGroups is { Length: > maxFilterStringLength }
+        || exactVocalistIds is { Length: > maxFilterStringLength }
+        || songTypes is { Length: > maxFilterStringLength }
+        || tagIds is { Length: > maxFilterStringLength }
+        || instrumentKeys is { Length: > maxFilterStringLength }
+        || excludeSongTypes is { Length: > maxFilterStringLength })
+        return Results.BadRequest(new { error = "search filters are too long" });
+    if (start is < 0 or > maxSearchStart)
+        return Results.BadRequest(new { error = "start must be between 0 and 100000" });
+    if (maxResults is < 1 or > maxSearchResults)
+        return Results.BadRequest(new { error = "maxResults must be between 1 and 200" });
+    if (publishYearFrom is < 1 or > maxPublishYear || publishYearTo is < 1 or > maxPublishYear)
+        return Results.BadRequest(new { error = "publish year must be between 1 and 5874896" });
+    if (lengthMinSeconds is < 0 or > maxLengthSeconds || lengthMaxSeconds is < 0 or > maxLengthSeconds)
+        return Results.BadRequest(new { error = "length seconds must be between 0 and 2147483647" });
+    if (publishYearFrom.HasValue && publishYearTo.HasValue && publishYearFrom > publishYearTo)
+        return Results.BadRequest(new { error = "publish year range is invalid" });
+    if (lengthMinSeconds.HasValue && lengthMaxSeconds.HasValue && lengthMinSeconds > lengthMaxSeconds)
+        return Results.BadRequest(new { error = "length range is invalid" });
+    if (bpmFrom.HasValue && !double.IsFinite(bpmFrom.Value)
+        || bpmTo.HasValue && !double.IsFinite(bpmTo.Value)
+        || bpmFrom is < 20 or > 400
+        || bpmTo is < 20 or > 400)
+        return Results.BadRequest(new { error = "BPM must be between 20 and 400" });
+    if (bpmFrom.HasValue && bpmTo.HasValue && bpmFrom > bpmTo)
+        return Results.BadRequest(new { error = "BPM range is invalid" });
+    if (minYoutubeViews is < 0 || minNicoViews is < 0 || maxYoutubeViews is < 0 || maxNicoViews is < 0)
+        return Results.BadRequest(new { error = "view thresholds must be non-negative" });
+    if (minFavoritedTimes is < 0 || maxFavoritedTimes is < 0)
+        return Results.BadRequest(new { error = "favorite thresholds must be non-negative" });
+    if (minYoutubeViews.HasValue && maxYoutubeViews.HasValue && minYoutubeViews > maxYoutubeViews
+        || minNicoViews.HasValue && maxNicoViews.HasValue && minNicoViews > maxNicoViews
+        || minFavoritedTimes.HasValue && maxFavoritedTimes.HasValue && minFavoritedTimes > maxFavoritedTimes)
+        return Results.BadRequest(new { error = "numeric range is invalid" });
+    if (creditArtistId is <= 0)
+        return Results.BadRequest(new { error = "credit artist id must be positive" });
+
+    if (!TryParseIntegerList(artistIds, out var aIds))
+        return Results.BadRequest(new { error = "artistIds must be comma-separated integers" });
+    if (!TryParseIntegerList(anyArtistIds, out var anyAIds))
+        return Results.BadRequest(new { error = "anyArtistIds must be comma-separated integers" });
+    if (!TryParseIntegerGroups(artistIdGroups, out var aIdGroups))
+        return Results.BadRequest(new { error = "artistIdGroups must contain pipe-separated integer lists" });
+    if (!TryParseIntegerList(exactVocalistIds, out var exactVIds))
+        return Results.BadRequest(new { error = "exactVocalistIds must be comma-separated integers" });
+    if (!TryParseIntegerList(tagIds, out var parsedTagIds))
+        return Results.BadRequest(new { error = "tagIds must be comma-separated integers" });
+    if (aIds.Count > maxSearchArtistIds || anyAIds.Count > maxSearchArtistIds || exactVIds.Count > maxSearchArtistIds)
+        return Results.BadRequest(new { error = "artist id filters are too large" });
+    if (aIdGroups.Count > maxSearchArtistGroups || aIdGroups.Any(group => group.Count > maxSearchArtistIds))
+        return Results.BadRequest(new { error = "artist id groups are too large" });
+    if (parsedTagIds.Count > 20 || parsedTagIds.Any(id => id <= 0))
+        return Results.BadRequest(new { error = "tag filters are invalid or too large" });
+    var normalizedTagMatchMode = string.Equals(tagMatchMode, "any", StringComparison.OrdinalIgnoreCase) ? "any" : "all";
+    var parsedInstrumentKeys = ParseCsv(instrumentKeys);
+    if (parsedInstrumentKeys.Count > 12)
+        return Results.BadRequest(new { error = "too many instrument filters" });
+    if (parsedInstrumentKeys.Any(key => !SearchVocabulary.InstrumentKeys.Contains(key)))
+        return Results.BadRequest(new { error = "unknown instrument key" });
+    var normalizedInstrumentMatchMode = string.Equals(instrumentMatchMode, "any", StringComparison.OrdinalIgnoreCase) ? "any" : "all";
+
+    if (!string.IsNullOrWhiteSpace(artistRole) && !SearchVocabulary.ArtistRoles.Contains(artistRole))
+        return Results.BadRequest(new { error = "unknown artist role" });
+    if (!string.IsNullOrWhiteSpace(creditArtistRole) && !SearchVocabulary.ArtistRoles.Contains(creditArtistRole))
+        return Results.BadRequest(new { error = "unknown credit artist role" });
+
+    var sTypes = ParseCsv(songTypes);
+    var excludedTypes = ParseCsv(excludeSongTypes);
+    if (sTypes.Count > 20 || excludedTypes.Count > 20)
+        return Results.BadRequest(new { error = "song type filters are too large" });
+    if (sTypes.Any(type => !SearchVocabulary.SongTypes.Contains(type)) || excludedTypes.Any(type => !SearchVocabulary.SongTypes.Contains(type)))
+        return Results.BadRequest(new { error = "unknown song type" });
+
+    var execution = await db.SearchSongsAsync(
+        query,
+        aIds,
+        anyAIds,
+        aIdGroups,
+        artistRole,
+        sTypes,
+        sort,
+        order ?? "desc",
+        start ?? 0,
+        maxResults ?? 24,
+        (int?)publishYearFrom,
+        (int?)publishYearTo,
+        (int?)lengthMinSeconds,
+        (int?)lengthMaxSeconds,
+        pvService,
+        audioComputed,
+        bpmFrom,
+        bpmTo,
+        parsedInstrumentKeys,
+        normalizedInstrumentMatchMode,
+        minYoutubeViews,
+        minNicoViews,
+        onlyWithPVs ?? false,
+        excludedTypes,
+        voiceSynthOnly ?? false,
+        discoveryOnly ?? false,
+        maxYoutubeViews,
+        maxNicoViews,
+        minFavoritedTimes,
+        maxFavoritedTimes,
+        parsedTagIds,
+        normalizedTagMatchMode,
+        creditArtistId,
+        creditArtistRole,
+        randomSeed ?? 0,
+        exactVIds,
+        lyricsQuery,
+        selfCover ?? false,
+        chorusOnly ?? false,
+        compactCards: compact ?? false,
+        includeTotal: includeTotal ?? true,
+        cancellationToken: cancellationToken
+    );
+    requestStopwatch.Stop();
+    static string Duration(long milliseconds) => milliseconds.ToString(CultureInfo.InvariantCulture);
+    http.Response.Headers["Server-Timing"] =
+        $"db-open;dur={Duration(execution.ConnectionMs)}, " +
+        $"db-count;dur={Duration(execution.CountMs)}, " +
+        $"db-data;dur={Duration(execution.DataMs)}, " +
+        $"api-total;dur={Duration(requestStopwatch.ElapsedMilliseconds)}";
+    http.Response.Headers["X-Diva-Search-Cache"] = execution.CacheHit ? "hit" : "miss";
+    http.Response.Headers["Timing-Allow-Origin"] = "*";
+    EdgeCache.MarkPublic(http);
+
+    var totalCountJson = execution.TotalCount == SongSearchExecution.NotCounted
+        ? "null"
+        : execution.TotalCount.ToString(CultureInfo.InvariantCulture);
+    // itemsJsonは文字列としてのJSON配列 "[{...}, {...}]" なので、
+    // Content() を使ってそのまま application/json で返す
+    var json = $$"""
+    {
+      "items": {{execution.ItemsJson}},
+      "totalCount": {{totalCountJson}}
+    }
+    """;
+
+    return Results.Content(json, "application/json");
+});
+
+app.MapGet("/api/search/tags", async (
+    string? query,
+    int? maxResults,
+    DbService db,
+    CancellationToken cancellationToken) =>
+{
+    var normalized = query?.Trim() ?? string.Empty;
+    if (normalized.Length is < 1 or > 100) return Results.BadRequest(new { error = "query length must be between 1 and 100" });
+    var take = Math.Clamp(maxResults ?? 12, 1, 30);
+    return Results.Ok(new { items = await db.SearchTagsAsync(normalized, take, cancellationToken) });
+});
+
+static async Task<JsonElement[]> BuildCompactSongCardsAsync(
+    DbService db,
+    RecommendationResultCache results,
+    IEnumerable<int> songIds,
+    CancellationToken cancellationToken)
+{
+    var orderedIds = songIds.Where(id => id > 0).Distinct().ToArray();
+    if (orderedIds.Length == 0) return [];
+    var (cards, _) = await results.GetSongCardJsonAsync(db, orderedIds, cancellationToken);
+    return cards.Select(json => JsonSerializer.Deserialize<JsonElement>(json)).ToArray();
+}
+
+static string[] GetRelatedEvidence(SongInfo seed, SongInfo candidate)
+{
+    var evidence = new List<string>(4);
+    if (MetadataRelationshipRanking.IsVersionRelated(seed, candidate))
+        evidence.Add("originalVersion");
+    if (seed.AlbumIds.Intersect(candidate.AlbumIds).Any())
+        evidence.Add("album");
+    if (seed.ProducerIds.Intersect(candidate.ProducerIds).Any())
+        evidence.Add("producer");
+    if (seed.RelatedTagIds.Intersect(candidate.RelatedTagIds).Any())
+        evidence.Add("tag");
+    return evidence.ToArray();
+}
+
+static List<string> ParseCsv(string? value) => string.IsNullOrWhiteSpace(value)
+    ? []
+    : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+static bool TryParseIntegerList(string? value, out List<int> result)
+{
+    result = [];
+    if (string.IsNullOrWhiteSpace(value)) return true;
+    foreach (var item in ParseCsv(value))
+    {
+        if (!int.TryParse(item, out var parsed)) return false;
+        result.Add(parsed);
+    }
+    return true;
+}
+
+static bool TryParseIntegerGroups(string? value, out List<List<int>> result)
+{
+    result = [];
+    if (string.IsNullOrWhiteSpace(value)) return true;
+    foreach (var group in value.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        if (!TryParseIntegerList(group, out var parsed) || parsed.Count == 0) return false;
+        result.Add(parsed);
+    }
+    return true;
+}
+
+app.Run();
+
+public record MultiRecommendRequest(
+    List<MultiRecommendSeed>? Seeds,
+    int Count = 60,
+    double SessionProgress = 0,
+    List<int>? ExcludeSongIds = null,
+    int Offset = 0
+);
+
+public record MultiRecommendSeed(int SongId, double Weight);
+
+public record DigRecommendRequest(
+    List<MultiRecommendSeed>? Seeds,
+    List<int>? FavoriteProducerIds = null,
+    int Count = 100,
+    int Offset = 0,
+    int GenerationSeed = 0,
+    List<int>? ExcludeSongIds = null,
+    long MinYoutubeViews = 0,
+    long MinNicoViews = 0,
+    List<string>? ExcludedSongTypes = null,
+    List<DigVocalistFilter>? VocalistFilters = null,
+    string VocalistMatchMode = "Any"
+);
+
+public record DigVocalistFilter(int Id, string? VariantGroup = null);

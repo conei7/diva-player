@@ -1,0 +1,34 @@
+namespace VocadbRecommender.Tests;
+
+/// <summary>
+/// The migration that added the observed flags is pinned by hash, so its text
+/// never changes. ViewHistoryLiveTests checks what history reports from them.
+/// </summary>
+public sealed class ViewHistoryObservationContractTests
+{
+    private static string RepositoryRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null && !(
+            File.Exists(Path.Combine(current.FullName, "package.json")) &&
+            File.Exists(Path.Combine(current.FullName, "backend", "database", "schema.sql"))))
+            current = current.Parent;
+        return current?.FullName ?? throw new InvalidOperationException("Repository root not found");
+    }
+
+    [Fact]
+    public void MigrationAndSchemaDistinguishMissingSamplesFromObservedZeroes()
+    {
+        var root = RepositoryRoot();
+        var migration = File.ReadAllText(Path.Combine(
+            root,
+            "backend", "database", "migrations", "0024_view_history_observation_flags.sql"));
+        var schema = File.ReadAllText(Path.Combine(root, "backend", "database", "schema.sql"));
+
+        Assert.Contains("youtube_observed BOOLEAN NOT NULL DEFAULT FALSE", migration);
+        Assert.Contains("nico_observed BOOLEAN NOT NULL DEFAULT FALSE", migration);
+        Assert.Contains("youtube_views > 0", migration);
+        Assert.Contains("youtube_observed BOOLEAN NOT NULL DEFAULT FALSE", schema);
+        Assert.Contains("nico_observed    BOOLEAN NOT NULL DEFAULT FALSE", schema);
+    }
+}

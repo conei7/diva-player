@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "include": [
+    "/backend-api/*",
+    "/tunnel-admin/update",
+    "/watch",
+    "/playing",
+    "/chorus-highlights",
+    "/history",
+    "/favorites",
+    "/favorite-producers",
+    "/playlists",
+    "/reports",
+    "/knowledge-map",
+    "/sound-map",
+    "/settings/hidden-songs",
+    "/about"
+  ],
+  "exclude": []
+}
