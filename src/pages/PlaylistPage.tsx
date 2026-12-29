@@ -28,6 +28,7 @@ import { normalizeYouTubePlaylistUrl, type YouTubePlaylistSongsResponse } from '
 import { syncYouTubePlaylist } from '../services/youtubePlaylistSync';
 import { normalizeNicoPlaylistUrl, type NicoPlaylistSongsResponse } from '../api/nicoPlaylist';
 import { syncNicoPlaylist } from '../services/nicoPlaylistSync';
+import { syncedState } from '../services/playlistSync';
 import { useTranslateSourceText } from '../i18n';
 import { useLanguageStore } from '../stores/languageStore';
 import { formatCount } from '../utils/songMeta';
@@ -55,38 +56,22 @@ import { copyText } from '../components/watch/watchActions';
 let savedLibraryScrollY = 0;
 
 function youtubeSyncFrom(response: YouTubePlaylistSongsResponse): YouTubePlaylistSync {
-  const now = Date.now();
-  return {
+  return syncedState({
     playlistId: response.playlistId,
     sourceUrl: normalizeYouTubePlaylistUrl(response.playlistId),
     enabled: true,
     intervalHours: 24,
-    lastAttemptAt: now,
-    lastSuccessfulAt: now,
-    nextSyncAt: now + 24 * 60 * 60 * 1000,
-    lastStatus: response.unmatchedVideoIds.length > 0 || response.truncated ? 'partial' : 'success',
-    lastVideoCount: response.videoCount,
-    lastMatchedCount: response.matchedCount,
-    lastUnmatchedCount: response.unmatchedVideoIds.length,
-  };
+  }, response);
 }
 
 function nicoSyncFrom(response: NicoPlaylistSongsResponse): NicoPlaylistSync {
-  const now = Date.now();
-  return {
+  return syncedState({
     sourceKind: response.sourceKind,
     sourceId: response.sourceId,
     sourceUrl: normalizeNicoPlaylistUrl({ kind: response.sourceKind, id: response.sourceId }),
     enabled: true,
     intervalHours: 24,
-    lastAttemptAt: now,
-    lastSuccessfulAt: now,
-    nextSyncAt: now + 24 * 60 * 60 * 1000,
-    lastStatus: response.unmatchedVideoIds.length > 0 || response.truncated ? 'partial' : 'success',
-    lastVideoCount: response.videoCount,
-    lastMatchedCount: response.matchedCount,
-    lastUnmatchedCount: response.unmatchedVideoIds.length,
-  };
+  }, response);
 }
 
 type FolderDialogState = { mode: 'create' } | { mode: 'rename'; folder: PlaylistFolder };
