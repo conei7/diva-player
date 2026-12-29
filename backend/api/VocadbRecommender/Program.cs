@@ -1,7 +1,6 @@
 using VocadbRecommender.Services;
 using VocadbRecommender;
 using Microsoft.AspNetCore.ResponseCompression;
-using Microsoft.AspNetCore.RateLimiting;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -37,7 +36,6 @@ var allowedOrigins = builder.Configuration
     .GetSection("Recommender:AllowedOrigins")
     .Get<string[]>()
     ?? throw new InvalidOperationException("Recommender:AllowedOrigins is not configured");
-const int healthPermitLimit = 60;
 
 // --- CORS: 公開Webとローカル開発だけを許可 ---
 builder.Services.AddCors(options =>
@@ -61,37 +59,9 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = (context, _) =>
-    {
-        var path = context.HttpContext.Request.Path;
-        var isHealth = path.Equals("/api/health", StringComparison.OrdinalIgnoreCase);
-        var isExternalViews = path.Equals("/api/songs/views", StringComparison.OrdinalIgnoreCase);
-        var isPlaylistImport = path.StartsWithSegments("/api/youtube/playlists")
-            || path.StartsWithSegments("/api/nico/playlists");
-        context.HttpContext.Response.Headers.RetryAfter = "60";
-        context.HttpContext.Response.Headers["X-Diva-Rate-Limit"] = isExternalViews
-            ? "views;600/min"
-            : isHealth ? $"health;{healthPermitLimit}/min"
-            : isPlaylistImport ? "playlist;20/min" : "default;120/min";
-        var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
-            .CreateLogger("DivaRateLimit");
-        logger.LogWarning(
-            "rate_limit_rejected path={Path} scope={Scope} traceId={TraceId}",
-            path.Value,
-            isExternalViews ? "views" : isHealth ? "health" : isPlaylistImport ? "playlist" : "default",
-            context.HttpContext.TraceIdentifier);
-        return ValueTask.CompletedTask;
-    };
+    options.OnRejected = ApiRateLimits.RejectAsync;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
     {
-        var isHealth = httpContext.Request.Path.Equals("/api/health", StringComparison.OrdinalIgnoreCase);
-        var isExternalViews = httpContext.Request.Path.Equals(
-            "/api/songs/views",
-            StringComparison.OrdinalIgnoreCase);
-        var isPlaylistImport = httpContext.Request.Path.StartsWithSegments("/api/youtube/playlists")
-            || httpContext.Request.Path.StartsWithSegments("/api/nico/playlists");
-        var scope = isHealth ? "health" : isExternalViews ? "views" : isPlaylistImport ? "playlist" : "default";
-
         var remoteIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var cloudflareIp = httpContext.Request.Headers["CF-Connecting-IP"].ToString();
         var suppliedClientKey = httpContext.Request.Headers["X-Diva-Client-Key"].ToString();
@@ -121,18 +91,7 @@ builder.Services.AddRateLimiter(options =>
         var clientKey = isTrustedPagesProxy
             ? cloudflareIp
             : isTrustedGatewayProxy ? forwardedClientIp : remoteIp;
-        var partitionKey = $"{scope}:{clientKey}";
-
-        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
-        {
-            // External view counts are a cheap batch lookup and are loaded by
-            // several independent UI sections. Keep them from exhausting the
-            // recommendation/search budget while retaining abuse protection.
-            PermitLimit = isHealth ? healthPermitLimit : isExternalViews ? 600 : isPlaylistImport ? 20 : 120,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0,
-            AutoReplenishment = true,
-        });
+        return ApiRateLimits.PartitionFor(httpContext.Request.Path, clientKey);
     });
 });
 
@@ -342,8 +301,9 @@ app.MapGet("/api/recommend/metadata", async (
         candidates.Candidates.Select(candidate => candidate.SongId),
         cancellationToken);
     var infoMap = infos.ToDictionary(i => i.Id);
+    // The gathering is kept for a day: a song excluded meanwhile is left out here.
     var results = candidates.Candidates
-        .Where(candidate => infoMap.ContainsKey(candidate.SongId))
+        .Where(candidate => infoMap.TryGetValue(candidate.SongId, out var info) && DiscoveryEligibility.IsEligible(info))
         .ToList();
     var versionRelatedIds = candidates.VersionRelatedIds;
 
