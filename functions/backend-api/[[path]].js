@@ -104,7 +104,8 @@ const EDGE_MAX_AGE = /(?:^|,)\s*s-maxage=(\d+)/i;
 // policy answers (discovery-eligibility, health, playlists) are not listed and never stored.
 const EDGE_DEFAULT_SECONDS = 120;
 // Recommendations change only when the pipeline publishes a new generation (about daily), and a
-// cold one costs the SBC seconds. Home rechecks every candidate's eligibility itself.
+// cold one costs the SBC seconds, so they stay longer than the API's own s-maxage asks for.
+// Home rechecks every candidate's eligibility itself.
 const EDGE_RECOMMENDATION_SECONDS = 600;
 const EDGE_RECOMMENDATION_PATHS = /^\/backend-api\/api\/recommend(?:\/(?:audio|similar|producer|metadata))?$/;
 const EDGE_SHARED_PATHS = /^\/backend-api\/api\/(?:songs\/(?:search|trending|batch|details|views)|search\/tags)$/;
@@ -114,9 +115,9 @@ function edgeLifetime(pathname, response) {
   if (response.status !== 200 || response.headers.has('set-cookie')) return 0;
   const cacheControl = response.headers.get('cache-control') ?? '';
   if (EDGE_REFUSED.test(cacheControl)) return 0;
+  if (EDGE_RECOMMENDATION_PATHS.test(pathname)) return EDGE_RECOMMENDATION_SECONDS;
   const maxAge = Number(cacheControl.match(EDGE_MAX_AGE)?.[1] ?? 0);
   if (EDGE_CACHEABLE.test(cacheControl) && maxAge > 0) return Math.min(maxAge, 600);
-  if (EDGE_RECOMMENDATION_PATHS.test(pathname)) return EDGE_RECOMMENDATION_SECONDS;
   return EDGE_SHARED_PATHS.test(pathname) ? EDGE_DEFAULT_SECONDS : 0;
 }
 

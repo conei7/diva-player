@@ -13,7 +13,7 @@ The build is described by a JSON plan:
    "packageCounts": {"postgres": <n>, "migrate": <n>, "gateway": <n>},
    "packages": {"postgres": {"<apk package>": "<exact version>", ...}, "migrate": {...}, "gateway": {...}}}
 
-packageCounts are the exact Alpine inventory sizes that CI pins in .github/workflows/deploy.yml.
+packageCounts are the exact Alpine inventory sizes (packageCount in the image scan of the CI run).
 packages are the reviewed versions that the release brings in.
 
 Usage (repository owner, not root):

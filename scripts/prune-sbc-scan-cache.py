@@ -115,7 +115,7 @@ def live_references(root: Path) -> list[str]:
             continue
         try:
             refs.append((proc / 'cmdline').read_bytes().decode(errors='replace').replace('\x00', ' '))
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             pass
         except PermissionError as error:
             raise RuntimeError('Cannot inspect processes safely') from error

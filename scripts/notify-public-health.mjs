@@ -101,6 +101,10 @@ function notificationContent(notifications) {
 
 export async function sendGithubHealthNotifications(notifications, webhook, fetchImpl = fetch) {
   if (!notifications.length) return { sent: true, messageId: null };
+  return sendDiscordMessage(notificationContent(notifications), webhook, fetchImpl);
+}
+
+export async function sendDiscordMessage(content, webhook, fetchImpl = fetch) {
   if (!webhook) return { sent: false, error: 'DIVA_ALERT_WEBHOOK_URL is not configured' };
   let parsed;
   try { parsed = new URL(webhook); } catch { return { sent: false, error: 'Discord webhook URL is invalid' }; }
@@ -111,7 +115,7 @@ export async function sendGithubHealthNotifications(notifications, webhook, fetc
     const response = await fetchImpl(`${webhook}${webhook.includes('?') ? '&' : '?'}wait=true`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'user-agent': 'diva-player-public-health-monitor/1' },
-      body: JSON.stringify({ content: notificationContent(notifications), allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
       signal: AbortSignal.timeout(15_000),
     });
     const payload = await response.json().catch(() => null);
@@ -187,7 +191,21 @@ function parseArgs(argv) {
   return options;
 }
 
+// For other workflows: one message with a link to the run.
+async function sendWorkflowMessage(message) {
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, DIVA_ALERT_WEBHOOK_URL } = process.env;
+  const delivery = await sendDiscordMessage(
+    `DIVA Player: ${message}\n${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`,
+    DIVA_ALERT_WEBHOOK_URL,
+  );
+  if (!delivery.sent) throw new Error(delivery.error);
+}
+
 async function main() {
+  if (process.argv[2] === '--message' && process.argv.length === 4) {
+    await sendWorkflowMessage(process.argv[3]);
+    return;
+  }
   const options = parseArgs(process.argv.slice(2));
   const report = JSON.parse(await readFile(options.reportFile, 'utf8'));
   let previous = {};

@@ -15,9 +15,11 @@ import { createIdBatcher } from './requestBatcher';
 import { AsyncTtlCache } from '../utils/asyncTtlCache';
 import { performanceNow, recordPerformanceMetric, type PerformanceSegment } from '../utils/performanceMetrics';
 import {
+  ApiQuotaError,
   apiRequestScheduler,
   hasStartupResponse,
   scheduleFetch,
+  throwIfOverQuota,
   vocadbRequestScheduler,
   type RequestPriority,
 } from '../utils/requestScheduler';
@@ -37,8 +39,8 @@ const EXTERNAL_VIEWS_BATCH_SIZE = 200;
 const SONG_DETAILS_BATCH_DELAY_MS = 20;
 const SONG_DETAILS_BATCH_SIZE = 100;
 const DISCOVERY_ELIGIBILITY_BATCH_SIZE = 500;
-// Short enough that a manual exclusion reaches open tabs within minutes.
-const DISCOVERY_ELIGIBILITY_TTL_MS = 2 * 60 * 1000;
+// The answers change at most once a night; a song excluded by hand leaves an open tab within the hour.
+const DISCOVERY_ELIGIBILITY_TTL_MS = 60 * 60 * 1000;
 const DISCOVERY_ELIGIBILITY_CACHE_LIMIT = 20_000;
 
 export interface ExternalViewCounts {
@@ -125,7 +127,8 @@ export async function getSongsByIds(ids: number[]): Promise<Song[]> {
     return normalizedIds
       .map((id, index) => songs[index] ?? fallbackSongs.get(id))
       .filter((song): song is Song => song !== undefined);
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiQuotaError) throw error;
     return getSongDetailsWithConcurrency(normalizedIds);
   }
 }
@@ -134,8 +137,8 @@ export async function getSongsByIds(ids: number[]): Promise<Song[]> {
  * Rechecks local history/playlist IDs against the current server-side
  * discovery policy. This intentionally bypasses the song-card cache: an old
  * IndexedDB or playlist payload must not resurrect a manually excluded song.
- * Answers from the server are kept in memory only, for a short window, so one
- * Home load (and its next pages) does not re-ask the same thousands of IDs.
+ * Answers from the server are kept in memory only, for an hour, so Home and the
+ * queue do not re-ask the same thousands of IDs.
  * Failed or malformed chunks fail closed for discovery surfaces and are not kept.
  */
 export async function getDiscoveryEligibleSongIds(
@@ -289,6 +292,7 @@ async function fetchWithRetry(
             startedAt: performanceNow(),
             detail: { url, retryAfter: retryAfter ?? '', status: response.status },
           });
+          if (scheduler === apiRequestScheduler) throw new ApiQuotaError();
         }
         const error = new Error(`API Error ${response.status}: ${response.statusText}`);
         error.name = 'DivaApiClientError';
@@ -305,6 +309,7 @@ async function fetchWithRetry(
       throw new Error(`API Error ${response.status} after ${retries + 1} attempts`);
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') throw error;
+      if (error instanceof ApiQuotaError) throw error;
       if (error instanceof Error && error.name === 'DivaApiClientError') throw error;
       if (attempt === retries) throw error;
       const delay = Math.pow(2, attempt) * 500;
@@ -461,7 +466,8 @@ export async function getSongById(id: number): Promise<Song> {
         setCache(cacheKey, fromSbc);
         return fromSbc;
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiQuotaError) throw error;
       // Older SBC versions do not expose the full-detail batch route.
     }
 
@@ -953,9 +959,12 @@ async function isRecommenderAvailable(): Promise<boolean> {
   return true;
 }
 
-/** After a failed request the next calls use the fallback. A cancelled request says nothing about the recommender. */
+/**
+ * After a failed request the next calls use the fallback. A cancelled request says nothing about
+ * the recommender, and one over the quota says that it is up.
+ */
 function markRecommenderDown(error: unknown): void {
-  if (error instanceof Error && error.name === 'AbortError') throw error;
+  if (error instanceof ApiQuotaError || (error instanceof Error && error.name === 'AbortError')) throw error;
   _recommenderAvailable = false;
   _recommenderCheckedAt = Date.now();
 }
@@ -1074,6 +1083,7 @@ async function loadRecommendationWindow(
   const { value } = await abortable(cache.get<Song[]>(key, async () => {
     // Shared by every caller, so it is not tied to one caller's AbortSignal.
     const res = await scheduleFetch(`${RECOMMENDER_API}${key}`, undefined, 'foreground');
+    throwIfOverQuota(res);
     if (!res.ok) throw new Error(`Recommendation request failed: ${res.status}`);
     const data = await res.json() as { items?: { songId: number }[]; cards?: unknown; error?: string | null };
     // An unknown seed answers with an error and no items: an empty list, not an outage.
@@ -1090,7 +1100,16 @@ function recommendationWindowKey(path: '/api/recommend' | '/api/recommend/audio'
   return `${path}?${new URLSearchParams({ ...params, count: String(count), offset: String(offset), cards: 'true' })}`;
 }
 
+/**
+ * The recommended songs of the combined answer come from lists the server saved, and an older API
+ * does not check those again: they are trusted for one load only, then asked like any other.
+ */
+const HOME_FEED_CARD_ELIGIBILITY_TTL_MS = 2 * 60 * 1000;
+/** The most the API accepts in one request (HomeFeedEndpoints.MaxKnownIds). */
+const HOME_FEED_MAX_KNOWN_IDS = 5000;
+
 export interface HomeFeedRequest {
+  /** Most relevant first: those over the limit are left to the regular eligibility call. */
   knownIds: number[];
   seedCandidates: number[];
   window: number;
@@ -1126,8 +1145,9 @@ function homeFeedKnownUnsupported(): boolean {
   }
 }
 
-export async function getHomeFeed(request: HomeFeedRequest): Promise<HomeFeed | null> {
-  if (request.seedCandidates.length === 0 || request.knownIds.length > 5000) return null;
+export async function getHomeFeed(input: HomeFeedRequest): Promise<HomeFeed | null> {
+  if (input.seedCandidates.length === 0) return null;
+  const request = { ...input, knownIds: input.knownIds.slice(0, HOME_FEED_MAX_KNOWN_IDS) };
   // An older API answers 404: skip the extra round trip for an hour instead of paying it each load.
   if (homeFeedKnownUnsupported()) return null;
   if (!await isRecommenderAvailable()) return null;
@@ -1172,10 +1192,9 @@ export async function getHomeFeed(request: HomeFeedRequest): Promise<HomeFeed | 
     const cardsById = new Map(cards.map(song => [song.id, song]));
     const songsFor = (ids: number[]) => ids.flatMap(id => cardsById.get(id) ?? []);
     const ineligible = new Set(data.ineligibleIds);
-    primeDiscoveryEligibility(
-      [...checkedIds.filter(id => !ineligible.has(id)), ...cards.map(song => song.id)],
-      ineligible,
-    );
+    const cardsExpireAt = Date.now() + HOME_FEED_CARD_ELIGIBILITY_TTL_MS;
+    cards.forEach(song => rememberDiscoveryEligibility(song.id, true, cardsExpireAt));
+    primeDiscoveryEligibility(checkedIds.filter(id => !ineligible.has(id)), ineligible);
     for (const item of data.recommendations ?? []) {
       cache.set(recommendationWindowKey('/api/recommend', { songId: String(item.seed), sessionProgress: '0' }, 0, request.window), songsFor(item.ids));
     }
@@ -1248,13 +1267,15 @@ export async function getMultiRecommendedSongs(
           excludeSongIds: excludeSongIds.slice(0, 500),
         }),
       }, 'foreground');
+      throwIfOverQuota(res);
       if (res.ok) {
         const data: RecommendResponse = await res.json();
         if (!data.error && data.items.length > 0) {
           return getSongsByIds(data.items.map(item => item.songId));
         }
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof ApiQuotaError) throw error;
       // The existing per-seed path below remains available even if an older
       // SBC does not provide the multi-seed endpoint yet.
     }
@@ -1305,6 +1326,7 @@ async function fetchSeedCards(
         cards: 'true',
       });
       const res = await scheduleFetch(`${RECOMMENDER_API}/api/recommend/${path}?${params}`, signal ? { signal } : undefined, 'foreground');
+      throwIfOverQuota(res);
       if (res.ok) {
         const data: SeedCardsResponse = await res.json();
         const cards = readCompactCards(data.cards);

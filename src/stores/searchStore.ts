@@ -15,6 +15,7 @@ import {
 import { getGlobalFilterSettings, type GlobalFilterSettings } from './globalFilterStore';
 import { registerSearchReset } from './searchReset';
 import { findCloseSpelling, refreshSearchRandomSeed, searchSongsBackend, type BackendSearchParams } from '../search/searchBackendClient';
+import { ApiQuotaError } from '../utils/requestScheduler';
 import type { SearchType } from '../utils/routes';
 import {
   DEFAULT_ADVANCED_FILTERS,
@@ -240,7 +241,7 @@ async function searchSongsPreferBackend(params: {
         songTypes: params.songTypes,
       });
     } catch (error) {
-      if (params.artistRole || keepsSource) throw error;
+      if (params.artistRole || keepsSource || error instanceof ApiQuotaError) throw error;
     }
   }
   const fallback = await searchSongs({

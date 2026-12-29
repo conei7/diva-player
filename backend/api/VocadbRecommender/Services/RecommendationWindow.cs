@@ -27,7 +27,7 @@ public static class RecommendationWindow
         var key = string.Create(
             CultureInfo.InvariantCulture,
             $"recommend:v1:{generation}:{songId}:{sessionProgress:R}");
-        return await results.GetOrCreateAsync(
+        var (saved, hit) = await results.GetOrCreateAsync(
             key,
             token => svc.RecommendAsync(songId, MaxItems, sessionProgress, token),
             result => result.Items.Count == 0
@@ -35,6 +35,8 @@ public static class RecommendationWindow
                 : RecommendationResultCache.ResultLifetime,
             result => result.Items.Count * 256L,
             cancellationToken);
+        var items = await db.KeepDiscoveryEligibleAsync(saved.Items, item => item.SongId, cancellationToken);
+        return (saved with { Items = items }, hit);
     }
 }
 
@@ -86,7 +88,7 @@ public static class AudioSimilarity
                 : RecommendationResultCache.ResultLifetime,
             found => found.Length * 256L,
             cancellationToken);
-        return (items, hit);
+        return (await db.KeepDiscoveryEligibleAsync(items, item => item.songId, cancellationToken), hit);
     }
 }
 
@@ -144,7 +146,7 @@ public static class HybridSimilarity
                 : RecommendationResultCache.ResultLifetime,
             found => found.Length * 256L,
             cancellationToken);
-        return (items, hit);
+        return (await db.KeepDiscoveryEligibleAsync(items, item => item.songId, cancellationToken), hit);
     }
 }
 

@@ -116,11 +116,15 @@ export async function fetchRecommendedHomePage({
   // The first page asks the server for eligibility, seeds and their recommendation windows in
   // one round trip; it primes the caches the calls below read. Seeds are proposed in the same
   // order as the selection below, so the server's first eligible ones are the same songs.
+  const rankedCandidates = pageNum === 0
+    ? rankKnownSongs(entries, localPlaylistSongs, ratings, new Set(currentSong ? [currentSong.id] : []), implicitFeedback)
+    : [];
   const homeFeed = pageNum === 0
     ? await getHomeFeed({
-        knownIds: knownCandidates.map(song => song.id),
+        // The songs lately played, rated or saved first: a very large library does not fit whole.
+        knownIds: [...new Set([...rankedCandidates.map(item => item.song.id), ...knownCandidates.map(song => song.id)])],
         seedCandidates: selectHomeSeedIds(
-          rankKnownSongs(entries, localPlaylistSongs, ratings, new Set(currentSong ? [currentSong.id] : []), implicitFeedback),
+          rankedCandidates,
           entries,
           currentSong,
           ratings,

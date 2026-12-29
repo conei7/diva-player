@@ -518,7 +518,7 @@ try {
   globalThis.fetch = async (target, init) => {
     originCalls.push({ target: String(target), method: init.method });
     const url = new URL(String(target));
-    const cacheControl = url.pathname.endsWith('/api/recommend')
+    const cacheControl = /\/api\/(?:recommend|songs\/batch)$/.test(url.pathname)
       ? 'public, max-age=0, s-maxage=120'
       : url.pathname.endsWith('/api/songs/trending') ? '' : 'no-store';
     return new Response(JSON.stringify({ items: [] }), {
@@ -544,6 +544,12 @@ try {
     assert.equal(second.headers.get('x-diva-edge-cache'), 'hit');
     assert.equal(second.headers.get('x-diva-origin-role'), 'primary');
     assert.equal(originCalls.length, 1, 'A cached public recommendation must not reach the SBC again.');
+    const storedFor = () => [...stored.values()].map(response => Number(response.headers.get('cache-control').match(/s-maxage=(\d+)/)[1]));
+    assert.deepEqual(storedFor(), [600], 'A recommendation is kept for ten minutes, also when the API asks for two.');
+    await call('/api/songs/batch?ids=1');
+    await Promise.all(waits);
+    assert.deepEqual(storedFor(), [600, 120], 'Other answers are kept as long as the API asks.');
+    originCalls.length = 1;
 
     await call('/api/songs/discovery-eligibility?ids=1');
     await call('/api/songs/discovery-eligibility?ids=1');

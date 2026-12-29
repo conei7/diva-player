@@ -33,6 +33,7 @@ import { adjustFamiliarityBiasForStrategy } from '../utils/strategyBandit';
 import type { AutoQueueDecision, AutoQueueStatus, AutoQueueStrategyArm, QueueRecommendation } from '../types/autoplay';
 import { useRecommendationDebugStore } from '../stores/recommendationDebugStore';
 import { createRankingSeed } from '../utils/rankingRandomization';
+import { ApiQuotaError } from '../utils/requestScheduler';
 import { useRecommendationExposureStore } from '../stores/recommendationExposureStore';
 import { useGlobalFilterSettings, type GlobalFilterSettings } from '../stores/globalFilterStore';
 import { useFavoriteProducerStore } from '../stores/favoriteProducerStore';
@@ -169,6 +170,16 @@ function buildRecommendationMetadata(
   };
 }
 
+/** The API counts requests per minute: the second try at the latest finds a fresh minute. */
+const QUOTA_RETRY_MS = 30_000;
+
+/** Autoplay has no retry button, and nothing else asks again while the same song plays. */
+function retryAfterQuota(error: unknown, signal: AbortSignal, retry: () => void): void {
+  if (!(error instanceof ApiQuotaError)) return;
+  const timer = setTimeout(retry, QUOTA_RETRY_MS);
+  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+}
+
 /**
  * Owns one refill request at a time. Dependency changes abort the result path
  * and increment the request generation so an old recommendation response can
@@ -197,6 +208,7 @@ export function useAutoQueue({
   const hiddenSongs = useHiddenSongStore(state => state.hiddenSongs);
   const requestGenerationRef = useRef(0);
   const [backgroundPrefillSequence, setBackgroundPrefillSequence] = useState<number | null>(null);
+  const [quotaRetries, setQuotaRetries] = useState(0);
   const { autoCompletedCount, autoSkippedCount, consecutiveSkips } = adaptation;
 
   // Each play waits for its own background prefill.
@@ -271,9 +283,10 @@ export function useAutoQueue({
           if (queueContinuation.kind === 'soundMap') rememberSoundMapQueueSongs(queueContinuation.originSongId, nextSongs);
           else rememberGroupSoundMapQueueSongs(queueContinuation, nextSongs);
           setStatus(nextSongs.length === 0 ? 'exhausted' : 'ready');
-        } catch {
+        } catch (error) {
           if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
           setStatus('degraded');
+          retryAfterQuota(error, controller.signal, () => setQuotaRetries(count => count + 1));
         }
       })();
       return () => controller.abort();
@@ -488,9 +501,10 @@ export function useAutoQueue({
         useQueueRecommendationStore.getState().recordRecommendations(metadata.queueRecommendations);
         useAutoQueueDecisionStore.getState().recordDecisions(metadata.decisions);
         setStatus(relaxedConditions.length > 0 ? 'relaxed' : 'ready');
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
         setStatus('degraded');
+        retryAfterQuota(error, controller.signal, () => setQuotaRetries(count => count + 1));
       }
     })();
 
@@ -502,6 +516,7 @@ export function useAutoQueue({
     consecutiveSkips,
     autoPlayedCount,
     backgroundPrefillSequence,
+    quotaRetries,
     currentSong,
     playbackSequence,
     historyEntries,

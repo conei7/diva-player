@@ -791,7 +791,7 @@ class CheckoutTests(unittest.TestCase):
 
 
 class CiEvidenceTests(unittest.TestCase):
-    JOBS = ['changes', 'cloudflare_contract', 'runtime_validation', 'build', 'deploy-cloudflare']
+    JOBS = ['changes', 'runtime_validation', 'operations', 'images / images', 'images / packages', 'CI result']
 
     def evidence(self, jobs=None, **changes):
         value = {'databaseId': m.CI_RUN, 'headSha': m.REV, 'status': 'completed', 'conclusion': 'success',
@@ -807,24 +807,24 @@ class CiEvidenceTests(unittest.TestCase):
             with patch.object(m, 'CI', evidence):
                 m.check_ci()
 
-    def test_run_of_2026_12_09_accepted(self):
-        self.check(self.evidence())
-
-    def test_run_with_ci_result_job_accepted(self):
-        self.check(self.evidence(jobs=self.JOBS + ['CI result']))
+    def test_full_push_or_manual_run_accepted(self):
+        for event in ('push', 'workflow_dispatch'):
+            value = self.evidence(event=event)
+            value['jobs'].append({'name': 'notify_weekly', 'conclusion': 'skipped'})
+            self.check(value)
 
     def test_other_run_refused(self):
         for changes in ({'databaseId': m.CI_RUN + 1}, {'databaseId': str(m.CI_RUN)}, {'headSha': '0' * 40},
                         {'status': 'in_progress'}, {'conclusion': 'failure'}, {'workflowName': 'Other'},
-                        {'event': 'pull_request'}, {'event': 'workflow_dispatch'}):
+                        {'event': 'pull_request'}, {'event': 'schedule'}):
             with self.subTest(changes=changes), self.assertRaisesRegex(RuntimeError, 'Exact full CI evidence missing'):
                 self.check(self.evidence(**changes))
 
     def test_failed_skipped_or_missing_job_refused(self):
-        for jobs in ([{'name': name, 'conclusion': 'skipped' if name == 'build' else 'success'} for name in self.JOBS],
+        for jobs in ([{'name': name, 'conclusion': 'skipped' if name == 'images / images' else 'success'} for name in self.JOBS],
                      [{'name': name, 'conclusion': 'failure' if name == 'changes' else 'success'} for name in self.JOBS],
-                     [{'name': name, 'conclusion': 'success'} for name in self.JOBS if name != 'deploy-cloudflare'],
-                     [{'name': name, 'conclusion': 'success'} for name in self.JOBS] + [{'name': 'CI result', 'conclusion': 'failure'}],
+                     [{'name': name, 'conclusion': 'success'} for name in self.JOBS if name != 'operations'],
+                     [{'name': name, 'conclusion': 'success'} for name in self.JOBS] + [{'name': 'deploy-cloudflare', 'conclusion': 'failure'}],
                      [{'name': name, 'conclusion': 'success'} for name in self.JOBS] + [{'name': 'extra', 'conclusion': None}],
                      []):
             value = self.evidence()

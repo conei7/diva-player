@@ -57,6 +57,7 @@ try {
   const page = await browser.newPage();
   const apiRequests = [];
   const pageErrors = [];
+  let refusedRefills = 2;
   let coldSongs = null;
   let coldBatches = 0;
   let releaseColdPage;
@@ -67,6 +68,11 @@ try {
   page.on('request', request => {
     const url = new URL(request.url());
     if (url.pathname.startsWith('/backend-api/api/')) apiRequests.push(`${request.method()} ${url.pathname}`);
+  });
+  await page.evaluateOnNewDocument(() => {
+    // Autoplay's pause after a refused refill (QUOTA_RETRY_MS), shortened.
+    const { setTimeout } = window;
+    window.setTimeout = (run, delay, ...rest) => setTimeout.call(window, run, delay === 30_000 ? 300 : delay, ...rest);
   });
   await page.setRequestInterception(true);
   page.on('request', async request => {
@@ -101,6 +107,10 @@ try {
       });
     } else if (url.pathname === '/backend-api/api/ready') {
       await respondJson(request, { status: 'ready' });
+    } else if (url.pathname === '/backend-api/api/recommend/multi' && refusedRefills < 2) {
+      // Too many requests, also when the page asks again: autoplay has to come back to it itself.
+      refusedRefills += 1;
+      await request.respond({ status: 429, headers: { 'retry-after': '0' }, body: '' });
     } else if (url.pathname === '/backend-api/api/recommend/multi') {
       await respondJson(request, {
         error: null,
@@ -171,6 +181,7 @@ try {
   // This tab gives up the playback it just started, so the fixture below can hand it to its own tab ID.
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 });
 
+  refusedRefills = 0;
   await page.evaluate(queue => {
     const tabId = 'queue-window-fixture-tab';
     sessionStorage.setItem('diva-playback-tab-v1', tabId);
@@ -219,7 +230,8 @@ try {
   if (!visibleNames.some(name => name.includes('Queue window fixture 30'))) {
     throw new Error('The current song was missing from the queue display.');
   }
-  console.log('PASS delayed prefill expands the initial queue window to forty songs');
+  if (refusedRefills !== 2) throw new Error(`Autoplay was not refused before it filled the queue: ${refusedRefills}`);
+  console.log('PASS delayed prefill expands the initial queue window to forty songs, also after a used-up request quota');
   console.log('PASS queue drawer keeps only ten previous songs while retaining the current song');
 
   await page.evaluate(() => {

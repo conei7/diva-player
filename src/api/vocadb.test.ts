@@ -467,9 +467,12 @@ describe('authoritative discovery eligibility', () => {
     // The next Home page reuses the answer instead of asking again.
     const samePageLoad = await filterDiscoveryEligibleSongs(staleLocalSongs);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    // A later exclusion reaches the same tab once the short memory expires.
     const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 2 * 60 * 1000 + 1);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 59 * 60 * 1000);
+    await filterDiscoveryEligibleSongs(staleLocalSongs);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // A later exclusion reaches the same tab after an hour.
+    clock.mockReturnValue(now + 60 * 60 * 1000 + 1);
     const second = await filterDiscoveryEligibleSongs(staleLocalSongs);
 
     expect(first.map(song => song.id)).toEqual([566566]);
@@ -724,9 +727,54 @@ describe('recommendations of one song', () => {
   });
 });
 
+describe('a used-up request quota of our API', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('goes to the caller: VocaDB is not asked and the recommender stays in use', async () => {
+    vi.useFakeTimers();
+    const card = { id: 5, name: 'song', artistString: 'P', pvs: [] };
+    let overQuota = true;
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.endsWith('/api/ready')) return Response.json({});
+      return overQuota
+        ? new Response('', { status: 429, headers: { 'Retry-After': '30' } })
+        : Response.json({ items: [{ songId: 5 }], cards: [card] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.resetModules();
+    const api = await import('./vocadb');
+    const requests = [
+      () => api.getRecommendedSongs(1),
+      () => api.getAudioSimilarSongs(1),
+      () => api.getSimilarSongs(1),
+      () => api.getMetadataSimilarSongs(1),
+      () => api.getSongsByProducerFromBackend(1, [9]),
+      () => api.getMultiRecommendedSongs([{ songId: 1, weight: 1 }]),
+      () => api.getSongById(1),
+      () => api.getSongsByIds([1, 2]),
+    ];
+
+    const outcomes = Promise.allSettled(requests.map(request => request()));
+    await vi.runAllTimersAsync();
+    expect((await outcomes).map(outcome => outcome.status === 'rejected' && outcome.reason.name))
+      .toEqual(requests.map(() => 'ApiQuotaError'));
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('vocadb.net'))).toEqual([]);
+
+    overQuota = false;
+    const retried = api.getSimilarSongs(1);
+    await vi.runAllTimersAsync();
+    expect((await retried).map(song => song.id)).toEqual([5]);
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('vocadb.net'))).toEqual([]);
+  });
+});
+
 describe('combined Home feed', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     clearDiscoveryEligibilityCache();
   });
 
@@ -763,7 +811,13 @@ describe('combined Home feed', () => {
     expect(recommended.map(song => song.id)).toEqual([101, 102]);
     expect(audio.map(song => song.id)).toEqual([201]);
     expect([...eligible].sort()).toEqual([101, 11]);
-    expect(fetchMock.mock.calls.filter(call => !String(call[0]).endsWith('/api/ready'))).toHaveLength(1);
+    const asked = () => fetchMock.mock.calls.map(call => String(call[0])).filter(url => !url.endsWith('/api/ready'));
+    expect(asked()).toHaveLength(1);
+
+    // The server's saved lists may hold a song excluded meanwhile, so they are checked again soon.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60 * 1000);
+    expect([...await api.getDiscoveryEligibleSongIds([11, 12, 101])]).toEqual([11]);
+    expect(asked().slice(1)).toEqual([expect.stringContaining('/discovery-eligibility?ids=101')]);
   });
 
   it('returns null for an API without the combined endpoint so Home asks the regular way', async () => {

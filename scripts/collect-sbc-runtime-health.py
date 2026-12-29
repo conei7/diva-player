@@ -1485,37 +1485,16 @@ def capacity_growth_history(state_dir: Path, now: datetime, total: int, durable:
             "forecastBaselineReason": changes[-1]["reason"] if changes else "initial"}, completed
 
 
-def advance_capacity_forecast(info: dict, previous: dict, now: datetime) -> dict:
-    """Debounce the long-range forecast without delaying actual space alarms."""
-    old = (previous.get("capacity") or {}).get("forecastAlert") or {}
-    active = old.get("active") is True or any(
-        isinstance(item, dict) and item.get("id") == "capacity:forecast"
-        for item in previous.get("critical") or []
-    )
-    days = info.get("daysUntilReserveExhaustion")
-    known = info.get("forecastStatus") in {"growing", "no-positive-growth"}
-    recovering = known and (info.get("forecastStatus") == "no-positive-growth"
-                            or isinstance(days, (int, float)) and days >= 35)
-    breached = known and isinstance(days, (int, float)) and days < 30
-    field = "recoveryStartedAt" if active else "breachStartedAt"
-    state = {"active": active, "breachStartedAt": None, "recoveryStartedAt": None,
-             "confirmationSeconds": 1800, "recoveryDays": 35}
-    if (recovering if active else breached):
-        started = now
-        try:
-            candidate = datetime.fromisoformat(old.get(field) or "")
-            last = datetime.fromisoformat(old.get("observedAt") or "")
-            # Missing probes cannot count as sustained healthy/unhealthy time.
-            if candidate.tzinfo and last.tzinfo and candidate <= last <= now and (now - last).total_seconds() <= 180:
-                started = candidate
-        except (ValueError, TypeError):
-            pass
-        state[field] = started.isoformat()
-        if (now - started).total_seconds() >= 1800:
-            state["active"] = not active
-            state[field] = None
-    state["observedAt"] = now.isoformat()
-    return state
+def cleanup_blocked_since(info: dict, previous: dict, now: datetime) -> str | None:
+    """When the cleanup became blocked; the cleanup itself records only its latest attempt."""
+    since = (previous.get("capacity") or {}).get("cleanupBlockedSince")
+    status = ((info.get("qdrant") or {}).get("cleanup") or {}).get("status")
+    if status in (None, "deferred"):
+        return since  # No report, or the lock was busy: neither says the cleanup works again.
+    if status != "blocked":
+        return None
+    started = _notification_time(since)
+    return since if started and started <= now else now.isoformat()
 
 
 def capacity_report_needs_refresh(info: dict, now: datetime,
@@ -1598,12 +1577,12 @@ def operation_capacity(collected: dict, previous: dict, state_dir: Path, now: da
                 info["estimatedExhaustionAt"] = (now + timedelta(days=min(days, 365000))).isoformat()
     else:
         info["forecastStatus"] = "unknown"
-    info["forecastAlert"] = advance_capacity_forecast(info, previous, now)
-    if info["forecastAlert"]["active"]:
-        violations.append({"id": "capacity:forecast", "message": "作業容量の余裕が30日以内に不足する予測（30分継続確認・復旧は35日以上で30分確認）"})
-    cleanup = ((info.get("qdrant") or {}).get("cleanup") or {})
-    if cleanup.get("status") == "blocked":
-        violations.append({"id": "maintenance:qdrant-cleanup", "message": "旧collection整理が安全条件不一致で保留（内部statusを確認）"})
+    info.pop("forecastAlert", None)
+    info["cleanupBlockedSince"] = cleanup_blocked_since(info, previous, now)
+    blocked_since = _notification_time(info["cleanupBlockedSince"])
+    # Blocked is normal until the weekly backup matches the running generation.
+    if blocked_since and now - blocked_since >= timedelta(days=14):
+        violations.append({"id": "maintenance:qdrant-cleanup", "message": "旧collection整理が14日以上保留（内部statusを確認）"})
     return info, violations
 
 

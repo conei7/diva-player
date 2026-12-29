@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   advanceGithubHealthState,
   applyGithubNotificationReceipt,
+  sendDiscordMessage,
   sendGithubHealthTestNotification,
   sendGithubHealthNotifications,
 } from './notify-public-health.mjs';
@@ -86,6 +87,21 @@ test('manual Discord test is clearly labeled and does not need or mutate monitor
   assert.match(requestBody.content, /no synthetic state change/);
   assert.deepEqual(requestBody.allowed_mentions.parse, []);
   assert.equal(Object.hasOwn(result, 'state'), false);
+});
+
+test('a workflow message carries the text and fails without a receipt', async () => {
+  let content;
+  const send = (webhook, id) => sendDiscordMessage('DIVA Player: text', webhook, async (_url, options) => {
+    ({ content } = JSON.parse(options.body));
+    return { ok: true, status: 200, json: async () => ({ id }) };
+  });
+  assert.equal((await send('https://discord.com/api/webhooks/1/secret', 'receipt')).sent, true);
+  assert.equal(content, 'DIVA Player: text');
+  assert.equal((await send('https://discord.com/api/webhooks/1/secret')).sent, false);
+  const unconfigured = spawnSync(process.execPath,
+    [fileURLToPath(new URL('./notify-public-health.mjs', import.meta.url)), '--message', 'text'],
+    { env: { ...process.env, DIVA_ALERT_WEBHOOK_URL: '' }, encoding: 'utf8' });
+  assert.equal(unconfigured.status, 1, unconfigured.stderr);
 });
 
 test('transient probe failure does not produce GitHub failure mail; undelivered confirmed alert still fails', () => {

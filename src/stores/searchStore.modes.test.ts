@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Artist, Song } from '../types/vocadb';
+import { ApiQuotaError } from '../utils/requestScheduler';
 
 const api = vi.hoisted(() => ({
   findArtistByName: vi.fn<(query: string) => Promise<Artist | null>>(),
@@ -266,6 +267,21 @@ describe('URL-driven search modes', () => {
 
     expect(useSearchStore.getState().sort).toBe('TotalViews');
     expect(useSearchStore.getState().error).toBe(SEARCH_FAILED_ERROR);
+  });
+
+  it('does not ask VocaDB instead when our API only refuses too many requests', async () => {
+    api.searchSongs.mockResolvedValue({ items: [song(7, 'VocaDB song')], totalCount: 1 });
+    backend.searchSongsBackend.mockRejectedValue(new ApiQuotaError());
+
+    await useSearchStore.getState().searchWithMode('ハチ');
+
+    expect(api.searchSongs).not.toHaveBeenCalled();
+    expect(useSearchStore.getState()).toMatchObject({ results: [], error: SEARCH_FAILED_ERROR });
+
+    // Any other failure still falls back to VocaDB.
+    backend.searchSongsBackend.mockRejectedValue(new Error('HTTP 503'));
+    await useSearchStore.getState().searchWithMode('ハチ');
+    expect(useSearchStore.getState()).toMatchObject({ results: [song(7, 'VocaDB song')], error: null });
   });
 
   it('says いまは詳細検索を使えません only when advanced-search conditions were used', async () => {

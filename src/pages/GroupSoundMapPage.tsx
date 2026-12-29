@@ -141,7 +141,7 @@ export default function GroupSoundMapPage() {
   };
   const act = async (action: (song: Song) => void) => {
     if (!selected) return;
-    const song = songs.get(selected.songId) ?? (await getSongsByIds([selected.songId]))[0];
+    const song = songs.get(selected.songId) ?? (await getSongsByIds([selected.songId]).catch(() => []))[0];
     if (song) action(song);
   };
   const selectionProps = selected ? {
