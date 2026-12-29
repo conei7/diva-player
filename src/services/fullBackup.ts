@@ -20,6 +20,7 @@ import { normalizeHiddenSongs, useHiddenSongStore, type HiddenSongRecord } from 
 import { restoreLanguage, useLanguageStore, type AppLanguage } from '../stores/languageStore';
 import { useThemeStore } from '../stores/themeStore';
 import { applyAccentColor, type ThemePreferences } from '../utils/theme';
+import { transactionToPromise } from '../utils/idbPromise';
 
 const BACKUP_KIND = 'diva-player-full-backup';
 const BACKUP_VERSION = 8 as const;
@@ -432,14 +433,6 @@ export function parseFullBackup(data: unknown): FullBackupPreview | null {
 }
 
 type HistoryStoreSnapshot = Record<string, unknown[]>;
-
-function transactionToPromise(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error);
-  });
-}
 
 async function replaceHistory(events: ListeningPlayEvent[]): Promise<void> {
   const db = await openHistoryDb();
