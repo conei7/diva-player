@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Song } from '../../../types/vocadb';
 import { useTranslateSourceText } from '../../../i18n';
 import { usePlayerStore } from '../../../stores/playerStore';
+import { useFallbackImage } from '../../../hooks/useFallbackImage';
 import { getWideSongThumbnailCandidates } from '../../../utils/songThumbnail';
 import IconButton from '../../ui/IconButton';
 import { MusicNoteIcon, PlayIcon } from '../../ui/icons';
@@ -10,12 +11,8 @@ import { useLocalPlayback } from './useLocalPlayback';
 
 /** The song's 16:9 thumbnail filling the slot (next image on error, none in hidden mode). */
 function SlotArtwork({ song }: { song: Song }) {
-  const hiddenMode = usePlayerStore(state => state.hiddenMode);
   const candidates = useMemo(() => getWideSongThumbnailCandidates(song), [song]);
-  const signature = candidates.join('\u0000');
-  const [failure, setFailure] = useState({ signature, index: 0 });
-  const imageIndex = failure.signature === signature ? failure.index : 0;
-  const imageUrl = hiddenMode ? undefined : candidates[imageIndex];
+  const { imageUrl, onError } = useFallbackImage(candidates);
 
   if (!imageUrl) {
     return (
@@ -32,10 +29,7 @@ function SlotArtwork({ song }: { song: Song }) {
       decoding="async"
       draggable={false}
       className="absolute inset-0 h-full w-full object-cover"
-      onError={() => setFailure(previous => ({
-        signature,
-        index: (previous.signature === signature ? previous.index : 0) + 1,
-      }))}
+      onError={onError}
     />
   );
 }

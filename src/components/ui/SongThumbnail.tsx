@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Song } from '../../types/vocadb';
-import { usePlayerStore } from '../../stores/playerStore';
+import { useFallbackImage } from '../../hooks/useFallbackImage';
 import { getWideSongThumbnailCandidates } from '../../utils/songThumbnail';
 import { formatClockDuration } from '../../utils/songMeta';
 import { useTranslateSourceText } from '../../i18n';
@@ -48,12 +48,8 @@ export default function SongThumbnail({
   children,
 }: SongThumbnailProps) {
   const t = useTranslateSourceText();
-  const hiddenMode = usePlayerStore(state => state.hiddenMode);
   const candidates = useMemo(() => getWideSongThumbnailCandidates(song), [song]);
-  const signature = candidates.join('\u0000');
-  const [failure, setFailure] = useState({ signature, index: 0 });
-  const imageIndex = failure.signature === signature ? failure.index : 0;
-  const imageUrl = hiddenMode ? undefined : candidates[imageIndex];
+  const { imageUrl, onError } = useFallbackImage(candidates);
   const duration = showDuration && song.lengthSeconds > 0 ? formatClockDuration(song.lengthSeconds) : null;
   const hasRank = typeof rank === 'number' && Number.isFinite(rank);
 
@@ -74,10 +70,7 @@ export default function SongThumbnail({
           decoding="async"
           draggable={false}
           className="absolute inset-0 h-full w-full object-cover"
-          onError={() => setFailure(previous => ({
-            signature,
-            index: (previous.signature === signature ? previous.index : 0) + 1,
-          }))}
+          onError={onError}
         />
       ) : (
         <div aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-yt-text-disabled">
