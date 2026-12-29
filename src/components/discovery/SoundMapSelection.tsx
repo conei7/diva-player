@@ -29,7 +29,7 @@ export interface SoundMapSelectionProps {
   isOrigin: boolean;
   playing: boolean;
   known: boolean;
-  /** The local demo / pilot map has no backend: play, save and the ⋮ actions are off. */
+  /** The local demo map has no backend: play, save and the ⋮ actions are off. */
   actionsDisabled: boolean;
   onPlay: () => void;
   onExplore: () => void;

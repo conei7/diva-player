@@ -89,7 +89,7 @@ export default function Layout() {
   const showBottomNav = !musicShell && isMobile && !isWatch;
   const isLocalSoundMapPreview = import.meta.env.DEV
     && location.pathname === '/sound-map'
-    && ['demo', 'pilot'].some(parameter => new URLSearchParams(location.search).get(parameter) === '1');
+    && new URLSearchParams(location.search).get('demo') === '1';
 
   useLayoutEffect(() => {
     const root = document.documentElement;

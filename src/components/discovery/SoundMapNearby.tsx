@@ -17,7 +17,7 @@ export interface SoundMapNearbyProps {
   points: SoundMapPoint[];
   selectedId: number | null;
   songsById: ReadonlyMap<number, Song>;
-  /** Local demo / pilot: no ⋮ and no 「すべて再生」 (there is no backend). */
+  /** Local demo: no ⋮ and no 「すべて再生」 (there is no backend). */
   actionsDisabled: boolean;
   /** Rows shown before 「もっと見る」. */
   initialCount: number;
