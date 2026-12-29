@@ -2828,236 +2828,149 @@ async function testStateRootAndPrivilegeModeContract() {
   }
 }
 
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'crash-reconcile') {
-  await testSigkillStartupReconciliation();
-  console.log('PASS SIGKILL stale secret/journal/lock exact startup reconciliation');
-  process.exit(0);
+async function testSuccessfulDeployment() {
+  const successful = await runScenario('success');
+  assert.equal(successful.result.status, 0, JSON.stringify({
+    error: successful.result.error?.message,
+    signal: successful.result.signal,
+    stdout: successful.result.stdout,
+    stderr: successful.result.stderr,
+    dockerLog: successful.dockerLog,
+    state: successful.state,
+  }, null, 2));
+  assert.ok(successful.state.includes(`api_a.old_image=${oldApiAImageId}`));
+  assert.ok(successful.state.includes(`api_b.old_image=${oldApiBImageId}`));
+  assert.ok(successful.state.includes(`gateway.old_image=${oldGatewayImageId}`));
+  assert.match(successful.state, /migration\.rollback=not-attempted-forward-only/);
+  assert.match(successful.state, /gateway\.candidate=healthy/);
+  assert.match(successful.state, /api_a\.candidate=healthy/);
+  assert.match(successful.state, /api_b\.candidate=healthy/);
+  assert.match(successful.state, /gateway\.update=completed/);
+  assert.match(successful.state, /deployment\.status=completed/);
+  assert.match(successful.state, /deployment\.lock=acquired/);
+  assert.match(successful.state, /candidate_images\.platform=all-exact-linux-arm64/u);
+  assert.match(successful.state, /image_scan\.status=all-exact-receipts-verified/u);
+  assert.match(successful.state, /image_scan\.status=all-exact-receipts-reverified-before-promotion/u);
+  assert.match(successful.state, /published_containers\.platform=all-exact-linux-arm64/u);
+  assert.match(successful.state, /backend_env\.private_cleanup=durable-exact-inode-unlink/u);
+  assert.match(successful.state, /deployment\.lock_cleanup=durable-exact-inode-release/u);
+  assert.equal(successful.privateBackendEnvironment, '');
+  assert.equal(successful.lockOwner, '');
+  for (const service of ['api', 'gateway', 'web']) {
+    assert.match(successful.trivyLog, new RegExp(`^scan ${service} `, 'mu'));
+    assert.match(successful.trivyLog, new RegExp(`^verify ${service} `, 'mu'));
+  }
+  assert.ok(successful.state.includes(`stateful_runtime_contract.postgres_image_id=${postgresImageId}`));
+  assert.ok(successful.state.includes(
+    `stateful_runtime_contract.postgres_migrate_image_id=${postgresMigrateImageId}`,
+  ));
+  assert.match(successful.state, /web\.old_container_id=a{64}/);
+  assert.match(successful.state, /web\.previous_container_id=a{64}/);
+  assert.match(successful.state, /web\.new_container_id=b{64}/);
+  assert.ok(successful.state.includes(`web.candidate_image=${newWebImageId}`));
+  assert.match(successful.state, /web\.candidate_config_hash=web-config/);
+  assert.ok(successful.state.includes(`api_a.candidate_image=${newApiImageId}`));
+  assert.ok(successful.state.includes(`api_b.candidate_image=${newApiImageId}`));
+  assert.match(successful.state, /api_a\.candidate_config_hash=api-a-config/);
+  assert.match(successful.state, /api_b\.candidate_config_hash=api-b-config/);
+  assert.ok(successful.state.includes(`gateway.candidate_image=${newGatewayImageId}`));
+  assert.match(successful.state, /web\.previous_cleanup=completed/);
+  assert.match(successful.state, /api_a\.previous_container_id=d{64}/);
+  assert.match(successful.state, /api_b\.previous_container_id=e{64}/);
+  assert.match(successful.state, /gateway\.previous_container_id=f{64}/);
+  assert.match(successful.state, /api_a\.previous_cleanup=completed/);
+  assert.match(successful.state, /api_b\.previous_cleanup=completed/);
+  assert.match(successful.state, /gateway\.previous_cleanup=completed/);
+  assert.equal(successful.webId, 'b'.repeat(64));
+  assert.equal(successful.apiAId, '4'.repeat(64));
+  assert.equal(successful.apiBId, '5'.repeat(64));
+  assert.equal(successful.gatewayId, '6'.repeat(64));
+  assert.equal(successful.containerEntries.some(entry => entry.includes('_previous_')), false);
+  assert.equal(successful.webImage, newWebImageId);
+  assert.match(successful.dockerLog, /run -d --no-deps --name diva_api_gateway_candidate_/);
+  assert.match(successful.dockerLog, /compose --env-file [^|]+ --project-name backend -f /);
+  assert.match(successful.dockerLog, /create --name vocadb_api_a /u);
+  assert.match(successful.dockerLog, /create --name vocadb_api_b /u);
+  assert.match(successful.dockerLog, /create --name vocadb_api_gateway /u);
+  assert.match(successful.dockerLog, /create --name vocadb_web /u);
+  assert.match(
+    successful.dockerLog,
+    /image inspect --format \{\{\.Id\}\} diva-player-postgres:16\.16-pgvector-0\.8\.6-hardened-r1/u,
+  );
+  assert.match(
+    successful.dockerLog,
+    /image inspect --format \{\{\.Id\}\} diva-player-postgres-migrate:16\.16-hardened-r1/u,
+  );
+  assert.match(
+    successful.dockerLog,
+    /image inspect --format \{\{index \.Config\.Labels "com\.diva\.qdrant\.dockerfile-sha256"\}\} sha256:[0-9a-f]{64}/u,
+  );
+  assert.doesNotMatch(
+    successful.dockerLog,
+    /compose [^\n]*--project-name backend[^\n]* up [^\n]*(?:api_a|api_b|api_gateway|web)/u,
+    'same-project Compose must never discover and delete renamed exact rollback containers',
+  );
+  assertSuccessfulStatelessUpdateTrace(successful);
 }
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'gateway-config-validation') {
-  await testGatewayConfigValidationSettlementContract();
-  console.log('PASS exact gateway configuration validation settlement contract');
-  process.exit(0);
+
+async function testMigrationFailure() {
+  assertMigrationFailureStopsWithUnresolvedDaemonMutation(await runScenario('migration', 'migration'));
 }
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'web-old-rm-timeout') {
-  await testWebOldRemovalTimeout();
-  console.log('PASS deferred old Web cleanup timeout contract');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'state-root') {
-  await testStateRootAndPrivilegeModeContract();
-  console.log('PASS rolling production/test state-root and uid mode contract');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'unowned-api-replacement') {
-  await testUnownedApiReplacementIsPreserved();
-  console.log('PASS unowned API replacement preservation scenario');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'unowned-gateway-replacement') {
-  await testUnownedGatewayReplacementIsPreserved();
-  console.log('PASS unowned gateway replacement preservation scenario');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'unowned-web-replacement') {
-  await testUnownedWebReplacementIsPreserved();
-  console.log('PASS unowned Web replacement preservation scenario');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'gateway-route-swap') {
-  await testGatewayAndRouteIdentitySwapsFailClosed();
-  console.log('PASS gateway and route exact-identity swap scenarios');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'stateful-migrate-retag') {
-  await testStatefulMigrateContractRetagFailsClosed();
-  console.log('PASS migration-helper stable-ref retag fail-closed scenario');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'stateful-qdrant-provenance') {
-  await testStatefulQdrantProvenanceDriftFailsClosed();
-  console.log('PASS Qdrant Dockerfile provenance label fail-closed scenario');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-platform') {
-  await testNormalCandidatePlatformFailsClosed();
-  console.log('PASS normal rolling candidate exact linux/arm64 gate');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'private-runtime') {
-  await testPrivateRuntimeSignalCleanup();
-  console.log('PASS private tmpfs runtime signal cleanup and exact journal/lock release');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'platform') {
-  await testDockerPlatformPreflightFailureCleanup();
-  await testBuildxPreflightFailureCleanup();
-  console.log('PASS rolling Docker platform and buildx preflight');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'image-contract') {
-  testTrivyAndExactImageContract();
-  console.log('PASS rolling Trivy and exact image contract');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy') {
-  await testCandidateScanBatchTimestampContract();
-  await testCandidateTrivyScanFailsClosed();
-  await testCandidateReceiptReverificationFailsBeforePromotion();
-  console.log('PASS rolling candidate Trivy scan and exact receipt gates');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy-batch') {
-  await testCandidateScanBatchTimestampContract();
-  console.log('PASS rolling candidate Trivy common batch timestamp contract');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'prestate-pin') {
-  await testPrestatePinKeepsOldApiImageForRestore();
-  await testPrestatePinIsReleasedAfterSuccess();
-  console.log('PASS rolling prestate image pins');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy-scan') {
-  await testCandidateTrivyScanFailsClosed();
-  console.log('PASS rolling candidate Trivy scan gate');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'candidate-trivy-reverify') {
-  await testCandidateReceiptReverificationFailsBeforePromotion();
-  console.log('PASS rolling candidate Trivy receipt promotion revalidation');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'published-platform') {
-  await testPublishedContainerPlatformFailsClosed();
-  console.log('PASS published container exact linux/arm64 gate');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'secret-cleanup') {
-  await testPrivateBackendEnvironmentIdentitySwapFailsClosed();
-  console.log('PASS private backend environment exact-inode cleanup interlock');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'lock-cleanup') {
-  await testDeployLockCleanupFailureIsNotIgnored();
-  console.log('PASS deploy lock cleanup failure interlock');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'migration') {
-  const migrationFailure = await runScenario('migration', 'migration');
-  assertMigrationFailureStopsWithUnresolvedDaemonMutation(migrationFailure);
-  console.log('PASS migration unresolved daemon mutation fail-stop');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'lock-held') {
-  await testUnverifiableDeploymentLockFailsClosed();
-  console.log('PASS unverifiable rolling deployment lock evidence fail-stop');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'stateful-lock-held') {
-  await testStatefulHardeningLockStopsRollingDeployment();
-  console.log('PASS stateful hardening lock stops rolling deployment before mutation');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'gateway-inventory') {
-  await testGatewayInventoryQueryFailureFailsClosed();
-  console.log('PASS gateway inventory unresolved Docker query fail-stop');
-  process.exit(0);
-}
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'web-inventory') {
-  await testWebInventoryQueryFailureFailsClosed();
-  console.log('PASS Web inventory unresolved Docker query fail-stop');
+
+// DIVA_ROLLING_TEST_ONLY=<name> runs only that group instead of the whole suite.
+const selectableTests = new Map([
+  ['crash-reconcile', [testSigkillStartupReconciliation]],
+  ['gateway-config-validation', [testGatewayConfigValidationSettlementContract]],
+  ['web-old-rm-timeout', [testWebOldRemovalTimeout]],
+  ['state-root', [testStateRootAndPrivilegeModeContract]],
+  ['unowned-api-replacement', [testUnownedApiReplacementIsPreserved]],
+  ['unowned-gateway-replacement', [testUnownedGatewayReplacementIsPreserved]],
+  ['unowned-web-replacement', [testUnownedWebReplacementIsPreserved]],
+  ['gateway-route-swap', [testGatewayAndRouteIdentitySwapsFailClosed]],
+  ['stateful-migrate-retag', [testStatefulMigrateContractRetagFailsClosed]],
+  ['stateful-qdrant-provenance', [testStatefulQdrantProvenanceDriftFailsClosed]],
+  ['candidate-platform', [testNormalCandidatePlatformFailsClosed]],
+  ['private-runtime', [testPrivateRuntimeSignalCleanup]],
+  ['platform', [testDockerPlatformPreflightFailureCleanup, testBuildxPreflightFailureCleanup]],
+  ['image-contract', [testTrivyAndExactImageContract]],
+  ['candidate-trivy', [
+    testCandidateScanBatchTimestampContract,
+    testCandidateTrivyScanFailsClosed,
+    testCandidateReceiptReverificationFailsBeforePromotion,
+  ]],
+  ['candidate-trivy-batch', [testCandidateScanBatchTimestampContract]],
+  ['prestate-pin', [
+    testPrestatePinKeepsOldApiImageForRestore,
+    testPrestatePinIsReleasedAfterSuccess,
+  ]],
+  ['candidate-trivy-scan', [testCandidateTrivyScanFailsClosed]],
+  ['candidate-trivy-reverify', [testCandidateReceiptReverificationFailsBeforePromotion]],
+  ['published-platform', [testPublishedContainerPlatformFailsClosed]],
+  ['secret-cleanup', [testPrivateBackendEnvironmentIdentitySwapFailsClosed]],
+  ['lock-cleanup', [testDeployLockCleanupFailureIsNotIgnored]],
+  ['migration', [testMigrationFailure]],
+  ['lock-held', [testUnverifiableDeploymentLockFailsClosed]],
+  ['stateful-lock-held', [testStatefulHardeningLockStopsRollingDeployment]],
+  ['gateway-inventory', [testGatewayInventoryQueryFailureFailsClosed]],
+  ['web-inventory', [testWebInventoryQueryFailureFailsClosed]],
+  ['success', [testSuccessfulDeployment]],
+  ['incomplete-topology', [testIncompleteTopologyIsRefusedBeforeBuild]],
+]);
+const selectedName = process.env.DIVA_ROLLING_TEST_ONLY;
+if (selectedName) {
+  const selectedTests = selectableTests.get(selectedName);
+  assert.ok(
+    selectedTests,
+    `unknown DIVA_ROLLING_TEST_ONLY ${selectedName}; use one of: ${[...selectableTests.keys()].join(', ')}`,
+  );
+  for (const test of selectedTests) await test();
+  console.log(`PASS rolling deployment: ${selectedName}`);
   process.exit(0);
 }
 
 await testStateRootAndPrivilegeModeContract();
 await testGatewayConfigValidationSettlementContract();
-const successful = await runScenario('success');
-assert.equal(successful.result.status, 0, JSON.stringify({
-  error: successful.result.error?.message,
-  signal: successful.result.signal,
-  stdout: successful.result.stdout,
-  stderr: successful.result.stderr,
-  dockerLog: successful.dockerLog,
-  state: successful.state,
-}, null, 2));
-assert.ok(successful.state.includes(`api_a.old_image=${oldApiAImageId}`));
-assert.ok(successful.state.includes(`api_b.old_image=${oldApiBImageId}`));
-assert.ok(successful.state.includes(`gateway.old_image=${oldGatewayImageId}`));
-assert.match(successful.state, /migration\.rollback=not-attempted-forward-only/);
-assert.match(successful.state, /gateway\.candidate=healthy/);
-assert.match(successful.state, /api_a\.candidate=healthy/);
-assert.match(successful.state, /api_b\.candidate=healthy/);
-assert.match(successful.state, /gateway\.update=completed/);
-assert.match(successful.state, /deployment\.status=completed/);
-assert.match(successful.state, /deployment\.lock=acquired/);
-assert.match(successful.state, /candidate_images\.platform=all-exact-linux-arm64/u);
-assert.match(successful.state, /image_scan\.status=all-exact-receipts-verified/u);
-assert.match(successful.state, /image_scan\.status=all-exact-receipts-reverified-before-promotion/u);
-assert.match(successful.state, /published_containers\.platform=all-exact-linux-arm64/u);
-assert.match(successful.state, /backend_env\.private_cleanup=durable-exact-inode-unlink/u);
-assert.match(successful.state, /deployment\.lock_cleanup=durable-exact-inode-release/u);
-assert.equal(successful.privateBackendEnvironment, '');
-assert.equal(successful.lockOwner, '');
-for (const service of ['api', 'gateway', 'web']) {
-  assert.match(successful.trivyLog, new RegExp(`^scan ${service} `, 'mu'));
-  assert.match(successful.trivyLog, new RegExp(`^verify ${service} `, 'mu'));
-}
-assert.ok(successful.state.includes(`stateful_runtime_contract.postgres_image_id=${postgresImageId}`));
-assert.ok(successful.state.includes(
-  `stateful_runtime_contract.postgres_migrate_image_id=${postgresMigrateImageId}`,
-));
-assert.match(successful.state, /web\.old_container_id=a{64}/);
-assert.match(successful.state, /web\.previous_container_id=a{64}/);
-assert.match(successful.state, /web\.new_container_id=b{64}/);
-assert.ok(successful.state.includes(`web.candidate_image=${newWebImageId}`));
-assert.match(successful.state, /web\.candidate_config_hash=web-config/);
-assert.ok(successful.state.includes(`api_a.candidate_image=${newApiImageId}`));
-assert.ok(successful.state.includes(`api_b.candidate_image=${newApiImageId}`));
-assert.match(successful.state, /api_a\.candidate_config_hash=api-a-config/);
-assert.match(successful.state, /api_b\.candidate_config_hash=api-b-config/);
-assert.ok(successful.state.includes(`gateway.candidate_image=${newGatewayImageId}`));
-assert.match(successful.state, /web\.previous_cleanup=completed/);
-assert.match(successful.state, /api_a\.previous_container_id=d{64}/);
-assert.match(successful.state, /api_b\.previous_container_id=e{64}/);
-assert.match(successful.state, /gateway\.previous_container_id=f{64}/);
-assert.match(successful.state, /api_a\.previous_cleanup=completed/);
-assert.match(successful.state, /api_b\.previous_cleanup=completed/);
-assert.match(successful.state, /gateway\.previous_cleanup=completed/);
-assert.equal(successful.webId, 'b'.repeat(64));
-assert.equal(successful.apiAId, '4'.repeat(64));
-assert.equal(successful.apiBId, '5'.repeat(64));
-assert.equal(successful.gatewayId, '6'.repeat(64));
-assert.equal(successful.containerEntries.some(entry => entry.includes('_previous_')), false);
-assert.equal(successful.webImage, newWebImageId);
-assert.match(successful.dockerLog, /run -d --no-deps --name diva_api_gateway_candidate_/);
-assert.match(successful.dockerLog, /compose --env-file [^|]+ --project-name backend -f /);
-assert.match(successful.dockerLog, /create --name vocadb_api_a /u);
-assert.match(successful.dockerLog, /create --name vocadb_api_b /u);
-assert.match(successful.dockerLog, /create --name vocadb_api_gateway /u);
-assert.match(successful.dockerLog, /create --name vocadb_web /u);
-assert.match(
-  successful.dockerLog,
-  /image inspect --format \{\{\.Id\}\} diva-player-postgres:16\.16-pgvector-0\.8\.6-hardened-r1/u,
-);
-assert.match(
-  successful.dockerLog,
-  /image inspect --format \{\{\.Id\}\} diva-player-postgres-migrate:16\.16-hardened-r1/u,
-);
-assert.match(
-  successful.dockerLog,
-  /image inspect --format \{\{index \.Config\.Labels "com\.diva\.qdrant\.dockerfile-sha256"\}\} sha256:[0-9a-f]{64}/u,
-);
-assert.doesNotMatch(
-  successful.dockerLog,
-  /compose [^\n]*--project-name backend[^\n]* up [^\n]*(?:api_a|api_b|api_gateway|web)/u,
-  'same-project Compose must never discover and delete renamed exact rollback containers',
-);
-assertSuccessfulStatelessUpdateTrace(successful);
-
-if (process.env.DIVA_ROLLING_TEST_ONLY === 'success') {
-  console.log('PASS transactional rolling deployment success scenario');
-  process.exit(0);
-}
+await testSuccessfulDeployment();
 await testWebOldRemovalTimeout();
 
 const candidateTagPresenceError = await runScenario(
@@ -3135,8 +3048,7 @@ assert.match(
   /update --restart unless-stopped ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff/u,
 );
 
-const migrationFailure = await runScenario('migration', 'migration');
-assertMigrationFailureStopsWithUnresolvedDaemonMutation(migrationFailure);
+await testMigrationFailure();
 
 const credentialFailure = await runScenario('api-credential', 'api_candidate_health');
 assert.notEqual(credentialFailure.result.status, 0);
