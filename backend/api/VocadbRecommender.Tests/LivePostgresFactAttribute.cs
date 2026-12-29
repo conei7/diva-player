@@ -1,4 +1,8 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
 
@@ -49,4 +53,36 @@ public sealed class LivePostgresFactAttribute : FactAttribute
 public sealed class LivePostgresCollection
 {
     public const string Name = "Live PostgreSQL";
+}
+
+internal static class LivePostgres
+{
+    /// <summary>A service with the default options and caches of its own.</summary>
+    public static DbService CreateService(string connectionString)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = connectionString,
+            })
+            .Build();
+        var options = Options.Create(new RecommenderOptions());
+        return new DbService(
+            configuration,
+            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
+            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
+            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
+            options);
+    }
+
+    public static async Task ExecuteAsync(
+        string connectionString,
+        string sql,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }

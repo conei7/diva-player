@@ -2,7 +2,6 @@ using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -25,12 +24,12 @@ public sealed class SavedRecommendationsLiveTests : IDisposable
     public async Task SavedLists_LeaveOutASongExcludedAfterTheyWereMade()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, @"
+        await LivePostgres.ExecuteAsync(connectionString, @"
             DELETE FROM songs WHERE id BETWEEN 900650000 AND 900650999;
             INSERT INTO songs (id, name, song_type)
             SELECT id, 'saved-' || id, 'Original' FROM generate_series(900650001, 900650004) AS id;
             INSERT INTO song_discovery_quality (song_id, discovery_eligible)
-            SELECT id, TRUE FROM generate_series(900650001, 900650004) AS id;");
+            SELECT id, TRUE FROM generate_series(900650001, 900650004) AS id;", _timeout.Token);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -71,21 +70,13 @@ public sealed class SavedRecommendationsLiveTests : IDisposable
         }
 
         Assert.All(await ServeAsync(), ids => Assert.Equal(songs, ids));
-        await ExecuteAsync(connectionString, string.Create(
+        await LivePostgres.ExecuteAsync(connectionString, string.Create(
             CultureInfo.InvariantCulture,
-            $"UPDATE song_discovery_quality SET discovery_eligible = FALSE WHERE song_id = {Excluded}"));
+            $"UPDATE song_discovery_quality SET discovery_eligible = FALSE WHERE song_id = {Excluded}"), _timeout.Token);
         Assert.All(await ServeAsync(), ids => Assert.Equal([LastKept, Kept], ids));
     }
 
     private async Task SaveAsync<T>(RecommendationResultCache results, string key, T value) where T : class =>
         await results.GetOrCreateAsync(
             key, _ => Task.FromResult(value), _ => TimeSpan.FromHours(1), _ => 1024, _timeout.Token);
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
 }

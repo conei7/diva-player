@@ -1,7 +1,3 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -21,7 +17,7 @@ public sealed class CloseSpellingLiveTests : IDisposable
     [LivePostgresFact]
     public async Task FindsTitlesNamesAndBothTogether()
     {
-        var db = CreateService(await InsertSongsAsync());
+        var db = LivePostgres.CreateService(await InsertSongsAsync());
 
         Assert.Equal(["ツヅリテストガール"], await db.FindCloseSpellingAsync("ツヅリテストガル", _timeout.Token));
         Assert.Equal(["tsuzuritestp"], await db.FindCloseSpellingAsync("tsuzuritesttp", _timeout.Token));
@@ -35,9 +31,7 @@ public sealed class CloseSpellingLiveTests : IDisposable
     private async Task<string> InsertSongsAsync()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand("""
+        await LivePostgres.ExecuteAsync(connectionString, """
             DELETE FROM songs WHERE id BETWEEN 900200000 AND 900200999;
             DELETE FROM artists WHERE id BETWEEN 900200000 AND 900200999;
             INSERT INTO artists (id, name, artist_type) VALUES
@@ -48,25 +42,7 @@ public sealed class CloseSpellingLiveTests : IDisposable
                 (900200003, 'ツヅリロシカ', 'ツヅリハチ feat. 初音ミク', 'Original', 1000, '{}'),
                 (900200004, 'ツヅリノツヅリローシカ', 'someone', 'Original', 9000000, '{}');
             INSERT INTO song_artists (song_id, artist_id, is_producer) VALUES (900200001, 900200001, TRUE);
-            """, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
+            """, _timeout.Token);
         return connectionString;
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 }

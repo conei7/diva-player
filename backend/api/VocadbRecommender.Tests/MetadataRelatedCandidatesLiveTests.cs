@@ -1,7 +1,5 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Npgsql;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 using VocadbRecommender.Services;
@@ -32,7 +30,7 @@ public sealed class MetadataRelatedCandidatesLiveTests : IDisposable
     public async Task Candidates_KeepOnlyEligibleSongsWithRelatedEvidence_AndLaterPagesReuseThem()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await ExecuteAsync(connectionString, FixtureSql);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql, _timeout.Token);
         var collection = $"diva_api_related_{Guid.NewGuid():N}";
         using var client = new QdrantClient(new Uri(LiveQdrantFactAttribute.RequiredEndpoint()));
         await client.CreateCollectionAsync(
@@ -52,7 +50,7 @@ public sealed class MetadataRelatedCandidatesLiveTests : IDisposable
                     Point(OtherSeed, 0f, 1f),
                 ],
                 cancellationToken: _timeout.Token);
-            var (db, options) = CreateDb(connectionString);
+            var db = LivePostgres.CreateService(connectionString);
             var qdrant = new QdrantService(
                 Options.Create(new RecommenderOptions
                 {
@@ -61,7 +59,7 @@ public sealed class MetadataRelatedCandidatesLiveTests : IDisposable
                 }),
                 _ => Task.FromResult("related-test"));
             var results = new RecommendationResultCache(
-                new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance));
+                new RecommendationObjectCache(Options.Create(new RecommenderOptions()), NullLogger<RecommendationObjectCache>.Instance));
 
             var (first, firstHit) = await MetadataRelatedCandidates.GetAsync(qdrant, db, results, Seed, _timeout.Token);
 
@@ -103,32 +101,6 @@ public sealed class MetadataRelatedCandidatesLiveTests : IDisposable
 
     private static PointStruct Point(int id, float x, float y) =>
         new() { Id = (ulong)id, Vectors = new[] { x, y } };
-
-    private async Task ExecuteAsync(string connectionString, string sql)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
-    }
-
-    private static (DbService Db, IOptions<RecommenderOptions> Options) CreateDb(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        var db = new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
-        return (db, options);
-    }
 
     // The seed (001) is by producer 910500001 and has the genre tag 920500001.
     // 002 shares the tag, 003 shares nothing, 004 shares the producer, 005 covers

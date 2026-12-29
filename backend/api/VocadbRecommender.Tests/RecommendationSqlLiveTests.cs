@@ -1,8 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -28,7 +24,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         var infos = await db.GetSongInfoBatchAsync(
             [900000003, 900000001, 900000002, 900000001],
@@ -84,7 +80,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         var ranked = await db.GetMetadataRelationshipCandidateIdsAsync(
             SeedSongId, 100, _timeout.Token);
@@ -102,7 +98,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         // 104 and 106 tie with 102 and 103 before the eligibility check;
         // neither may take a slot.
@@ -117,7 +113,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         // From a cover: its original, then versions of the cover, then the
         // original's other versions. The seed itself is left out.
@@ -135,7 +131,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         // 309 is by both producers and is listed once. 302 and 304 tie, so the
         // song ID decides; 303 has no favorites and comes last. Left out: the
@@ -171,7 +167,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
             FROM generate_series(900000400, 900000499) AS id;
             INSERT INTO song_discovery_quality (song_id, discovery_eligible)
             SELECT id, TRUE FROM generate_series(900000400, 900000499) AS id;");
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
         int[] expected = [900000480, .. Enumerable.Range(900000401, 99).Where(id => id != 900000480)];
 
         // The page asks for more songs each time and shows only the new ones.
@@ -201,7 +197,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
                 (900000503, 'Youtube', 'live-sHARED', 'Original', FALSE),
                 (900000504, 'Youtube', 'live-Disabled', 'Original', TRUE),
                 (900000504, 'NicoNicoDouga', 'sm900000504', 'Original', TRUE);");
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
         static Dictionary<string, int> SongIds(Dictionary<string, string> songs) => songs.ToDictionary(
             song => song.Key,
             song => JsonDocument.Parse(song.Value).RootElement.GetProperty("id").GetInt32());
@@ -220,7 +216,7 @@ public sealed class RecommendationSqlLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ResetFixturesAsync(connectionString);
-        var db = CreateService(connectionString);
+        var db = LivePostgres.CreateService(connectionString);
 
         var eligibility = await db.GetDiscoveryEligibilityBySongIdsAsync(
             [900000001, 900000002, 900000003, 899999999, 0, -1, 900000001],
@@ -245,29 +241,9 @@ public sealed class RecommendationSqlLiveTests : IDisposable
         Assert.Equal(899999500, bounded.Keys.Max());
     }
 
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
-    }
-
     private async Task ResetFixturesAsync(string connectionString, string additionalSql = "")
     {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand(FixtureSql + additionalSql, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
+        await LivePostgres.ExecuteAsync(connectionString, FixtureSql + additionalSql, _timeout.Token);
     }
 
     // Songs 9000000xx mirror backend/database/tests/recommendation_song_info_contract.sql.

@@ -1,8 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Npgsql;
 using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
@@ -26,7 +22,7 @@ public sealed class SongSearchPagingLiveTests : IDisposable
     [LivePostgresFact]
     public async Task Pages_ShowEveryTiedSongOnce_InAFixedOrder()
     {
-        var db = CreateService(await InsertTiedSongsAsync());
+        var db = LivePostgres.CreateService(await InsertTiedSongsAsync());
         var expected = Enumerable.Range(FirstId, SongCount).Reverse().ToArray();
 
         foreach (var sort in new[] { "PublishDate", "FavoritedTimes", "RatingScore", "TotalViews", "Name" })
@@ -53,33 +49,13 @@ public sealed class SongSearchPagingLiveTests : IDisposable
     private async Task<string> InsertTiedSongsAsync()
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(_timeout.Token);
-        await using var command = new NpgsqlCommand($$"""
+        await LivePostgres.ExecuteAsync(connectionString, $$"""
             DELETE FROM songs WHERE id BETWEEN 900300000 AND 900300999;
             INSERT INTO songs (id, name, song_type, publish_date, raw_json)
             SELECT id, 'tied-paging-song', 'Original', DATE '2020-01-01',
                    jsonb_build_object('id', id, 'albums', '[]'::jsonb)
             FROM generate_series({{FirstId}}, {{FirstId + SongCount - 1}}) AS id;
-            """, connection);
-        await command.ExecuteNonQueryAsync(_timeout.Token);
+            """, _timeout.Token);
         return connectionString;
-    }
-
-    private static DbService CreateService(string connectionString)
-    {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Postgres"] = connectionString,
-            })
-            .Build();
-        var options = Options.Create(new RecommenderOptions());
-        return new DbService(
-            configuration,
-            new ApiDatabaseConnectionBudget(ApiBulkheadOptions.FromConfiguration(configuration)),
-            new RecommendationObjectCache(options, NullLogger<RecommendationObjectCache>.Instance),
-            new SearchResponseCache(options, NullLogger<SearchResponseCache>.Instance),
-            options);
     }
 }
