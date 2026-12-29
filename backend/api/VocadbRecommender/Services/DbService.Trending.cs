@@ -263,7 +263,7 @@ public partial class DbService
             "alltime" => "g.popular_score DESC, g.view_growth DESC, s.favorited_times DESC NULLS LAST, s.id ASC",
             "pace" => "g.recent_score DESC, g.view_growth DESC, s.publish_date DESC, s.id ASC",
             "deep" => "g.deep_score DESC, g.quality_score DESC, g.view_growth DESC",
-            _ => "g.popular_score + (g.ranking_noise - 0.5) * 0.035 DESC, g.growth_rate DESC, s.favorited_times DESC NULLS LAST",
+            _ => throw new ArgumentOutOfRangeException(nameof(request), normalizedMode, "Unknown ranking mode."),
         };
         var sourceTable = normalizedMode switch
         {
@@ -283,7 +283,6 @@ public partial class DbService
         // until the first analytics snapshot arrived.
         var minimumCondition = normalizedMode switch
         {
-            "growth" => "g.popular_score > 0",
             "weekly" => "g.average_daily_growth > 0",
             "surge" => "g.view_growth > 0",
             "alltime" => "g.popular_score > 0",
@@ -706,35 +705,13 @@ public partial class DbService
                         ELSE 0
                     END AS growth_rate,
                     {(isSurge ? "COALESCE(b.surge_rate, 0)" : "0")}::double precision AS surge_rate,
-                    (
-                        CASE WHEN b.youtube_views >= 100
-                            THEN LN(1 + GREATEST(0, l.youtube_views - b.youtube_views))
-                            ELSE 0.35 * LN(1 + l.youtube_views)
-                        END
-                        + LN(1 + ({growthNicoWeightSql} * CASE WHEN b.nico_views >= 100
-                            THEN GREATEST(0, l.nico_views - b.nico_views)
-                            ELSE 0.35 * l.nico_views
-                        END))
-                        + 0.5 * LN(1 + COALESCE(s.favorited_times, 0))
-                    ) AS popular_score,
                     CASE WHEN COALESCE(q.duration_score, 0.5) < 0.50
                         THEN GREATEST(0, COALESCE(q.quality_score, 0.5) - 0.25)
                         ELSE COALESCE(q.quality_score, 0.5)
                     END AS quality_score,
-                    COALESCE(q.duration_score, 0.5) AS duration_score,
                     COALESCE(q.support_score, 0) AS support_score,
                     COALESCE(q.reason_codes, ARRAY['quality_missing']::text[]) AS quality_reasons,
-                    COALESCE(q.discovery_eligible, FALSE) AS discovery_eligible,
-                    (
-                        (
-                            CASE WHEN b.youtube_views >= 100 THEN GREATEST(0, l.youtube_views - b.youtube_views) ELSE 0 END
-                            + ({growthNicoWeightSql} * CASE WHEN b.nico_views >= 100 THEN GREATEST(0, l.nico_views - b.nico_views) ELSE 0 END)
-                        )
-                        * EXP(-GREATEST(0, CURRENT_DATE - s.publish_date) / 30.0)
-                    ) AS recent_score,
-                    CASE WHEN $4 = 0 THEN 0.5
-                         ELSE mod(abs(hashtext(s.id::text || ':' || $4::text))::bigint, 100000)::double precision / 100000.0
-                    END AS ranking_noise
+                    COALESCE(q.discovery_eligible, FALSE) AS discovery_eligible
                 FROM baseline b
                 JOIN songs s ON s.id = b.song_id
                 JOIN latest l ON l.song_id = b.song_id
@@ -743,9 +720,6 @@ public partial class DbService
             surge_ranked AS (
                 SELECT
                     g.*,
-                    PERCENT_RANK() OVER (ORDER BY g.view_growth) AS growth_percentile,
-                    PERCENT_RANK() OVER (ORDER BY g.surge_rate) AS acceleration_percentile,
-                    PERCENT_RANK() OVER (ORDER BY g.growth_rate) AS relative_growth_percentile,
                     CASE
                         WHEN g.view_growth >= 1000 AND g.surge_rate >= 1.5 THEN 2
                         ELSE 1
@@ -777,7 +751,6 @@ public partial class DbService
                     0::double precision AS surge_rate,
                     LN(1 + {currentSongTotalViewsSql}) AS popular_score,
                     COALESCE(q.quality_score, 0.5) AS quality_score,
-                    COALESCE(q.duration_score, 0.5) AS duration_score,
                     COALESCE(q.support_score, 0) AS support_score,
                     COALESCE(q.reason_codes, ARRAY['quality_missing']::text[]) AS quality_reasons,
                     -- A missing quality row is normal for a newly ingested
@@ -789,9 +762,6 @@ public partial class DbService
                         {currentSongTotalViewsSql}::double precision
                         / GREATEST(1, CURRENT_DATE - s.publish_date)
                     ) AS recent_score,
-                    CASE WHEN $4 = 0 THEN 0.5
-                         ELSE mod(abs(hashtext(s.id::text || ':' || $4::text))::bigint, 100000)::double precision / 100000.0
-                    END AS ranking_noise,
                     (
                         0.60 * COALESCE(q.quality_score, 0.5)
                         + 0.20 * COALESCE(q.support_score, 0)
