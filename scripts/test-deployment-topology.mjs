@@ -48,7 +48,10 @@ assert.match(services.qdrant, /^ {6}- qdrant_data:\/qdrant\/storage$/mu);
 assert.doesNotMatch(await read(`${api}/appsettings.json`), /Password=/iu);
 assert.doesNotMatch(compose + await read('backend/.env.example'), /vocadb_secret/u);
 
-const ports = block => [...block.matchAll(/^ {6}- "?([^"\s]*:\d+)"?(?:\s|$)/gmu)].map(match => match[1]);
+const ports = block => {
+  const [, , entries = ''] = block.match(/^( +)ports:(.*(?:\n\1 +.*)*)/mu) ?? [];
+  return entries.split('\n').map(line => line.replace(/ #.*|^ *- |"/gu, '').trim()).filter(Boolean);
+};
 assert.deepEqual(
   Object.fromEntries(Object.entries({ ...services, apiCommon })
     .map(([name, block]) => [name, ports(block)])
@@ -62,6 +65,7 @@ assert.deepEqual(
   },
 );
 assert.doesNotMatch(compose, /^\s+(?:privileged|network_mode|pid|ipc):/mu);
+assert.equal(compose.match(/^\s+cap_add:/gmu)?.length, 1, 'Only the PostgreSQL entrypoint gets capabilities back.');
 
 for (const [name, block] of Object.entries({
   apiCommon, postgres: services.postgres, qdrant: services.qdrant, migrate: services.migrate,

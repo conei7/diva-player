@@ -1489,8 +1489,8 @@ def cleanup_blocked_since(info: dict, previous: dict, now: datetime) -> str | No
     """When the cleanup became blocked; the cleanup itself records only its latest attempt."""
     since = (previous.get("capacity") or {}).get("cleanupBlockedSince")
     status = ((info.get("qdrant") or {}).get("cleanup") or {}).get("status")
-    if status is None:
-        return since  # A missing report says nothing about the cleanup.
+    if status in (None, "deferred"):
+        return since  # No report, or the lock was busy: neither says the cleanup works again.
     if status != "blocked":
         return None
     started = _notification_time(since)

@@ -63,8 +63,10 @@ class CapacityViolationTests(unittest.TestCase):
         since = info['cleanupBlockedSince']
         self.assertEqual((since, violations), (self.now.isoformat(), []))
         self.now += timedelta(days=14, minutes=-1)
-        info, violations = self.capacity({'capacity': info}, cleanup=None)
-        self.assertEqual((info['cleanupBlockedSince'], violations), (since, []))
+        for status in (None, 'deferred'):
+            info, violations = self.capacity({'capacity': info}, cleanup=status)
+            self.assertEqual((info['cleanupBlockedSince'], violations), (since, []))
+            self.assertIsNone(self.capacity({}, cleanup=status)[0]['cleanupBlockedSince'])
         self.now += timedelta(minutes=1)
         info, violations = self.capacity({'capacity': info})
         self.assertEqual([item['id'] for item in violations], ['maintenance:qdrant-cleanup'])
