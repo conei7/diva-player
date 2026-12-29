@@ -444,7 +444,7 @@ function SingleSoundMapPage() {
 
   const withSelectedSong = async (action: (song: Song) => void) => {
     if (!selected) return;
-    const song = songsById.get(selected.songId) ?? (await getSongsByIds([selected.songId]))[0];
+    const song = songsById.get(selected.songId) ?? (await getSongsByIds([selected.songId]).catch(() => []))[0];
     if (song) action(song);
   };
 

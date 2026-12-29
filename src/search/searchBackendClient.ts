@@ -2,7 +2,7 @@ import type { Song, SongType } from '../types/vocadb';
 import type { GlobalFilterSettings } from '../stores/globalFilterStore';
 import { AsyncTtlCache } from '../utils/asyncTtlCache';
 import { withDefaultSongName } from '../utils/entryNames';
-import { scheduleFetch, type RequestPriority } from '../utils/requestScheduler';
+import { scheduleFetch, throwIfOverQuota, type RequestPriority } from '../utils/requestScheduler';
 import {
   parseServerTiming,
   performanceNow,
@@ -181,6 +181,7 @@ export async function searchSongsBackend(
     const response = await startupRequest?.response.catch(() => null)
       ?? await scheduleFetch(url, undefined, params.priority ?? 'foreground');
     const responseAt = performanceNow();
+    throwIfOverQuota(response);
     if (!response.ok) throw new Error('Search failed');
     const data: { items: Song[]; totalCount: number | null } = await response.json();
     const parsedAt = performanceNow();

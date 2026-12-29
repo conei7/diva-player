@@ -112,6 +112,24 @@ async function fetchAndReport(input: RequestInfo | URL, init: RequestInit | unde
   }
 }
 
+/** The longest wait for a full quota: after it the caller shows its own retry. */
+const MAX_QUOTA_WAIT_MS = 5_000;
+
+/**
+ * Our API answered 429 also after the wait. The server is up and VocaDB is not asked instead, so
+ * this error goes past the fallbacks to the caller.
+ */
+export class ApiQuotaError extends Error {
+  constructor() {
+    super('API request quota is used up');
+    this.name = 'ApiQuotaError';
+  }
+}
+
+export function throwIfOverQuota(response: Response): void {
+  if (response.status === 429) throw new ApiQuotaError();
+}
+
 /** As long as the search cache: an unused answer must not appear much later in the session. */
 const STARTUP_RESPONSE_TTL_MS = 60_000;
 
@@ -127,40 +145,47 @@ async function takeStartupResponse(url: string): Promise<Response | null> {
   return await entry?.response.catch(() => null) ?? null;
 }
 
-export function scheduleFetch(
+/** The wait a quota answer asks for, or null when it gives none that is worth waiting for. */
+function quotaWaitMs(response: Response): number | null {
+  const rawDelay = response.headers.get('Retry-After');
+  const seconds = rawDelay?.trim() ? Number(rawDelay) : NaN;
+  const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(rawDelay ?? '') - Date.now();
+  return Number.isFinite(delay) && delay >= 0 && delay <= 60_000 ? Math.min(delay, MAX_QUOTA_WAIT_MS) : null;
+}
+
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Request was aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export async function scheduleFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
   priority: RequestPriority = 'normal',
   scheduler: RequestScheduler = apiRequestScheduler,
 ): Promise<Response> {
-  return scheduler.run(async () => {
+  const signal = init?.signal ?? undefined;
+  const response = await scheduler.run(async () => {
     // startup.js sends plain GETs only, and they cannot follow a caller's AbortSignal.
     const started = typeof window !== 'undefined' && typeof input === 'string' && !init
       ? await takeStartupResponse(input)
       : null;
     // An error answer counts as the first attempt too, so a slow or busy server is not asked twice.
-    const response = started ?? await fetchAndReport(input, init, scheduler);
-    // A transient quota response must not disable the recommender or fan out
-    // into public fallback requests. Honour a bounded server retry once.
-    if (response.status !== 429) return response;
-    const rawDelay = response.headers.get('Retry-After');
-    const seconds = rawDelay?.trim() ? Number(rawDelay) : NaN;
-    const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(rawDelay ?? '') - Date.now();
-    if (!Number.isFinite(delay) || delay < 0 || delay > 60_000) return response;
-    await new Promise<void>((resolve, reject) => {
-      const signal = init?.signal;
-      const abort = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', abort);
-        reject(new DOMException('Request was aborted', 'AbortError'));
-      };
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', abort);
-        resolve();
-      }, delay);
-      if (signal?.aborted) abort();
-      else signal?.addEventListener('abort', abort, { once: true });
-    });
-    return fetchAndReport(input, init, scheduler);
-  }, priority, init?.signal ?? undefined);
+    return started ?? fetchAndReport(input, init, scheduler);
+  }, priority, signal);
+  // A full quota is asked once more after a short wait, which holds no request slot.
+  const wait = response.status === 429 ? quotaWaitMs(response) : null;
+  if (wait === null) return response;
+  await abortableDelay(wait, signal);
+  return scheduler.run(() => fetchAndReport(input, init, scheduler), priority, signal);
 }

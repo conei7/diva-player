@@ -117,6 +117,28 @@ describe('RequestScheduler', () => {
     } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
 
+  it('lets other requests through while it waits, and gives up after a few seconds', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (input: string) => (input === '/open'
+      ? new Response('{}')
+      : new Response('{}', { status: 429, headers: { 'Retry-After': '60' } })));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const statuses: number[] = [];
+      // As many as there are request slots.
+      const overQuota = Array.from({ length: 4 }, (_, index) => scheduleFetch(`/full/${index}`)
+        .then(response => statuses.push(response.status)));
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await scheduleFetch('/open')).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(statuses).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all(overQuota);
+      expect(statuses).toEqual([429, 429, 429, 429]);
+      expect(fetchMock).toHaveBeenCalledTimes(9);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
   it('cancels quota waiting without sending a retry', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 429, headers: { 'Retry-After': '60' } }));
