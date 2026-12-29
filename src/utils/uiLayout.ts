@@ -6,10 +6,6 @@ export const UI_LAYOUT_STORAGE_KEY = 'diva_uiLayout';
 export type UiLayout = 'standard' | 'music';
 export const DEFAULT_UI_LAYOUT: UiLayout = 'standard';
 
-export function isUiLayout(value: unknown): value is UiLayout {
-  return value === 'standard' || value === 'music';
-}
-
 export function normalizeUiLayout(value: unknown): UiLayout {
   return value === 'music' ? 'music' : DEFAULT_UI_LAYOUT;
 }

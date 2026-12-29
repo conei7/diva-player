@@ -238,9 +238,3 @@ export interface PlaylistFolder {
   createdAt: number;
   updatedAt: number;
 }
-
-// ─── プレイヤー状態で使う再生可能PV情報 ───
-export interface PlayablePV {
-  song: Song;
-  pv: PV;
-}

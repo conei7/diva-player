@@ -3,7 +3,6 @@ import type { SmartPlaylistRule, Song } from '../types/vocadb';
 import {
   createAllPlaylistsBackupPayload,
   createPlaylistExportPayload,
-  formatTotalDuration,
   parsePlaylistBackup,
   parsePlaylistImport,
   uniquePlaylistName,
@@ -146,11 +145,5 @@ describe('playlist names and totals', () => {
     expect(uniquePlaylistName('作業用BGM', ['後で聴く'])).toBe('作業用BGM');
     expect(uniquePlaylistName('作業用BGM', ['作業用BGM'])).toBe('作業用BGM (2)');
     expect(uniquePlaylistName(' 作業用BGM ', ['作業用BGM', '作業用BGM (2)'])).toBe('作業用BGM (3)');
-  });
-
-  it('formats the total length in the UI language', () => {
-    expect(formatTotalDuration(4_740)).toBe('1時間19分');
-    expect(formatTotalDuration(2_059, 'ja')).toBe('34分');
-    expect(formatTotalDuration(4_740, 'en')).toBe('1 hr 19 min');
   });
 });

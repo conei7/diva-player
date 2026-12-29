@@ -1,7 +1,5 @@
 import type { Playlist, PlaylistFolder, PlaylistSyncState, Song, SmartPlaylistRule } from '../types/vocadb';
-import type { AppLanguage } from '../stores/languageStore';
 import { normalizeSmartPlaylistRule } from './smartPlaylist';
-import { formatTotalDuration as formatTotalDurationForLanguage } from './songMeta';
 
 export type PlaylistBackupFolder = {
   id: string;
@@ -22,11 +20,6 @@ export type PlaylistBackupItem = {
 
 export function toSafeFileName(name: string): string {
   return name.trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_') || 'playlist';
-}
-
-/** Total length of a playlist: 1時間19分 / 34分 (English: 1 hr 19 min / 34 min). */
-export function formatTotalDuration(totalSeconds: number, language: AppLanguage = 'ja'): string {
-  return formatTotalDurationForLanguage(totalSeconds, language);
 }
 
 /** The name itself when it is free, otherwise 「{name} (2)」, 「{name} (3)」… */

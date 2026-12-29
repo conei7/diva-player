@@ -1,5 +1,3 @@
-export type MenuNavigationKey = 'ArrowDown' | 'ArrowUp' | 'Home' | 'End';
-
 /** Return the next menu item index, or null for keys that do not navigate. */
 export function getMenuNextIndex(
   key: string,

@@ -8,7 +8,6 @@ export interface HistoryLikeEntry {
 export interface ScoredSong {
   song: Song;
   score: number;
-  breakdown?: QueueCandidateScoreBreakdown;
 }
 
 export interface ImplicitFeedbackBreakdown {

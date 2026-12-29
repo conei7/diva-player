@@ -1,4 +1,4 @@
-import type { Song, SongType } from '../types/vocadb';
+import type { Song } from '../types/vocadb';
 import type { GlobalFilterSettings } from '../stores/globalFilterStore';
 import type { AppLanguage } from '../stores/languageStore';
 
@@ -274,11 +274,4 @@ export function getDiscoveryRelaxationShortLabel(language: AppLanguage = 'ja'): 
 
 export function requiresExternalViewCounts(settings: GlobalFilterSettings): boolean {
   return settings.enabled && (settings.minYoutubeViews > 0 || settings.minNicoViews > 0);
-}
-
-export function isSongType(value: string): value is SongType {
-  return [
-    'Original', 'Remaster', 'Remix', 'Cover', 'Arrangement', 'Instrumental',
-    'Mashup', 'MusicPV', 'DramaPV', 'Other', 'Unspecified',
-  ].includes(value as SongType);
 }
