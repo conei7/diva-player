@@ -4,16 +4,16 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 spec = importlib.util.spec_from_file_location('health', Path(__file__).with_name('collect-sbc-runtime-health.py'))
 health = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(health)
 
 
-class ForecastAlertTests(unittest.TestCase):
+class CapacityReportRefreshTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 10, 24, tzinfo=timezone.utc)
-        self.previous = {}
 
     def test_compaction_and_restore_invalidate_a_fresh_capacity_inventory(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -37,46 +37,84 @@ class ForecastAlertTests(unittest.TestCase):
                 self.assertFalse(health.capacity_report_needs_refresh(info, self.now, summary))
                 self.assertTrue(health.capacity_report_needs_refresh(info, self.now + timedelta(minutes=5), summary))
 
-    def step(self, days, status='growing', minutes=1):
-        self.now += timedelta(minutes=minutes)
-        info = {'forecastStatus': status, 'daysUntilReserveExhaustion': days}
-        result = health.advance_capacity_forecast(info, self.previous, self.now)
-        self.previous = {'capacity': {'forecastAlert': result}}
-        return result
 
-    def test_short_peaks_and_boundary_flapping_do_not_alert(self):
-        for _ in range(60):
-            self.assertFalse(self.step(29)['active'])
-            self.assertFalse(self.step(23)['active'])
-            self.assertFalse(self.step(30.8)['active'])
+GIB = 1024**3
+WEBHOOK = {'DIVA_ALERT_WEBHOOK_URL': 'https://discord.com/api/webhooks/123/fake'}
 
-    def test_sustained_failure_hysteresis_and_recovery(self):
-        self.step(29)
-        for _ in range(29):
-            self.assertFalse(self.step(29)['active'])
-        self.assertTrue(self.step(29)['active'])
-        for _ in range(40):
-            self.assertTrue(self.step(34.99)['active'])
-        self.step(35)
-        for _ in range(29):
-            self.assertTrue(self.step(35)['active'])
-        self.assertFalse(self.step(35)['active'])
 
-    def test_unknown_and_collection_gap_cannot_confirm_recovery(self):
-        self.previous = {'critical': [{'id': 'capacity:forecast'}]}
-        self.assertTrue(self.step(None, 'unknown')['active'])
-        self.step(40)
-        self.assertTrue(self.step(40, minutes=31)['active'])
-        self.assertTrue(self.step(None, 'insufficient-samples')['active'])
-        self.assertIsNone(self.previous['capacity']['forecastAlert']['recoveryStartedAt'])
+class CapacityViolationTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 30, tzinfo=timezone.utc)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.state_dir = Path(temporary.name)
 
-    def test_no_growth_can_recover_and_future_timestamp_is_rejected(self):
-        self.previous = {'capacity': {'forecastAlert': {'active': True}}}
-        for _ in range(31):
-            result = self.step(None, 'no-positive-growth')
-        self.assertFalse(result['active'])
-        self.previous['capacity']['forecastAlert']['breachStartedAt'] = (self.now + timedelta(days=1)).isoformat()
-        self.assertFalse(self.step(20)['active'])
+    def capacity(self, previous, cleanup='blocked', free=40):
+        report = {'status': 'success', 'checkedAt': self.now.isoformat(), 'requiredFreeBytes': 20 * GIB}
+        if cleanup:
+            report['qdrant'] = {'cleanup': {'status': cleanup}}
+        disk = {'disk': {'availableBytes': free * GIB, 'totalBytes': 100 * GIB}}
+        with patch.object(health, '_run_command', return_value=json.dumps(report)), \
+                patch.object(health, 'capacity_report_needs_refresh', return_value=True):
+            return health.operation_capacity(disk, previous, self.state_dir, self.now)
+
+    def test_blocked_cleanup_is_reported_after_fourteen_days(self):
+        info, violations = self.capacity({})
+        since = info['cleanupBlockedSince']
+        self.assertEqual((since, violations), (self.now.isoformat(), []))
+        self.now += timedelta(days=14, minutes=-1)
+        info, violations = self.capacity({'capacity': info}, cleanup=None)
+        self.assertEqual((info['cleanupBlockedSince'], violations), (since, []))
+        self.now += timedelta(minutes=1)
+        info, violations = self.capacity({'capacity': info})
+        self.assertEqual([item['id'] for item in violations], ['maintenance:qdrant-cleanup'])
+        for status in ('observing', 'empty'):
+            cleared, violations = self.capacity({'capacity': info}, cleanup=status)
+            self.assertEqual((cleared['cleanupBlockedSince'], violations), (None, []))
+        self.assertEqual(self.capacity({'capacity': cleared})[0]['cleanupBlockedSince'], self.now.isoformat())
+
+    def test_unusable_start_time_starts_the_count_again(self):
+        for since in ('broken', 5, (self.now + timedelta(days=1)).isoformat()):
+            info, violations = self.capacity({'capacity': {'cleanupBlockedSince': since}})
+            self.assertEqual((info['cleanupBlockedSince'], violations), (self.now.isoformat(), []))
+
+    def test_low_space_is_still_reported_at_once(self):
+        _, violations = self.capacity({}, free=27)
+        self.assertEqual([item['id'] for item in violations], ['capacity:operation-headroom'])
+
+    def test_saved_forecast_incident_recovers_by_itself(self):
+        stuck = ['capacity:forecast', 'maintenance:qdrant-cleanup']
+        saved = {
+            'checkedAt': (self.now - timedelta(minutes=1)).isoformat(), 'notificationSchemaVersion': 3,
+            'critical': [{'id': item, 'message': 'old'} for item in stuck],
+            'violations': [{'id': item, 'message': 'old'} for item in stuck],
+            'consecutiveViolations': dict.fromkeys(stuck, 50000),
+            'violationStartedAt': dict.fromkeys(stuck, '2026-11-20T05:55:17.746Z'),
+            'incidentStartedAt': dict.fromkeys(stuck, '2026-11-20T05:55:17.746Z'),
+            'notifiedCriticalIds': stuck, 'pendingIncidentIds': [], 'pendingRecoveryIds': [],
+            'capacity': {'forecastAlert': {'active': True}},
+        }
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"id": "1000"}'
+        with patch.dict(health.os.environ, WEBHOOK), \
+                patch.object(health.urllib_request, 'urlopen', return_value=response) as send:
+            for _ in range(30):
+                capacity, violations = self.capacity(saved)
+                snapshot = health.evaluate_runtime_snapshot({
+                    'checkedAt': self.now.isoformat(), 'capacity': capacity, 'capacityViolations': violations,
+                    'haproxy': [{'slot': slot, 'status': 'UP'} for slot in ('api_a', 'api_b')],
+                }, saved)
+                saved = health.apply_critical_notification(snapshot, saved, debounce=True, coalesce_public=True)
+                self.now += timedelta(minutes=1)
+        self.assertEqual((saved['status'], saved['critical'], saved['violations']), ('ok', [], []))
+        for field in ('notifiedCriticalIds', 'pendingIncidentIds', 'pendingRecoveryIds'):
+            self.assertEqual(saved[field], [])
+        self.assertEqual(saved['incidentStartedAt'], {})
+        self.assertNotIn('forecastAlert', saved['capacity'])
+        self.assertLessEqual(send.call_count, 2)
+        for call in send.call_args_list:
+            self.assertNotIn('Confirmed incidents', json.loads(call.args[0].data)['content'])
 
 
 if __name__ == '__main__':

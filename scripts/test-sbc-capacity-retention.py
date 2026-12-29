@@ -130,12 +130,20 @@ class CacheRetentionTests(unittest.TestCase):
             root = Path(temp).resolve()
             (root / 'rolling-deployment-active').write_text('control-reference')
             proc = root / 'proc'
-            for pid, line in ((os.getpid(), b'own-command'), (1, b'other\x00command')):
+            ended = 2
+            for pid, line in ((os.getpid(), b'own-command'), (1, b'other\x00command'), (ended, b'')):
                 (proc / str(pid)).mkdir(parents=True)
                 (proc / str(pid) / 'cmdline').write_bytes(line)
+            read_bytes = Path.read_bytes
+
+            def read_unless_ended(path):
+                if path.parent.name == str(ended):
+                    raise ProcessLookupError
+                return read_bytes(path)
             container = {'Image': 'sha256:' + 'a' * 64, 'Mounts': [{'Source': '/source', 'Destination': '/destination'}],
                          'Config': {'Labels': {'com.docker.compose.project.config_files': '/compose-label'}}}
             with patch.object(subprocess, 'check_output', side_effect=['container\n', json.dumps([container])]), \
+                    patch.object(Path, 'read_bytes', read_unless_ended), \
                     patch.object(cache, 'Path', side_effect=lambda value: proc if value == '/proc' else Path(value)):
                 self.assertEqual(cache.live_references(root),
                                  ['control-reference', '/source', '/destination', 'other command'])
@@ -193,8 +201,8 @@ class CapacityMonitoringTests(unittest.TestCase):
                 info, violations = health.operation_capacity(self.disk((45 - i) * 1024**3), {'capacity': self.info(now)}, Path(temp), now)
             self.assertEqual(info['forecastStatus'], 'growing')
             self.assertAlmostEqual(info['estimatedDailyGrowthBytes'], 1024**3)
-            self.assertIsNotNone(info['forecastAlert']['breachStartedAt'])
-            self.assertFalse(any(x['id'] == 'capacity:forecast' for x in violations))
+            self.assertLess(info['daysUntilReserveExhaustion'], 30)
+            self.assertEqual(violations, [])
             info, _ = health.operation_capacity(self.disk(70 * 1024**3), {'capacity': self.info(now)}, Path(temp), now)
             self.assertEqual(info['growthSampleCount'], 0)
             self.assertEqual(info['retainedDayCount'], 8)
