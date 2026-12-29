@@ -129,7 +129,6 @@ public sealed class DiverseFallbackLiveTests : IDisposable
     private static int[] Fixture(int[] ids) =>
         [.. ids.Where(id => id is >= 900800000 and <= 900800999)];
 
-    // Each service has its own object cache, so no other test shares it.
     // Released on the seed's day with the best quality: it would rank first.
     private const string AddedLaterSql = @"
         INSERT INTO songs (id, name, song_type, publish_date)
