@@ -7,15 +7,15 @@ using VocadbRecommender.Services;
 
 namespace VocadbRecommender.Tests;
 
-/// <summary>Serves lists saved before a song was excluded. Fixture songs use IDs 9006000xx.</summary>
+/// <summary>Serves lists saved before a song was excluded. Fixture songs use IDs 9006500xx.</summary>
 [Collection(LivePostgresCollection.Name)]
 [Trait("Category", "ExternalIntegration")]
 public sealed class SavedRecommendationsLiveTests : IDisposable
 {
-    private const int Seed = 900600001;
-    private const int Kept = 900600002;
-    private const int Excluded = 900600003;
-    private const int LastKept = 900600004;
+    private const int Seed = 900650001;
+    private const int Kept = 900650002;
+    private const int Excluded = 900650003;
+    private const int LastKept = 900650004;
 
     private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(60));
 
@@ -26,11 +26,11 @@ public sealed class SavedRecommendationsLiveTests : IDisposable
     {
         var connectionString = LivePostgresFactAttribute.RequiredConnectionString();
         await ExecuteAsync(connectionString, @"
-            DELETE FROM songs WHERE id BETWEEN 900600000 AND 900600999;
+            DELETE FROM songs WHERE id BETWEEN 900650000 AND 900650999;
             INSERT INTO songs (id, name, song_type)
-            SELECT id, 'saved-' || id, 'Original' FROM generate_series(900600001, 900600004) AS id;
+            SELECT id, 'saved-' || id, 'Original' FROM generate_series(900650001, 900650004) AS id;
             INSERT INTO song_discovery_quality (song_id, discovery_eligible)
-            SELECT id, TRUE FROM generate_series(900600001, 900600004) AS id;");
+            SELECT id, TRUE FROM generate_series(900650001, 900650004) AS id;");
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
