@@ -285,6 +285,9 @@ async function runViewport(page, baseUrl, width, height, backupPath, { restore =
   console.log(`PASS settings tabs, filter draft, data tab, and restore dialog ${label}`);
 }
 
+// A page behind another tab draws no frames, so a wait there must poll on a timer.
+const BEHIND = { polling: 100 };
+
 async function runTheme(page, baseUrl, browser) {
   const color = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim());
   const openGeneral = async () => {
@@ -318,10 +321,10 @@ async function runTheme(page, baseUrl, browser) {
   try {
     await other.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await other.evaluate(() => localStorage.setItem('diva_accentColor', JSON.stringify('#6dbbff')));
-    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--color-brand') === '#6dbbff');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--color-brand') === '#6dbbff', BEHIND);
     assert(await page.$eval('input[aria-label="カスタムカラー"]', input => input.value) === '#6dbbff', 'Other-tab update did not reach open settings');
     await other.evaluate(() => localStorage.removeItem('diva_accentColor'));
-    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--color-brand') === '#06d6a0');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--color-brand') === '#06d6a0', BEHIND);
   } finally { await other.close(); }
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
@@ -398,9 +401,9 @@ async function runAppearanceBackup(page, baseUrl, browser, fixtureDir) {
   try {
     await other.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await other.evaluate(() => localStorage.setItem('diva_themeMode', JSON.stringify('dark')));
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark', BEHIND);
     await other.evaluate(() => localStorage.setItem('diva_themeMode', JSON.stringify('light')));
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light', BEHIND);
   } finally { await other.close(); }
   await page.evaluate(() => {
     const original = URL.createObjectURL;

@@ -199,10 +199,12 @@ try {
       emit('loadComplete', { videoInfo: { lengthInSeconds: 85 } });
     }, 85_000);
   });
+  // A page behind another tab draws no frames, so a wait there must poll on a timer.
+  const BEHIND = { polling: 100 };
   const other = await browser.newPage();
   await other.goto('about:blank');
   await other.bringToFront();
-  await page.waitForFunction(() => document.hidden);
+  await page.waitForFunction(() => document.hidden, BEHIND);
   await page.evaluate(() => document.dispatchEvent(new Event('resume')));
   for (let i = 0; i < 3; i++) {
     await new Promise(resolve => setTimeout(resolve, 30_000));
@@ -234,12 +236,12 @@ try {
   assert.equal(await page.evaluate(() => window.__yt.getVolume()), 20);
   console.log('PASS a volume changed during a Niconico song stays on the next YouTube song');
   await other.bringToFront();
-  await page.waitForFunction(() => document.hidden);
+  await page.waitForFunction(() => document.hidden, BEHIND);
   await page.evaluate(() => window.__yt.lateEnded());
   await page.waitForSelector('iframe[src*="fixture-3"]');
   const backgroundNicoElement = await page.$('iframe[src*="fixture-3"]');
   const backgroundNicoFrame = await backgroundNicoElement.contentFrame();
-  await backgroundNicoFrame.waitForFunction(() => commands.some(command => command.eventName === 'pause'));
+  await backgroundNicoFrame.waitForFunction(() => commands.some(command => command.eventName === 'pause'), BEHIND);
   const backgroundNicoUrl = new URL(await backgroundNicoElement.evaluate(iframe => iframe.src));
   assert.equal(backgroundNicoUrl.searchParams.get('autoplay'), '0');
   assert.equal(await backgroundNicoFrame.evaluate(() => playing), false, 'A hidden queue transition must not start Nico playback');
