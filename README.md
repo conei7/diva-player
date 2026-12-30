@@ -128,22 +128,6 @@ docker compose --env-file backend/.env -f backend/docker-compose.yml up -d --bui
 npm run dev
 ```
 
-下記の簡易scriptは、現状`backend/.env`を明示的に渡さないため、同じ必須値を呼出元processの環境変数へ安全に設定済みの場合だけ使用します。通常は上の`--env-file`付きコマンドを使ってください。
-
-- Windows (PowerShell):
-
-```powershell
-npm run dev:all:ps1
-```
-
-- POSIX (Linux/macOS / WSL):
-
-```bash
-npm run dev:all:sh
-```
-
-これらは`backend/docker-compose.yml`を使ってbackendを`docker compose up -d --build`で起動し、その後`npm run dev`でViteを起動します。必須値がprocess環境にない、またはruntime LOGINが未作成の場合、backend起動は失敗します。
-
 ### Database migrationの整合性
 
 `backend/database/migrations/migration-manifest.tsv`は、migration ID、実行mode、改行をLFへ正規化したSQL本文のSHA-256を固定します。適用済みSQLを編集せず、migrationを追加するときは連番の新しいSQLとmanifest entryを同じcommitへ含め、`npm run test:migration-runner`を実行してください。manifestにないSQL、checksum変更、古いcheckoutから見えない適用済みmigration、同時runnerはすべてDB変更前に拒否されます。

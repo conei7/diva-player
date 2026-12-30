@@ -340,7 +340,6 @@ if [ "$TEST_MODE" = "1" ]; then
 else
     PRIVATE_RUNTIME_ROOT="/run/diva-player-rolling/$DEPLOYMENT_ID"
 fi
-PRIVATE_RUNTIME_BASE=${PRIVATE_RUNTIME_ROOT%/*}
 STATE_FILE="$DEPLOYMENT_DIR/state"
 DAEMON_UNRESOLVED_FILE="$DEPLOYMENT_DIR/daemon-mutation-unresolved"
 DOCKER_QUERY_FILE="$DEPLOYMENT_DIR/docker-query-output"
@@ -439,19 +438,9 @@ GATEWAY_REPLACEMENT_STARTED=false
 GATEWAY_UPDATED=false
 API_A_STATE="unknown"
 API_B_STATE="unknown"
-BOOTSTRAP_RECOVERY_ARMED=false
-BOOTSTRAP_GATEWAY_MUTATED=false
-BOOTSTRAP_GATEWAY_ID=""
-BOOTSTRAP_API_A_ID=""
-BOOTSTRAP_API_B_ID=""
-LEGACY_WAS_RUNNING=false
-LEGACY_STOPPED_BY_DEPLOY=false
-LEGACY_CONTAINER_ID=""
-PREFLIGHT_LEGACY_CONTAINER_ID=""
 PUBLISHED_GATEWAY_ID=""
 WEB_WAS_RUNNING=false
 WEB_REPLACEMENT_STARTED=false
-WEB_UPDATED=false
 WEB_PREVIOUS_PRESERVED=false
 OLD_WEB_CONTAINER_ID=""
 NEW_WEB_CONTAINER_ID=""
@@ -468,12 +457,9 @@ ACTIVE_JOURNAL_CREATED=false
 ACTIVE_JOURNAL_ID=""
 MIGRATION_ACL_UNRESOLVED=false
 MIGRATION_PUBLICATION_GATE_ACTIVE=false
-MIGRATION_GATEWAY_QUIESCED=false
-MIGRATION_LEGACY_QUIESCED=false
 DAEMON_MUTATION_IN_FLIGHT=false
 DAEMON_MUTATION_UNRESOLVED=false
 TOPOLOGY_DRIFT_UNRESOLVED=false
-SECRET_CLEANUP_UNRESOLVED=false
 DAEMON_MUTATION_SEQUENCE=0
 DAEMON_MUTATION_INTENT=""
 POSTCOMMIT_CLEANUP_PENDING=false
@@ -654,18 +640,12 @@ if ! validate_stateful_runtime_contract; then
     exit 1
 fi
 
-GATEWAY_WAS_RUNNING=false
-API_A_STATE="not-routed"
-API_B_STATE="not-routed"
 OLD_API_A_CONTAINER_ID=$(container_id vocadb_api_a) \
     || { fail "api_a inventory could not be read during preflight"; exit 1; }
 OLD_API_B_CONTAINER_ID=$(container_id vocadb_api_b) \
     || { fail "api_b inventory could not be read during preflight"; exit 1; }
 OLD_GATEWAY_CONTAINER_ID=$(container_id "$GATEWAY_CONTAINER") \
     || { fail "gateway inventory could not be read during preflight"; exit 1; }
-PREFLIGHT_LEGACY_CONTAINER_ID=$(container_id vocadb_api) \
-    || { fail "legacy API inventory could not be read during preflight"; exit 1; }
-LEGACY_CONTAINER_ID="$PREFLIGHT_LEGACY_CONTAINER_ID"
 PUBLISHED_GATEWAY_ID="$OLD_GATEWAY_CONTAINER_ID"
 OLD_API_A_IMAGE=$(container_image vocadb_api_a)
 OLD_API_B_IMAGE=$(container_image vocadb_api_b)
@@ -684,53 +664,33 @@ if [ -n "$OLD_WEB_CONTAINER_ID" ]; then
     WEB_WAS_RUNNING=true
 fi
 
-if [ -n "$OLD_GATEWAY_CONTAINER_ID" ]; then
-    # Supported rolling topology: all three canonical containers exist and
-    # are running. A stopped gateway or any partial A/B inventory is neither a
-    # safe rolling deployment nor a bootstrap candidate.
-    [ -n "$OLD_API_A_CONTAINER_ID" ] && [ -n "$OLD_API_B_CONTAINER_ID" ] \
-        || { fail "Partial rolling API/gateway topology is not deployable"; exit 1; }
-    container_running "$GATEWAY_CONTAINER" \
-        || { fail "Existing gateway is stopped; refusing ambiguous bootstrap"; exit 1; }
-    container_running vocadb_api_a \
-        || { fail "Existing api_a is stopped in rolling topology"; exit 1; }
-    container_running vocadb_api_b \
-        || { fail "Existing api_b is stopped in rolling topology"; exit 1; }
-    if [ -n "$LEGACY_CONTAINER_ID" ] && container_running vocadb_api; then
-        fail "Legacy and rolling API topologies are concurrently active"
-        exit 1
-    fi
-    GATEWAY_WAS_RUNNING=true
-    API_A_STATE=$(slot_enabled_state api_a)
-    API_B_STATE=$(slot_enabled_state api_b)
+# Only a topology with all three canonical containers present and running
+# can be rolled. Anything else stops here, before any build or mutation.
+[ -n "$OLD_GATEWAY_CONTAINER_ID" ] \
+    && [ -n "$OLD_API_A_CONTAINER_ID" ] && [ -n "$OLD_API_B_CONTAINER_ID" ] \
+    || { fail "Partial rolling API/gateway topology is not deployable"; exit 1; }
+container_running "$GATEWAY_CONTAINER" \
+    || { fail "Existing gateway is stopped in rolling topology"; exit 1; }
+container_running vocadb_api_a \
+    || { fail "Existing api_a is stopped in rolling topology"; exit 1; }
+container_running vocadb_api_b \
+    || { fail "Existing api_b is stopped in rolling topology"; exit 1; }
+API_A_STATE=$(slot_enabled_state api_a)
+API_B_STATE=$(slot_enabled_state api_b)
 
-    # A safe rolling update needs a healthy peer throughout. Do not mutate a
-    # partially degraded topology or override a deliberate MAINT state.
-    if ! wait_healthy vocadb_api_a || ! wait_healthy vocadb_api_b \
-        || ! wait_slot_up api_a || ! wait_slot_up api_b; then
-        fail "Rolling preflight requires two healthy, UP API slots"
-        exit 1
-    fi
-    if [ "$API_A_STATE" != "enabled" ] || [ "$API_B_STATE" != "enabled" ]; then
-        fail "Rolling preflight will not override an administratively disabled slot"
-        exit 1
-    fi
-
-else
-    # Supported bootstrap topology: the legacy API is the sole API port owner
-    # and every future rolling canonical name is conclusively absent.
-    if [ -n "$OLD_API_A_CONTAINER_ID" ] || [ -n "$OLD_API_B_CONTAINER_ID" ]; then
-        fail "Partial A/B topology is not a valid legacy bootstrap state"
-        exit 1
-    fi
-    if [ -z "$LEGACY_CONTAINER_ID" ] || ! container_running vocadb_api; then
-        fail "Bootstrap requires one running legacy API and no A/B/gateway containers"
-        exit 1
-    fi
-    LEGACY_WAS_RUNNING=true
+# A safe rolling update needs a healthy peer throughout. Do not mutate a
+# partially degraded topology or override a deliberate MAINT state.
+if ! wait_healthy vocadb_api_a || ! wait_healthy vocadb_api_b \
+    || ! wait_slot_up api_a || ! wait_slot_up api_b; then
+    fail "Rolling preflight requires two healthy, UP API slots"
+    exit 1
+fi
+if [ "$API_A_STATE" != "enabled" ] || [ "$API_B_STATE" != "enabled" ]; then
+    fail "Rolling preflight will not override an administratively disabled slot"
+    exit 1
 fi
 
-record_state "gateway.was_running" "$GATEWAY_WAS_RUNNING"
+record_state "gateway.was_running" "true"
 record_state "api_a.old_image" "${OLD_API_A_IMAGE:-none}"
 record_state "api_b.old_image" "${OLD_API_B_IMAGE:-none}"
 record_state "gateway.old_image" "${OLD_GATEWAY_IMAGE:-none}"
@@ -741,8 +701,7 @@ record_state "web.was_running" "$WEB_WAS_RUNNING"
 record_state "web.old_image" "${OLD_WEB_IMAGE:-none}"
 record_state "web.old_container_id" "${OLD_WEB_CONTAINER_ID:-none}"
 if [ "$API_DEPLOY_ONLY" = "true" ]; then
-    [ "$GATEWAY_WAS_RUNNING" = "true" ] && [ "$WEB_WAS_RUNNING" = "true" ] \
-        && [ -n "$OLD_API_A_CONTAINER_ID" ] && [ -n "$OLD_API_B_CONTAINER_ID" ] \
+    [ "$WEB_WAS_RUNNING" = "true" ] \
         || { fail "API-only deployment requires the existing healthy A/B, gateway and Web topology"; exit 1; }
     PRESERVED_GATEWAY_SHA256=$(preserved_runtime_fingerprint "$OLD_GATEWAY_CONTAINER_ID") || exit 1
     PRESERVED_WEB_SHA256=$(preserved_runtime_fingerprint "$OLD_WEB_CONTAINER_ID") || exit 1
@@ -887,107 +846,27 @@ if ! verify_all_rolling_candidate_scan_receipts; then
     exit 1
 fi
 
-if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-    RECOVERY_ARMED=true
-    record_state "deployment.status" "rolling-api"
+RECOVERY_ARMED=true
+record_state "deployment.status" "rolling-api"
 
-    if ! update_slot api_a "$API_A_STATE"; then
-        exit 1
-    fi
-    API_A_UPDATED=true
+if ! update_slot api_a "$API_A_STATE"; then
+    exit 1
+fi
+API_A_UPDATED=true
 
-    if ! update_slot api_b "$API_B_STATE"; then
-        exit 1
-    fi
-    API_B_UPDATED=true
+if ! update_slot api_b "$API_B_STATE"; then
+    exit 1
+fi
+API_B_UPDATED=true
 
-    record_state "deployment.status" "updating-gateway"
-    if [ "$API_DEPLOY_ONLY" = "true" ]; then
-        verify_preserved_stateless || { fail "Preserved gateway/Web runtime changed during API replacement"; exit 1; }
-    else
-        if ! apply_gateway_image "$OLD_GATEWAY_IMAGE" "$NEW_GATEWAY_IMAGE" \
-            "$API_A_STATE" "$API_B_STATE"; then
-            exit 1
-        fi
-    fi
+record_state "deployment.status" "updating-gateway"
+if [ "$API_DEPLOY_ONLY" = "true" ]; then
+    verify_preserved_stateless || { fail "Preserved gateway/Web runtime changed during API replacement"; exit 1; }
 else
-    # Bootstrap/migration from the legacy single API. Nothing is routed to the
-    # A/B containers yet, so they may be prepared in parallel before the port
-    # owner changes. Preserve the legacy service until the candidate passes.
-    record_state "deployment.status" "bootstrap-api"
-    BOOTSTRAP_RECOVERY_ARMED=true
-    record_state "bootstrap.recovery" "armed-before-first-a-b-mutation"
-    bounded_compose "$MUTATION_TIMEOUT_SECONDS" \
-        up -d --no-deps --no-build --force-recreate api_a api_b
-    BOOTSTRAP_API_A_ID=$(container_id vocadb_api_a) \
-        || { fail "Bootstrap api_a identity query failed"; exit 1; }
-    BOOTSTRAP_API_B_ID=$(container_id vocadb_api_b) \
-        || { fail "Bootstrap api_b identity query failed"; exit 1; }
-    [ -n "$BOOTSTRAP_API_A_ID" ] && [ -n "$BOOTSTRAP_API_B_ID" ] \
-        && [ "$BOOTSTRAP_API_A_ID" != "$BOOTSTRAP_API_B_ID" ] \
-        || { fail "Bootstrap did not create two exact distinct API IDs"; exit 1; }
-    NEW_API_A_CONTAINER_ID="$BOOTSTRAP_API_A_ID"
-    NEW_API_B_CONTAINER_ID="$BOOTSTRAP_API_B_ID"
-    record_state "bootstrap.api_a_id" "$BOOTSTRAP_API_A_ID"
-    record_state "bootstrap.api_b_id" "$BOOTSTRAP_API_B_ID"
-    wait_healthy vocadb_api_a
-    wait_healthy vocadb_api_b
-    verify_created_runtime_contract api_a "$BOOTSTRAP_API_A_ID" "$CANDIDATE_API_IMAGE_ID" \
-        "$CANDIDATE_API_IMAGE_ID" "$CANDIDATE_API_A_CONFIG_HASH" \
-        "$CANDIDATE_API_A_RUNTIME_SHA256" "$API_A_RUNTIME_ENV_FILE" \
-        unless-stopped \
-        || { fail "Bootstrap api_a runtime differs from its validated candidate"; exit 1; }
-    verify_created_runtime_contract api_b "$BOOTSTRAP_API_B_ID" "$CANDIDATE_API_IMAGE_ID" \
-        "$CANDIDATE_API_IMAGE_ID" "$CANDIDATE_API_B_CONFIG_HASH" \
-        "$CANDIDATE_API_B_RUNTIME_SHA256" "$API_B_RUNTIME_ENV_FILE" \
-        unless-stopped \
-        || { fail "Bootstrap api_b runtime differs from its validated candidate"; exit 1; }
-    validate_candidate_gateway
-    current_legacy_id=$(container_id vocadb_api) \
-        || { fail "Legacy API identity could not be revalidated"; exit 1; }
-    if [ -z "$PREFLIGHT_LEGACY_CONTAINER_ID" ] \
-        || [ "$current_legacy_id" != "$PREFLIGHT_LEGACY_CONTAINER_ID" ] \
-        || [ "$LEGACY_CONTAINER_ID" != "$PREFLIGHT_LEGACY_CONTAINER_ID" ] \
-        || ! require_exact_running_mapping vocadb_api "$PREFLIGHT_LEGACY_CONTAINER_ID"; then
-        mark_topology_drift_unresolved \
-            "legacy-bootstrap-expected-${PREFLIGHT_LEGACY_CONTAINER_ID:-absent}-observed-${current_legacy_id:-absent}"
-        fail "Legacy API identity changed before bootstrap cutover"
+    if ! apply_gateway_image "$OLD_GATEWAY_IMAGE" "$NEW_GATEWAY_IMAGE" \
+        "$API_A_STATE" "$API_B_STATE"; then
         exit 1
     fi
-    LEGACY_WAS_RUNNING=true
-    LEGACY_STOPPED_BY_DEPLOY=true
-    run_bounded_docker_mutation stop --time 30 "$LEGACY_CONTAINER_ID" >/dev/null
-    wait_container_running_id "$LEGACY_CONTAINER_ID" false \
-        || { fail "Legacy API did not reach a stable stopped state"; exit 1; }
-    record_state "legacy.was_running" "$LEGACY_WAS_RUNNING"
-    record_state "legacy.container_id" "${LEGACY_CONTAINER_ID:-none}"
-
-    # Once the gateway may own port 5000, any unexpected exit must stop it and
-    # restore the legacy port owner when one existed.
-    BOOTSTRAP_GATEWAY_MUTATED=true
-    if ! bounded_compose "$MUTATION_TIMEOUT_SECONDS" \
-        up -d --no-deps --no-build --force-recreate api_gateway; then
-        fail "Gateway bootstrap mutation did not complete"
-        exit 1
-    fi
-    BOOTSTRAP_GATEWAY_ID=$(container_id "$GATEWAY_CONTAINER") \
-        || { fail "Bootstrap gateway identity query failed"; exit 1; }
-    [ -n "$BOOTSTRAP_GATEWAY_ID" ] \
-        || { fail "Bootstrap gateway identity was absent after creation"; exit 1; }
-    NEW_GATEWAY_CONTAINER_ID="$BOOTSTRAP_GATEWAY_ID"
-    PUBLISHED_GATEWAY_ID="$BOOTSTRAP_GATEWAY_ID"
-    record_state "bootstrap.gateway_id" "$BOOTSTRAP_GATEWAY_ID"
-    if ! wait_healthy "$BOOTSTRAP_GATEWAY_ID"; then
-        fail "Gateway bootstrap failed; the legacy API was restored when available"
-        exit 1
-    fi
-    verify_created_runtime_contract api_gateway "$BOOTSTRAP_GATEWAY_ID" \
-        "$CANDIDATE_GATEWAY_IMAGE_ID" "$CANDIDATE_GATEWAY_IMAGE_ID" \
-        "$CANDIDATE_CONFIG_HASH" "$CANDIDATE_GATEWAY_RUNTIME_SHA256" \
-        "$GATEWAY_RUNTIME_ENV_FILE" unless-stopped \
-        || { fail "Bootstrap gateway runtime differs from its validated candidate"; exit 1; }
-    run_test_hook "bootstrap-gateway-published"
-
 fi
 
 if [ "$API_DEPLOY_ONLY" != "true" ]; then
@@ -1054,7 +933,6 @@ record_state "deployment.status" "verified"
 DEPLOYMENT_SUCCEEDED=true
 CANONICAL_IMAGES_COMMITTED=true
 RECOVERY_ARMED=false
-BOOTSTRAP_RECOVERY_ARMED=false
 if [ "$API_A_PREVIOUS_PRESERVED" = "true" ]; then
     if finalize_exact_previous_container api_a "$API_A_PREVIOUS_CONTAINER" \
         "$OLD_API_A_CONTAINER_ID"; then

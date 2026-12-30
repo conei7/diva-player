@@ -639,88 +639,30 @@ capture_gateway_stats() {
 }
 
 quiesce_migration_publication() {
-    local legacy_id legacy_running
-    if [ "$GATEWAY_WAS_RUNNING" = "true" ]; then
-        require_exact_running_mapping vocadb_api_a "$OLD_API_A_CONTAINER_ID" \
-            || return 1
-        require_exact_running_mapping vocadb_api_b "$OLD_API_B_CONTAINER_ID" \
-            || return 1
-        gateway_running || return 1
-        MIGRATION_PUBLICATION_GATE_ACTIVE=true
-        MIGRATION_GATEWAY_QUIESCED=true
-        record_state "migration.publication_gate" \
-            "armed-before-gateway-route-quiescence"
-        gateway_command "disable server api_nodes/api_a" >/dev/null || return 1
-        gateway_command "disable server api_nodes/api_b" >/dev/null || return 1
-        wait_slot_sessions api_a || return 1
-        wait_slot_sessions api_b || return 1
-        [ "$(slot_enabled_state api_a)" = "disabled" ] || return 1
-        [ "$(slot_enabled_state api_b)" = "disabled" ] || return 1
-        record_state "migration.publication_gate" \
-            "gateway-routes-disabled-and-sessions-drained"
-        return 0
-    fi
-
-    legacy_id=$(container_id vocadb_api) || return 1
-    if [ -z "$PREFLIGHT_LEGACY_CONTAINER_ID" ]; then
-        if [ -n "$legacy_id" ]; then
-            mark_topology_drift_unresolved \
-                "legacy-migration-expected-absent-observed-$legacy_id"
-            return 1
-        fi
-        record_state "migration.publication_gate" "no-public-api-container"
-        return 0
-    fi
-    if [ "$legacy_id" != "$PREFLIGHT_LEGACY_CONTAINER_ID" ]; then
-        mark_topology_drift_unresolved \
-            "legacy-migration-expected-$PREFLIGHT_LEGACY_CONTAINER_ID-observed-${legacy_id:-absent}"
-        return 1
-    fi
-    if ! run_bounded_docker_query inspect --format '{{.State.Running}}' "$legacy_id"; then
-        return 1
-    fi
-    legacy_running="$DOCKER_QUERY_OUTPUT"
-    case "$legacy_running" in
-        false)
-            record_state "migration.publication_gate" \
-                "legacy-api-already-stopped"
-            return 0
-            ;;
-        true) ;;
-        *) return 1 ;;
-    esac
-    [ "$LEGACY_CONTAINER_ID" = "$PREFLIGHT_LEGACY_CONTAINER_ID" ] || return 1
-    require_exact_running_mapping vocadb_api "$PREFLIGHT_LEGACY_CONTAINER_ID" \
+    require_exact_running_mapping vocadb_api_a "$OLD_API_A_CONTAINER_ID" \
         || return 1
-    LEGACY_WAS_RUNNING=true
+    require_exact_running_mapping vocadb_api_b "$OLD_API_B_CONTAINER_ID" \
+        || return 1
+    gateway_running || return 1
     MIGRATION_PUBLICATION_GATE_ACTIVE=true
-    MIGRATION_LEGACY_QUIESCED=true
     record_state "migration.publication_gate" \
-        "armed-before-legacy-api-stop"
-    run_bounded_docker_mutation stop --time 30 "$LEGACY_CONTAINER_ID" \
-        >/dev/null || return 1
-    wait_container_running_id "$LEGACY_CONTAINER_ID" false || return 1
+        "armed-before-gateway-route-quiescence"
+    gateway_command "disable server api_nodes/api_a" >/dev/null || return 1
+    gateway_command "disable server api_nodes/api_b" >/dev/null || return 1
+    wait_slot_sessions api_a || return 1
+    wait_slot_sessions api_b || return 1
+    [ "$(slot_enabled_state api_a)" = "disabled" ] || return 1
+    [ "$(slot_enabled_state api_b)" = "disabled" ] || return 1
     record_state "migration.publication_gate" \
-        "legacy-api-stopped-exact-id"
+        "gateway-routes-disabled-and-sessions-drained"
 }
 
 restore_migration_publication() {
     if [ "$MIGRATION_PUBLICATION_GATE_ACTIVE" != "true" ]; then
         return 0
     fi
-    if [ "$MIGRATION_GATEWAY_QUIESCED" = "true" ]; then
-        restore_slot_route api_a "$API_A_STATE" "$OLD_API_A_CONTAINER_ID" || return 1
-        restore_slot_route api_b "$API_B_STATE" "$OLD_API_B_CONTAINER_ID" || return 1
-        MIGRATION_GATEWAY_QUIESCED=false
-    fi
-    if [ "$MIGRATION_LEGACY_QUIESCED" = "true" ]; then
-        [ -n "$LEGACY_CONTAINER_ID" ] || return 1
-        run_bounded_docker_mutation start "$LEGACY_CONTAINER_ID" \
-            >/dev/null || return 1
-        wait_container_running_id "$LEGACY_CONTAINER_ID" true || return 1
-        wait_healthy "$LEGACY_CONTAINER_ID" || return 1
-        MIGRATION_LEGACY_QUIESCED=false
-    fi
+    restore_slot_route api_a "$API_A_STATE" "$OLD_API_A_CONTAINER_ID" || return 1
+    restore_slot_route api_b "$API_B_STATE" "$OLD_API_B_CONTAINER_ID" || return 1
     MIGRATION_PUBLICATION_GATE_ACTIVE=false
     record_state "migration.publication_gate" \
         "released-after-container-quiescence-and-acl-reconcile"
